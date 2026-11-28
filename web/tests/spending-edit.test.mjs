@@ -176,7 +176,7 @@ test("spending edit keeps Save disabled until a change, and Cancel or Escape dis
     // FN-8: rename, note and tags. A note and tags alone do not make a correction.
     const vendorBefore = await evalPage(send, `fetch('/api/finance/transactions/fin-vendor?asOf=${clock}').then((response) => response.json()).then((body) => JSON.stringify({ corrected: body.corrected, amountCents: body.amountCents, category: body.category }))`);
     await send("Page.navigate", { url: `${base()}/finance/spending?asOf=${clock}&txn=fin-vendor` });
-    await waitFor(send, "document.querySelector('[data-overlay=panel][data-state=open]') && document.querySelector('[data-txn-detail]') && document.body.innerText.includes('SQ *DEMO VENDOR') ? 'yes' : ''", "vendor");
+    await waitFor(send, "document.querySelector('[data-overlay=panel][data-state=open]') && ![...document.querySelectorAll('[data-overlay=panel]')].some((panel) => panel.getAnimations({ subtree: true }).some((animation) => animation.playState === 'running')) && document.querySelector('[data-txn-detail]') && document.body.innerText.includes('SQ *DEMO VENDOR') ? 'yes' : ''", "vendor");
     assert.equal(await pressLabel(send, evalPage, "Edit"), "yes");
     await waitFor(send, "document.querySelector('#txn-note') && document.querySelector('#txn-tags') && document.querySelector('#txn-name')?.value === 'SQ *DEMO VENDOR' ? 'yes' : ''", "vendor edit");
     assert.equal(await evalPage(send, saveDisabled()), "yes");
@@ -192,7 +192,7 @@ test("spending edit keeps Save disabled until a change, and Cancel or Escape dis
     })()`);
     await waitFor(send, `${saveDisabled()} ? '' : 'enabled'`, "note enables save");
     assert.equal(await pressLabel(send, evalPage, "Save"), "yes");
-    await waitFor(send, "!document.querySelector('[data-edit]') && document.querySelector('[data-txn-note]')?.innerText.includes('Sample birthday present') && document.querySelector('[data-txn-tags]')?.innerText.includes('Gift') ? 'yes' : ''", "noted");
+    await waitFor(send, "!document.querySelector('[data-edit]') && ![...document.querySelectorAll('[data-overlay=panel]')].some((panel) => panel.getAnimations({ subtree: true }).some((animation) => animation.playState === 'running')) && document.querySelector('[data-txn-note]')?.innerText.includes('Sample birthday present') && document.querySelector('[data-txn-tags]')?.innerText.includes('Gift') ? 'yes' : ''", "noted");
     const vendorAfter = JSON.parse(await evalPage(send, `fetch('/api/finance/transactions/fin-vendor?asOf=${clock}').then((response) => response.json()).then((body) => JSON.stringify(body))`));
     assert.equal(vendorAfter.note, "Sample birthday present");
     assert.deepEqual(vendorAfter.tags, ["sample", "Gift"]);
