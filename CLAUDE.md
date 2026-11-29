@@ -15,6 +15,15 @@ joehub is Joe's personal hub: tasks, grocery lists, and finance today, with jobs
 - **Storage:** production runs on Upstash. Turso was chosen on Nov 18 as the source of truth, and the code for it is merged behind the `JOEHUB_BACKEND_*` flags, but the Turso database doesn't exist yet. Joe has to create it before any cutover.
 - **Resume point:** review PR #82 (FN-7 Buckets) against the FN story. Cato asked for three fixes, and the entry-point fix may be missing. Next come FN-8 transaction edits, history by name, AE account groups, and FM overview metric, unless Joe picks a different order.
 
+## Picking up and wrapping up
+
+`docs/STATUS.md` is the project's memory between sessions. Keep it under a page.
+
+- **"Catch me up":** read `docs/STATUS.md`, check open pull requests and CI, and tell Joe where things stand in a few lines. Don't start building.
+- **When Joe brings feedback:** sort each item into a bug, a change to an existing story, or a new story. Update `docs/BACKLOG.md` and the "Up next" list in `docs/STATUS.md`, then propose the order. Wait for his OK.
+- **Building:** hand the top item to a subagent that builds it on a branch and opens the pull request. Then have a second subagent review the diff against the acceptance criteria. Report back with the PR, the preview, and what Joe should check. Stay in the project-manager role in the main session.
+- **Before the session ends:** update `docs/STATUS.md` with what changed, what's open, and what's next.
+
 ## Process
 
 1. Joe picks the story.
