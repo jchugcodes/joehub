@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, createVerify, randomBytes } from "node:crypto";
+import { safeNext } from "./session-ttl.mjs";
 import { StoreError } from "./store-upstash.mjs";
 
 const discoveryCache = new Map();
@@ -96,7 +97,8 @@ export async function verifyIdToken(idToken, jwksUri, config, nonce, now, fetchI
   return claims;
 }
 
-export async function beginOidc(config, store, redirectUri, now, fetchImpl = fetch) {
+/** options.next is where to land after sign-in. options.pick asks Google to show its account chooser. */
+export async function beginOidc(config, store, redirectUri, now, fetchImpl = fetch, options = {}) {
   const discovery = await discover(config.issuer, fetchImpl);
   const { verifier, challenge } = createPkce();
   const browser = randomBytes(32).toString("base64url");
@@ -110,6 +112,7 @@ export async function beginOidc(config, store, redirectUri, now, fetchImpl = fet
     browser,
     binding,
     createdAt: now,
+    next: safeNext(options.next),
   };
   await store.putTxn(txn, now);
   const url = new URL(discovery.authorization_endpoint);
@@ -121,6 +124,9 @@ export async function beginOidc(config, store, redirectUri, now, fetchImpl = fet
   url.searchParams.set("nonce", txn.nonce);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
+  // Point Google at the owner's account so a phone signed into several Google accounts picks the right one.
+  if (config.ownerEmail) url.searchParams.set("login_hint", config.ownerEmail);
+  if (options.pick) url.searchParams.set("prompt", "select_account");
   return { url: url.toString(), browser };
 }
 

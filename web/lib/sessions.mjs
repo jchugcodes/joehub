@@ -1,6 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+import { SESSION_TTL_MS } from "./session-ttl.mjs";
+
+export { SESSION_TTL_MS };
 export const COOKIE_NAME = "joehub_session";
 const DEV_USERNAME = "synthetic";
 const DEV_PASSWORD = "synthetic";

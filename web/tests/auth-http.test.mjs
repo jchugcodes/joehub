@@ -6,6 +6,7 @@ import { startFakeOidc, startFakeUpstash } from "./support/fakes.mjs";
 import { reservePort, stopProcess } from "./support/harness.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SECRET = "auth-http-secret-value";
+const TTL_MS = 180 * 24 * 60 * 60 * 1000;
 const PAGES = [
   "/",
   "/finance",
@@ -140,7 +141,9 @@ async function enforceAuth(mode, port) {
     for (const path of PAGES) {
       const response = await fetch(`${base}${path}`, { redirect: "manual" });
       assert.equal(response.status, 307, path);
-      assert.equal(new URL(response.headers.get("location")).pathname, "/api/auth/login");
+      const location = new URL(response.headers.get("location"));
+      assert.equal(location.pathname, "/signin");
+      assert.equal(location.searchParams.get("next"), path === "/" ? null : path);
       assert.equal((await response.text()).includes("Sample Checking"), false);
     }
     for (const [path, method] of APIS) {
@@ -165,19 +168,29 @@ async function enforceAuth(mode, port) {
     const authorize = new URL(started.headers.get("location"));
     assert.equal(authorize.origin, oidc.issuer);
     assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(authorize.searchParams.get("login_hint"), "owner@example.com");
     const back = await fetch(authorize, { redirect: "manual" });
     const callback = new URL(back.headers.get("location"));
     const stranger = await fetch(callback, { redirect: "manual" });
-    assert.equal(stranger.status, 401);
+    assert.equal(stranger.status, 307);
+    assert.equal(new URL(stranger.headers.get("location")).pathname, "/signin");
+    assert.equal(new URL(stranger.headers.get("location")).searchParams.get("e"), "expired");
     const done = await fetch(callback, { redirect: "manual", headers: { cookie: txnCookie } });
     const setCookie = cookiePair(done, "joehub_session");
     const sessionSet = cookieRows(done).find((item) => item.startsWith("joehub_session=")) || "";
     assert.match(sessionSet, /httponly/i);
     assert.match(sessionSet, /secure/i);
     assert.match(sessionSet, /samesite=lax/i);
+    assert.equal(new URL(done.headers.get("location")).pathname, "/");
     const replay = await fetch(callback, { redirect: "manual", headers: { cookie: txnCookie } });
-    assert.equal(replay.status, 401);
+    assert.equal(replay.status, 307);
+    assert.equal(new URL(replay.headers.get("location")).searchParams.get("e"), "expired");
     const cookie = setCookie;
+    // iOS can reopen an old callback link. A browser that is already signed in just goes home.
+    const reopened = await fetch(callback, { redirect: "manual", headers: { cookie: `${txnCookie}; ${cookie}` } });
+    assert.equal(reopened.status, 307);
+    assert.equal(new URL(reopened.headers.get("location")).pathname, "/");
+    assert.equal(cookiePair(reopened, "joehub_session"), "");
     const sessionId = cookie.split("=")[1].split(".")[0];
     const auth = { cookie };
     const home = await fetch(`${base}/`, { headers: auth, redirect: "manual" });
@@ -198,7 +211,7 @@ async function enforceAuth(mode, port) {
     assert.equal(after.result, before.result);
 
     const stored = JSON.parse(before.result);
-    assert.equal(stored.expiresAt - stored.createdAt, 14 * 24 * 60 * 60 * 1000);
+    assert.equal(stored.expiresAt - stored.createdAt, TTL_MS);
     stored.expiresAt = Date.now() - 1;
     await fetch(upstash.url, {
       method: "POST",
@@ -206,13 +219,28 @@ async function enforceAuth(mode, port) {
       body: JSON.stringify(["SET", `joehub:sess:${sessionId}`, JSON.stringify(stored), "EX", "60"]),
     });
     assert.equal((await fetch(`${base}/api/finance/accounts`, { headers: auth })).status, 401);
-    stored.expiresAt = stored.createdAt + 14 * 24 * 60 * 60 * 1000;
+    // Two days left: the next visit pushes the session and the cookie out to a full term again.
+    stored.expiresAt = Date.now() + 2 * 24 * 60 * 60 * 1000;
     await fetch(upstash.url, {
       method: "POST",
       headers: { authorization: `Bearer ${upstash.token}`, "content-type": "application/json" },
-      body: JSON.stringify(["SET", `joehub:sess:${sessionId}`, JSON.stringify(stored), "EX", "1209600"]),
+      body: JSON.stringify(["SET", `joehub:sess:${sessionId}`, JSON.stringify(stored), "EX", "172800"]),
     });
-    assert.equal((await fetch(`${base}/api/finance/accounts`, { headers: auth })).status, 200);
+    const renewedPage = await fetch(`${base}/`, { headers: auth, redirect: "manual" });
+    assert.equal(renewedPage.status, 200);
+    const renewedSet = cookieRows(renewedPage).find((item) => item.startsWith("joehub_session=")) || "";
+    assert.equal(renewedSet.split(";", 1)[0], cookie);
+    assert.match(renewedSet, new RegExp(`max-age=${TTL_MS / 1000}`, "i"));
+    assert.match(renewedSet, /httponly/i);
+    const afterRenew = await fetch(upstash.url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${upstash.token}`, "content-type": "application/json" },
+      body: JSON.stringify(["GET", `joehub:sess:${sessionId}`]),
+    }).then((response) => response.json());
+    assert.ok(JSON.parse(afterRenew.result).expiresAt - Date.now() > TTL_MS - 60_000);
+    const quiet = await fetch(`${base}/api/finance/accounts`, { headers: auth });
+    assert.equal(quiet.status, 200);
+    assert.equal(cookiePair(quiet, "joehub_session"), "");
 
     upstash.setFail(true);
     assert.equal((await fetch(`${base}/api/finance/accounts`, { headers: auth })).status, 503);
@@ -243,11 +271,11 @@ async function enforceAuth(mode, port) {
     let limited = false;
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const response = await fetch(`${base}/api/auth/login`, { redirect: "manual" });
-      if (response.status === 429) {
+      assert.equal(response.status, 307);
+      if (new URL(response.headers.get("location"), base).searchParams.get("e") === "busy") {
         limited = true;
         break;
       }
-      assert.equal(response.status, 307);
     }
     assert.equal(limited, true);
     for (const ip of ["203.0.113.10", "203.0.113.11"]) {
@@ -256,6 +284,7 @@ async function enforceAuth(mode, port) {
         headers: { "x-vercel-forwarded-for": ip },
       });
       assert.equal(separate.status, 307, ip);
+      assert.notEqual(new URL(separate.headers.get("location"), base).pathname, "/signin", ip);
     }
   } finally {
     await stopProcess(child);
