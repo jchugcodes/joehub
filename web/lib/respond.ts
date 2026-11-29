@@ -3,7 +3,13 @@ import { clientIp as peerAddress } from "./client-ip.mjs";
 import { SESSION_COOKIE_OPTIONS } from "./session-ttl.mjs";
 import { signinHref } from "./signin.mjs";
 
-export const sessionCookie = { ...SESSION_COOKIE_OPTIONS, sameSite: "lax" as const };
+export const sessionCookie = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "lax" as const,
+  path: "/",
+  maxAge: SESSION_COOKIE_OPTIONS.maxAge,
+};
 
 export function clientIp(
   request: Request,
