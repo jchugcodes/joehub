@@ -12,6 +12,7 @@ import { OverlayPanel } from "./OverlayPanel";
 import { Sheet } from "./Sheet";
 import { GoalsSkeleton } from "./Skeleton";
 import { goalIsHidden, goalMonthlyCents, goalStatus, money } from "../lib/finance.mjs";
+import { Wordmark } from "./Brand";
 
 type Goal = {
   slug: string;
@@ -500,7 +501,7 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
       {offlineBanner("list")}
       <div className="mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
         <h2 className="text-section font-medium text-ink">No goals yet</h2>
-        <button type="button" className="mt-5 inline-flex min-h-11 min-w-[180px] items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page" onClick={openAdd}>
+        <button type="button" className="mt-5 inline-flex min-h-11 min-w-[180px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand" onClick={openAdd}>
           Add a goal
         </button>
       </div>
@@ -571,7 +572,7 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
 
   const saveAction = (
     <button type="submit" form="goal-edit" disabled={!canSaveEdit || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-      <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{saving ? "Saving…" : "Save"}</span>
+      <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
     </button>
   );
 
@@ -613,7 +614,7 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
       sheet
       action={
         <button type="submit" form="goal-add" disabled={!canSaveGoal || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-          <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{saving ? "Saving…" : "Save"}</span>
+          <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
         </button>
       }
     >
@@ -633,7 +634,7 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
       ) : (
         <>
           <header className="px-5 pt-2">
-            <p className="text-meta text-muted">joehub</p>
+            <p className="text-meta text-muted"><Wordmark /></p>
             <h1 className="text-title font-medium">Finance</h1>
           </header>
           <div className="mt-3">

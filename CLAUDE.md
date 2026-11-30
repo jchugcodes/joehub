@@ -61,6 +61,8 @@ Side-by-side design checks at two widths, a test for every acceptance case, and 
 
 Follow the patterns already in the app: the tokens in `web/tailwind.config.cjs`, dark mode, loading skeletons, and side panels. When a story needs a new screen, design it in that style yourself. Don't wait for Figma frames. Joe approved the v10 brand on Nov 30. Build it from the Brand story in `docs/BACKLOG.md`; the original package files aren't in the repo. Aim for cohesion: one look and one feel across every screen.
 
+The design reference is `docs/DESIGN_SYSTEM.md`: color roles, type, motion, the launch screen, and the cohesion checklist every screen PR is checked against.
+
 ## Keep it simple
 
 This codebase has more machinery than a one-user app needs (fencing tokens, a writer daemon, and so on). Don't add more. When a simpler approach does the job, propose it in the pull request note rather than building around the complexity. Ask before removing anything big.

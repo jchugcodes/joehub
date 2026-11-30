@@ -5,6 +5,7 @@ import { CategoryMark } from "./CategoryMark";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
 import { Sheet } from "./Sheet";
+import { Wordmark } from "./Brand";
 
 type LedgerValue = { amountCents: number; category: string | null; payee?: string };
 
@@ -252,12 +253,12 @@ export function FinanceTransactions() {
           </div>
         ) : null}
         {editing?.original ? (
-          <div className="rounded-2xl bg-[#2E8B6A14] px-3 py-3">
-            <p className="text-meta font-medium text-[#246C53]">Original from Ledger</p>
+          <div className="rounded-2xl bg-accent/10 px-3 py-3">
+            <p className="text-meta font-medium text-accent">Original from Ledger</p>
             <p className="text-body">{ledgerLine(editing.original, buckets)}</p>
           </div>
         ) : null}
-        {error ? <p className="text-body text-[#E07A5F]">{error}</p> : null}
+        {error ? <p className="text-body text-warn">{error}</p> : null}
         {offline ? <p className="text-body">Can’t edit offline</p> : null}
       </div>
       {wide ? (
@@ -265,7 +266,7 @@ export function FinanceTransactions() {
           <button type="button" className="min-h-11 min-w-11 flex-1 rounded-xl border border-line text-body" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="min-h-11 min-w-11 flex-1 rounded-xl bg-ink text-body text-page disabled:opacity-40" disabled={offline || saving}>
+          <button type="submit" className="min-h-11 min-w-11 flex-1 rounded-xl bg-brand text-body text-on-brand disabled:opacity-40" disabled={offline || saving}>
             {editing?.source === "ledger" ? "Save correction" : "Save"}
           </button>
         </div>
@@ -277,7 +278,7 @@ export function FinanceTransactions() {
     <main className={`finance-type min-w-0 text-ink ${wide ? "flex items-start gap-6 px-6" : ""}`} data-ready={week ? "true" : undefined} data-layout={wide ? "panel" : "sheet"}>
       <div className="min-w-0 flex-1">
         <header className="px-5 pt-2">
-          <p className="text-meta text-muted">joehub</p>
+          <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Transactions</h1>
         </header>
         <div className="mt-3">
@@ -314,7 +315,7 @@ export function FinanceTransactions() {
                       <CategoryMark category={row.category} type={row.type} />
                       <span className="min-w-0 flex-1">
                         <span className="block text-body font-medium">
-                          {row.payee} <span className="ml-1 rounded bg-[#2E8B6A1F] px-1.5 py-0.5 text-meta font-medium text-[#246C53]">Corrected</span>
+                          {row.payee} <span className="ml-1 rounded bg-accent/10 px-1.5 py-0.5 text-meta font-medium text-accent">Corrected</span>
                         </span>
                         <span className="block text-meta text-muted">{row.meta}</span>
                         <span className="mt-2 block text-title font-medium">{money(row.amountCents)}</span>
@@ -337,11 +338,11 @@ export function FinanceTransactions() {
                         <span className="block text-body font-medium">{row.payee}</span>
                         <span className="block text-meta text-muted">
                           {row.meta}
-                          {row.corrected ? <span className="ml-1 rounded bg-[#2E8B6A1F] px-1.5 py-0.5 text-meta font-medium text-[#246C53]">Corrected</span> : null}
+                          {row.corrected ? <span className="ml-1 rounded bg-accent/10 px-1.5 py-0.5 text-meta font-medium text-accent">Corrected</span> : null}
                           {row.uncategorized ? <span className="ml-1 rounded bg-[#6B746E1F] px-1.5 py-0.5 text-meta font-medium text-muted">Uncategorized</span> : null}
                         </span>
                       </span>
-                      <span className={`text-body font-medium ${row.amountCents > 0 ? "text-finance-primary" : ""}`}>{money(row.amountCents)}</span>
+                      <span className={`text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{money(row.amountCents)}</span>
                     </button>
                   </li>
                 ),
@@ -381,7 +382,7 @@ export function FinanceTransactions() {
               </button>
               <button
                 type="button"
-                className="min-h-11 flex-1 rounded-xl bg-ink text-body text-page"
+                className="min-h-11 flex-1 rounded-xl bg-brand text-body text-on-brand"
                 onClick={() => {
                   const id = resetting.id;
                   void fetch(`/api/finance/transactions/${id}/reset-ledger`, { method: "POST" })

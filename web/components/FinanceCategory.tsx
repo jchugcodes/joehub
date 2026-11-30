@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
+import { OVER_FILL } from "../lib/spending-bars.mjs";
 import { CategoryMark } from "./CategoryMark";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
@@ -11,6 +12,7 @@ import { useOverlayHolds, useOverlays } from "./LivePages";
 import { OverlayPanel } from "./OverlayPanel";
 import { LoadError, TextLine } from "./Skeleton";
 import { Sheet } from "./Sheet";
+import { Wordmark } from "./Brand";
 
 type Item = {
   slug: string;
@@ -81,9 +83,9 @@ function parseBudget(value: string) {
 }
 
 function toneColor(item: { tone: string; color: string }) {
-  if (item.tone === "over") return "#E07A5F";
+  if (item.tone === "over") return "var(--chart-negative)";
   if (item.tone === "category") return item.color;
-  return "#6B746E";
+  return "var(--muted)";
 }
 
 function budgetMeta(item: { spentCents: number; capCents: number | null; estimate?: boolean }) {
@@ -362,7 +364,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
     <div className="px-5 py-4">{budgetForm}</div>
   ) : openTxn && category ? (
     <div className="px-5 py-4" data-txn-detail="true">
-      <p className={`text-title font-medium tabular-nums ${openTxn.amountCents > 0 ? "text-finance-primary" : ""}`}>{signed(openTxn.amountCents)}</p>
+      <p className={`text-title font-medium tabular-nums ${openTxn.amountCents > 0 ? "text-gain" : ""}`}>{signed(openTxn.amountCents)}</p>
       <p className="mt-1 text-meta text-muted">{openTxn.meta}</p>
       <dl className="mt-4 rounded-[20px] border border-line px-4 py-2">
         {[
@@ -389,7 +391,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
                   <span className="block truncate text-body font-medium">{row.payee}</span>
                   <span className="block text-meta text-muted">{rowWhen(row.meta)}</span>
                 </span>
-                <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-finance-primary" : ""}`}>{signed(row.amountCents)}</span>
+                <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{signed(row.amountCents)}</span>
               </button>
             </li>
           ))}
@@ -416,7 +418,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
       sheet={Boolean(editing && period === "month")}
       action={editing && period === "month" ? (
         <button type="submit" form="budget-form" disabled={saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-          <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{saving ? "Saving…" : "Save"}</span>
+          <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
         </button>
       ) : period === "month" && slug && !openTxn ? (
         <button type="button" disabled={panelOffline} onClick={() => openBudgets(true)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-ink"}`}>
@@ -434,7 +436,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
         <div className="min-w-0 flex-1">
           <header className="flex items-end justify-between gap-3 px-5 pt-2">
             <div>
-              <p className="text-meta text-muted">joehub</p>
+              <p className="text-meta text-muted"><Wordmark /></p>
               <h1 className="text-title font-medium">Finance</h1>
             </div>
             {period === "month" ? (
@@ -457,7 +459,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
           </div>
           <div data-period-track="true" className="mx-4 mt-4 grid h-11 grid-cols-2 rounded-full border border-line bg-surface p-1" role="group" aria-label="Budget period">
             {(["week", "month"] as const).map((item) => (
-              <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-ink"}`} onClick={() => withPeriod(item, wide || overlayOn ? slug : undefined)}>
+              <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-ink text-page" : "text-ink"}`} onClick={() => withPeriod(item, wide || overlayOn ? slug : undefined)}>
                 {item === "week" ? "Week" : "Month"}
               </button>
             ))}
@@ -498,7 +500,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
                           ) : null}
                           {item.capCents != null || item.slug !== "uncategorized" ? (
                             <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-line">
-                              {item.capCents != null ? <span className="block h-full rounded-full" style={{ width: `${item.fill}%`, background: item.tone === "over" ? "#E07A5F" : item.color }} /> : null}
+                              {item.capCents != null ? <span className="block h-full rounded-full" style={{ width: `${item.fill}%`, background: item.tone === "over" ? OVER_FILL : item.color }} /> : null}
                             </span>
                           ) : null}
                         </span>
@@ -532,7 +534,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
           actions={wide ? (
             <>
               <button type="button" onClick={() => setEditing(false)} className="inline-flex min-h-11 items-center px-3 text-body text-muted">Cancel</button>
-              <button type="submit" form="budget-form" disabled={saving} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-3 text-body font-medium text-page disabled:opacity-50">Save</button>
+              <button type="submit" form="budget-form" disabled={saving} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-3 text-body font-medium text-on-brand disabled:opacity-50">Save</button>
             </>
           ) : null}
         >
@@ -544,7 +546,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
 }
 
 export function Detail({ category, message, wide, backHref, backLabel, period, asOf }: { category: CategoryDetail | null; message: string; wide: boolean; backHref: string; backLabel: string; period: "month" | "week"; asOf: string }) {
-  const tone = category ? toneColor(category) : "#6B746E";
+  const tone = category ? toneColor(category) : "var(--muted)";
   const weekSummary =
     category && category.percent != null
       ? `${category.percent}% used · ${category.status}${category.daysLeft != null ? ` · ${category.daysLeft} days left` : ""}`
@@ -579,7 +581,7 @@ export function Detail({ category, message, wide, backHref, backLabel, period, a
           {category.percent != null ? (
             <div className={`${wide ? "mt-3" : "mx-4 mt-3"} rounded-[20px] border border-line p-4`}>
               <div className="h-2 overflow-hidden rounded-full bg-line">
-                <div className="h-full rounded-full" style={{ width: `${category.fill}%`, background: category.tone === "over" ? "#E07A5F" : category.color }} />
+                <div className="h-full rounded-full" style={{ width: `${category.fill}%`, background: category.tone === "over" ? OVER_FILL : category.color }} />
               </div>
             </div>
           ) : null}
@@ -606,7 +608,7 @@ export function Detail({ category, message, wide, backHref, backLabel, period, a
           )}
           {category.capCents ? (
             <div className={`${wide ? "mt-3" : "mx-5 mt-3"} h-1.5 overflow-hidden rounded-full bg-line`}>
-              <div className="h-full rounded-full" style={{ width: `${category.fill}%`, background: category.tone === "over" ? "#E07A5F" : category.color }} />
+              <div className="h-full rounded-full" style={{ width: `${category.fill}%`, background: category.tone === "over" ? OVER_FILL : category.color }} />
             </div>
           ) : null}
           <h2 className={`mt-5 text-section font-medium ${wide ? "" : "px-5"}`}>{category.label}</h2>
@@ -624,7 +626,7 @@ export function Detail({ category, message, wide, backHref, backLabel, period, a
                     <span className="block truncate text-body font-medium">{row.payee}</span>
                     <span className="block text-meta text-muted">{row.meta}</span>
                   </span>
-                  <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-finance-primary" : ""}`}>{signed(row.amountCents)}</span>
+                  <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{signed(row.amountCents)}</span>
                 </Link>
               </li>
             );

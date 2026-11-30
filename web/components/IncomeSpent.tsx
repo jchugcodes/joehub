@@ -37,7 +37,7 @@ function Bars({ incomeCents, spentCents, scale, over }: { incomeCents: number; s
   return (
     <svg width="25" height={BAR_H} viewBox={`0 0 25 ${BAR_H}`} aria-hidden="true">
       <rect x="0" y={BAR_H - income} width="10" height={income} rx="5" fill="var(--chart-positive)" />
-      <rect x="15" y={BAR_H - spent} width="10" height={spent} rx="5" fill={over ? "url(#dotCoral)" : "url(#dotInk)"} />
+      <rect x="15" y={BAR_H - spent} width="10" height={spent} rx="5" fill={over ? "url(#dotWarn)" : "url(#dotInk)"} />
     </svg>
   );
 }
@@ -59,7 +59,7 @@ export function IncomeSpent({ flow, bare = false }: { flow: Flow; bare?: boolean
             key={item}
             type="button"
             aria-pressed={period === item}
-            className={`min-h-11 flex-1 rounded-full text-meta ${period === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-muted"}`}
+            className={`min-h-11 flex-1 rounded-full text-meta ${period === item ? "bg-ink text-page" : "text-muted"}`}
             onClick={() => {
               setPeriod(item);
               setPicked("");
@@ -81,7 +81,7 @@ export function IncomeSpent({ flow, bare = false }: { flow: Flow; bare?: boolean
             </span>
           </p>
           <p
-            className={`mt-1 text-section font-medium ${selected.over ? "text-[#E07A5F]" : "text-finance-primary"}`}
+            className={`mt-1 text-section font-medium ${selected.over ? "text-warn" : "text-gain"}`}
             data-flow-net="true"
             data-over={selected.over ? "true" : "false"}
             data-income={selected.incomeCents}
@@ -97,10 +97,10 @@ export function IncomeSpent({ flow, bare = false }: { flow: Flow; bare?: boolean
             <circle cx="1" cy="1" r="0.85" fill="var(--spend-dot)" />
             <circle cx="3" cy="3" r="0.85" fill="var(--spend-dot)" />
           </pattern>
-          <pattern id="dotCoral" patternUnits="userSpaceOnUse" width="4" height="4">
+          <pattern id="dotWarn" patternUnits="userSpaceOnUse" width="4" height="4">
             <rect width="4" height="4" fill="var(--spend-wash)" />
-            <circle cx="1" cy="1" r="0.85" fill="#E07A5F" />
-            <circle cx="3" cy="3" r="0.85" fill="#E07A5F" />
+            <circle cx="1" cy="1" r="0.85" fill="var(--warn)" />
+            <circle cx="3" cy="3" r="0.85" fill="var(--warn)" />
           </pattern>
         </defs>
       </svg>
@@ -126,7 +126,7 @@ export function IncomeSpent({ flow, bare = false }: { flow: Flow; bare?: boolean
       </div>
       <div className="mt-2 flex items-center gap-4 text-meta text-muted">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-finance-primary" />
+          <span className="h-2.5 w-2.5 rounded-sm bg-gain" />
           Income
         </span>
         <span className="inline-flex items-center gap-1.5">

@@ -7,6 +7,7 @@ import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs"
 import { useOverlayHolds, useOverlays } from "./LivePages";
 import { FinanceTabs } from "./FinanceTabs";
 import { OverlayPanel } from "./OverlayPanel";
+import { Wordmark } from "./Brand";
 
 type Debt = {
   id: string;
@@ -368,7 +369,7 @@ export function FinanceDebts({ selectedId = "" }: { selectedId?: string }) {
       {wide || !selected || overlayOn ? (
         <>
           <header className="px-5 pt-2">
-            <p className="text-meta text-muted">joehub</p>
+            <p className="text-meta text-muted"><Wordmark /></p>
             <h1 className="text-title font-medium">Finance</h1>
           </header>
           <div className="mt-3">

@@ -11,14 +11,13 @@ Last updated: Nov 30, 2026
 
 ## In review
 
-- Nothing open.
+- PR #PRNUM, v10 brand and launch screen: Tangerine color roles defined once (green only for gains), the tile mark and wordmark, favicon, home-screen icon, and manifest, and a launch screen with the version that fades into the first screen. Joe deletes and re-adds the iPhone shortcut to get the new icon. Design reference: `docs/DESIGN_SYSTEM.md`.
 
 ## Up next
 
-1. Brand (v10, approved Nov 30) with LS, the launch screen: tile mark, wordmark, version number (already stamped by RL).
-2. XL: loading and depth. Timing, matching skeletons, continuity, and layered surfaces. Goal: cohesion across the app.
-3. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
-4. FN-8 part 2, history by name, AE, FM.
+1. XL: loading and depth. Timing, matching skeletons, continuity, and layered surfaces, built on the motion tokens from Brand + LS. Goal: cohesion across the app.
+2. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+3. FN-8 part 2, history by name, AE, FM.
 
 ## Open issues and feedback
 
@@ -27,12 +26,14 @@ Last updated: Nov 30, 2026
 - From #86 review, for the Spending PR: uncapped buckets count in the week total, and uncategorized spending is left out of it. Now-unused code to remove: the fromOverview drill path, IncomeSpent's card branch, and the overview API's recent/previousWeek/nextWeek. Overview's panels don't close on a back swipe yet.
 - From #87 review, release workflow hardening (small): give the concurrency group the commit SHA so three quick merges can't drop a release; `shell: bash` and `persist-credentials: false`; skip unless the commit is really that PR's merge. Versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Bills still uses a fixed category list, Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
+- From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.
 
 ## Waiting on Joe
 
 - Create the Turso account to unblock the cutovers (S6, S8, S12, S13, S14).
 - Open question from #86: should net worth or spent-this-month lead Overview? It's net worth for now.
 - Decide when Debts, Jobs, and Journal go live.
+- Whether the home-screen shortcut should open as its own app (standalone). It stays a browser shortcut for now, because standalone on iOS has its own cookies and changes the Google sign-in redirect.
 
 ## Recently done
 

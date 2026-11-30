@@ -5,6 +5,7 @@ import { AppearanceControl } from "../../../components/AppearanceControl";
 import { Icon } from "../../../components/Icon";
 import { settingsBack } from "../../../lib/settings-back.mjs";
 import { releaseUrl } from "../../../lib/version.mjs";
+import { Wordmark } from "../../../components/Brand";
 
 // Stamped at build time by next.config.ts from the commit being deployed.
 const VERSION = process.env.NEXT_PUBLIC_JOEHUB_VERSION || "dev";
@@ -16,7 +17,7 @@ export default function SettingsPage() {
   return (
     <div data-ready="true" className="finance-type min-w-0">
       <header className="pt-3">
-        <p className="px-5 text-meta text-muted">joehub</p>
+        <p className="px-5 text-meta text-muted"><Wordmark /></p>
         <div className="flex items-center pl-2 pr-5">
           <button
             type="button"
@@ -58,7 +59,7 @@ export default function SettingsPage() {
             href={RELEASE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-1 inline-flex min-h-11 items-center gap-1 text-meta font-medium text-ink"
+            className="mt-1 inline-flex min-h-11 items-center gap-1 text-meta font-medium text-accent"
             data-release-link
           >
             Release notes

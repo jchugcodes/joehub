@@ -13,6 +13,7 @@ import { readOverlayHold } from "../../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../../lib/skeleton-gate.mjs";
 import type { GroceryItem } from "../../lib/contract";
 import { existingName, groupGrocery, sectionSuggestions } from "../../lib/grocery.mjs";
+import { Wordmark } from "../../components/Brand";
 
 const CACHE_DB = "joehub-grocery";
 const CACHE_STORE = "cache";
@@ -513,7 +514,7 @@ export default function GroceryPage() {
         </p>
       ) : null}
       {link === "back" ? (
-        <p role="status" data-link="back" className="pointer-events-none mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--gain)_35%,transparent)] bg-[color-mix(in_srgb,var(--gain)_14%,var(--surface))] px-3.5 py-3 text-body font-medium text-ink">
+        <p role="status" data-link="back" className="pointer-events-none mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
           <span>Back online</span>
           <button type="button" className="pointer-events-auto min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setLink("live")}>
             Dismiss
@@ -529,14 +530,14 @@ export default function GroceryPage() {
         <header className={`relative flex items-start justify-between gap-3 ${wide ? "" : "px-5 pt-2"}`}>
           {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
           <div>
-            <p className="text-meta text-muted">joehub</p>
+            <p className="text-meta text-muted"><Wordmark /></p>
             <h1 className="text-title font-medium">Grocery</h1>
           </div>
           <SettingsLink />
         </header>
         <div className="pointer-events-none absolute inset-x-0 top-0 z-20">{banners}</div>
         {checkedCount > 0 ? (
-          <div data-checked-bar="true" className="relative z-30 mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--gain)_16%,var(--surface))] px-3.5 py-2.5 text-ink">
+          <div data-checked-bar="true" className="relative z-30 mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-ink">
             <p className="text-body text-ink">{checkedCount} checked</p>
             <button
               type="button"
@@ -576,7 +577,7 @@ export default function GroceryPage() {
             <p className="mt-4 text-section font-medium">No items</p>
             <button
               type="button"
-              className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-50"
+              className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
               onClick={openAdd}
               disabled={addDisabled}
             >
@@ -606,7 +607,7 @@ export default function GroceryPage() {
                           onClick={() => void toggle(item)}
                         >
                           {item.checked ? (
-                            <span className="grid h-6 w-6 place-items-center rounded-full bg-gain text-on-gain" aria-hidden="true">
+                            <span className="grid h-6 w-6 place-items-center rounded-full bg-ink text-page" aria-hidden="true">
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                                 <path d="M5 12.5 10 17.5 19 7.5" />
                               </svg>
@@ -636,7 +637,7 @@ export default function GroceryPage() {
             {wide ? (
               <button
                 type="button"
-                className="ml-4 mt-4 flex min-h-12 max-w-[200px] items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-50"
+                className="ml-4 mt-4 flex min-h-12 max-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
                 onClick={openAdd}
                 disabled={addDisabled}
               >
@@ -655,7 +656,7 @@ export default function GroceryPage() {
         <button
           type="button"
           aria-label="Add an item"
-          className="fixed bottom-[100px] right-5 z-20 grid h-14 w-14 place-items-center rounded-full bg-ink text-page shadow-xl disabled:opacity-50"
+          className="fixed bottom-[100px] right-5 z-20 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-xl disabled:opacity-50"
           onClick={openAdd}
           disabled={addDisabled}
         >
@@ -811,7 +812,7 @@ export default function GroceryPage() {
             sheet={Boolean(sheet && editingId)}
             action={sheet && editingId ? (
               <button type="submit" form="grocery-form" disabled={offline || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{saving ? "Saving…" : "Save"}</span>
+                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : (
               <button type="button" disabled={panelOffline} onClick={() => { if (selectedItem && !panelOffline) openEdit(selectedItem); }} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-ink"}`}>

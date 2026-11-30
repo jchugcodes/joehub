@@ -160,7 +160,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={confirmDisabled}
-            className={confirmClassName || "order-2 inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-finance-dining text-body font-medium text-white disabled:opacity-50"}
+            className={confirmClassName || "order-2 inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-warn text-body font-medium text-on-warn disabled:opacity-50"}
           >
             {confirmLabel}
           </button>

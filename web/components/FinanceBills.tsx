@@ -13,6 +13,7 @@ import { CategoryMark } from "./CategoryMark";
 import { FinanceTabs } from "./FinanceTabs";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { Sheet } from "./Sheet";
+import { Wordmark } from "./Brand";
 
 type Payment = { id: string; amountCents: number; accountName: string; label: string };
 type Bill = {
@@ -94,7 +95,7 @@ function PaidSwitch({ on, muted, disabled = false, onToggle }: { on: boolean; mu
       }}
       className={`inline-flex min-h-11 min-w-11 items-center justify-end ${muted || disabled ? "opacity-40" : ""}`}
     >
-      <span className={`relative h-[31px] w-[51px] rounded-full ${on ? "bg-finance-primary" : "bg-subtle-border"}`}>
+      <span className={`relative h-[31px] w-[51px] rounded-full ${on ? "bg-brand" : "bg-subtle-border"}`}>
         <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow ${on ? "left-[22px]" : "left-[2px]"}`} />
       </span>
     </button>
@@ -549,7 +550,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           <ul>
             {selected.payments.map((payment) => (
               <li key={payment.id} className="flex items-center gap-3 py-2.5">
-                <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#2E8B6A1F] text-[#2E8B6A]">
+                <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--ink)_7%,transparent)] text-muted">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="3" y="6" width="18" height="14" rx="2" />
                     <path d="M16 13h2M3 10h18M6 6V4h11v2" />
@@ -637,7 +638,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
 
   const panelAction = mode ? (
     <button type="submit" form="bill-form" disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-      <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">Save</span>
+      <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
     </button>
   ) : selected ? (
     <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openEdit(selected)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
@@ -659,7 +660,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
         </p>
       ) : null}
       {shownTone === "back" ? (
-        <p role="status" data-link="back" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--gain)_35%,transparent)] bg-[color-mix(in_srgb,var(--gain)_14%,var(--surface))] px-3.5 py-3 text-body font-medium text-ink">
+        <p role="status" data-link="back" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
           <span>Back online</span>
           <button type="button" className="min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setTone("")}>
             Dismiss
@@ -677,7 +678,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           <header className="relative flex items-center justify-between px-5 pt-2">
             {showBar ? <RefreshBar /> : null}
             <div>
-              <p className="text-meta text-muted">joehub</p>
+              <p className="text-meta text-muted"><Wordmark /></p>
               <h1 className="text-title font-medium">Bills</h1>
             </div>
             <button type="button" aria-label="Add a bill" onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium text-finance-primary ${blocked ? "opacity-40" : ""}`}>
@@ -712,7 +713,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
             {snapshot && !bones && !showError && !showEmptyHold && empty ? (
               <div className="px-5 py-16 text-center">
                 <p className="text-section font-medium">No upcoming bills</p>
-                <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page">
+                <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
                   Add a bill
                 </button>
               </div>
@@ -783,7 +784,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
                     Cancel
                   </button>
                   <h2 className="min-w-0 flex-1 truncate text-center text-section font-medium">{mode === "edit" ? "Edit bill" : "Add a bill"}</h2>
-                  <button type="submit" form="bill-form" disabled={!canSave} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-3 text-body font-medium text-page disabled:opacity-50">
+                  <button type="submit" form="bill-form" disabled={!canSave} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-3 text-body font-medium text-on-brand disabled:opacity-50">
                     Save
                   </button>
                 </div>
@@ -850,7 +851,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
             <h2 id="delete-bill-title" className="text-section font-medium">
               Delete this bill?
             </h2>
-            <button type="button" onClick={() => void remove()} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-finance-dining text-body font-medium text-white">
+            <button type="button" onClick={() => void remove()} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-warn text-body font-medium text-on-warn">
               Delete
             </button>
             <button type="button" onClick={() => setConfirming(false)} className="mt-2 flex min-h-12 w-full items-center justify-center rounded-xl border border-[#C9CEC8] bg-surface text-body font-medium">

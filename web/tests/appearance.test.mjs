@@ -22,19 +22,32 @@ test("settings back falls back to tasks on a direct load", () => {
   assert.equal(settingsBack("", 2, origin), "back");
 });
 
-test("dark tokens keep accent text and checkbox marks on the passing pairs", () => {
+test("dark tokens keep the v10 roles and checkbox marks on the passing pairs", () => {
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   const tailwind = readFileSync(new URL("../tailwind.config.cjs", import.meta.url), "utf8");
   const dark = css.slice(css.indexOf("html.dark,"));
-  assert.match(dark, /--finance-rgb:\s*78 174 134/);
-  assert.match(dark, /--chart-positive:\s*#4eae86/);
+  assert.match(dark, /--brand-rgb:\s*255 176 58/);
+  assert.match(dark, /--accent-rgb:\s*255 193 74/);
+  assert.match(dark, /--warn-rgb:\s*255 77 77/);
+  assert.match(dark, /--gain-rgb:\s*94 236 188/);
+  assert.match(dark, /--on-brand:\s*#0e1310/);
+  assert.match(dark, /--on-warn:\s*#0e1310/);
   assert.match(dark, /--on-gain:\s*#0e1310/);
+  // The older names follow the roles instead of carrying their own greens and corals.
+  assert.match(css, /--finance-rgb: var\(--accent-rgb\)/);
+  assert.match(css, /--chart-positive: var\(--gain\)/);
+  assert.match(css, /--chart-negative: var\(--warn\)/);
+  assert.doesNotMatch(dark, /--finance-rgb|--chart-positive|--chart-negative/);
   assert.match(dark, /--ink:\s*#ecf1ee/);
   assert.match(dark, /--page:\s*#0e1310/);
   assert.match(dark, /--line:\s*#616b63/);
   assert.match(dark, /--spend-dot:\s*#d5ddd7/);
   assert.equal(dark.includes("#2e8b6a"), false);
   assert.match(tailwind, /darkMode:\s*"class"/);
-  assert.match(readFileSync(new URL("../components/IncomeSpent.tsx", import.meta.url), "utf8"), /dark:bg-ink dark:text-page/);
-  assert.match(readFileSync(new URL("../app/grocery/page.tsx", import.meta.url), "utf8"), /bg-gain text-on-gain/);
+  const flow = readFileSync(new URL("../components/IncomeSpent.tsx", import.meta.url), "utf8");
+  assert.match(flow, /period === item \? "bg-ink text-page"/);
+  assert.doesNotMatch(flow, /bg-finance-primary|#E07A5F/);
+  // A checked item is an ink mark on the page color in both themes; green is only for gains.
+  assert.match(readFileSync(new URL("../app/grocery/page.tsx", import.meta.url), "utf8"), /rounded-full bg-ink text-page" aria-hidden="true"/);
+  assert.match(readFileSync(new URL("../app/tasks/page.tsx", import.meta.url), "utf8"), /borderColor: "var\(--ink\)", background: "var\(--ink\)", color: "var\(--page\)"/);
 });

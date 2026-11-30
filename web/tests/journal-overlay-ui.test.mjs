@@ -161,7 +161,7 @@ test("journal overlay is a read-only entry", { timeout: 180000, skip }, async ()
     assert.match(detail.ratingClass, /rounded-full/);
     assert.match(detail.ratingClass, /bg-finance-primary\/15/);
     assert.match(detail.ratingClass, /text-finance-primary/);
-    assert.equal(detail.ratingColor, "rgb(46, 139, 106)");
+    assert.equal(detail.ratingColor, "rgb(168, 78, 0)");
     assert.equal(detail.heart, "yes");
     assert.equal(detail.placeColor, "rgb(255, 255, 255)");
     assert.equal(detail.pin, "yes");

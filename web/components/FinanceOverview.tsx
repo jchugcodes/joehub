@@ -14,6 +14,7 @@ import { useProductionNav, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { OverlayPanel } from "./OverlayPanel";
 import { LoadError, MonthSkeleton, OverviewSkeleton, RefreshBar } from "./Skeleton";
 import { SettingsLink } from "./SettingsLink";
+import { Wordmark } from "./Brand";
 
 const RANGES = ["1W", "1M", "YTD", "1Y", "All"] as const;
 type Range = (typeof RANGES)[number];
@@ -346,7 +347,7 @@ function NetWorthSeriesChart({
   const frame = useChartMotion(chart.points, start, end);
   const shownEnd = showChart ? frame.end : netWorthCents;
   const change = periodChange(frame.start, frame.end);
-  const changeColor = change.tone === "down" ? BELOW : change.tone === "up" ? ABOVE : "#6B746E";
+  const changeColor = change.tone === "down" ? BELOW : change.tone === "up" ? ABOVE : "var(--muted)";
   const settledTone = chart.changeTone || change.tone;
   return (
     <>
@@ -732,7 +733,7 @@ export function FinanceOverview() {
                 type="button"
                 aria-pressed={range === item}
                 disabled={offline}
-                className={`min-h-11 flex-1 rounded-full text-meta disabled:opacity-40 ${range === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-muted"}`}
+                className={`min-h-11 flex-1 rounded-full text-meta disabled:opacity-40 ${range === item ? "bg-ink text-page" : "text-muted"}`}
                 onClick={() => chooseRange(item)}
               >
                 {item}
@@ -779,7 +780,7 @@ export function FinanceOverview() {
           </p>
         ) : null}
         {tone === "back" ? (
-          <p role="status" data-link="back" className="pointer-events-none mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--gain)_35%,transparent)] bg-[color-mix(in_srgb,var(--gain)_14%,var(--surface))] px-3.5 py-3 text-body font-medium text-ink">
+          <p role="status" data-link="back" className="pointer-events-none mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
             <span>Back online</span>
             <button type="button" className="pointer-events-auto min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setTone("")}>
               Dismiss
@@ -789,7 +790,7 @@ export function FinanceOverview() {
       </div>
       <div className="relative">
         <header className="flex items-center justify-between px-5 pb-1 pt-2">
-          <p className="text-meta text-muted">joehub</p>
+          <p className="text-meta text-muted"><Wordmark /></p>
           <SettingsLink />
         </header>
         {skeletonOn && refreshing && overview ? <RefreshBar /> : null}
@@ -834,7 +835,7 @@ export function FinanceOverview() {
                     <span className="relative mt-2 block h-1 rounded-full bg-line" data-month-bar={overview.month.percent}>
                       <span
                         className="block h-full rounded-full"
-                        style={{ width: `${Math.max(0, Math.min(100, overview.month.percent))}%`, background: overview.month.percent > 100 ? BELOW : "rgb(var(--finance-rgb))" }}
+                        style={{ width: `${Math.max(0, Math.min(100, overview.month.percent))}%`, background: overview.month.percent > 100 ? BELOW : "var(--brand)" }}
                       />
                       <span className="absolute -top-1 h-3 w-px bg-ink" style={{ left: `${Math.min(100, Math.round((overview.month.day / overview.month.days) * 100))}%` }} />
                     </span>

@@ -124,17 +124,19 @@ test("appearance light, dark, and system persist on the device", { skip }, async
         const el = document.querySelector("[data-appearance-option='dark']");
         const style = getComputedStyle(el);
         const root = getComputedStyle(document.documentElement);
-        return JSON.stringify({ bg: style.backgroundColor, fg: style.color, gain: root.getPropertyValue("--on-gain").trim(), finance: root.getPropertyValue("--finance-rgb").trim(), line: root.getPropertyValue("--line").trim() });
+        return JSON.stringify({ bg: style.backgroundColor, fg: style.color, gain: root.getPropertyValue("--on-gain").trim(), accent: root.getPropertyValue("--accent-rgb").trim(), brand: root.getPropertyValue("--brand-rgb").trim(), line: root.getPropertyValue("--line").trim() });
       })()`,
     );
     const colors = JSON.parse(chip);
     assert.equal(colors.bg, "rgb(236, 241, 238)");
     assert.equal(colors.fg, "rgb(14, 19, 16)");
     assert.equal(colors.gain, "#0e1310");
-    assert.equal(colors.finance, "78 174 134");
+    assert.equal(colors.accent, "255 193 74");
+    assert.equal(colors.brand, "255 176 58");
     assert.equal(colors.line, "#616b63");
     await send("Page.reload", { ignoreCache: true });
-    await waitFor(send, "document.documentElement.classList.contains('dark') && document.documentElement.dataset.appearance === 'dark' ? 'yes' : ''", "reloaded dark");
+    // The pre-paint script sets dark before first paint, so wait for the control to hydrate before pressing it.
+    await waitFor(send, "document.documentElement.classList.contains('dark') && document.documentElement.dataset.appearance === 'dark' && document.querySelector('[data-hydrated=\"true\"]')?.getAttribute('data-appearance') === 'dark' ? 'yes' : ''", "reloaded dark");
     await pressLabel(send, evalPage, "Light");
     await waitFor(send, "!document.documentElement.classList.contains('dark') && document.documentElement.dataset.appearance === 'light' ? 'yes' : ''", "light");
     await pressLabel(send, evalPage, "System");
@@ -148,7 +150,7 @@ test("appearance light, dark, and system persist on the device", { skip }, async
     await evalPage(send, "localStorage.setItem('joehub-appearance','dark'); window.dispatchEvent(new Event('joehub-appearance')); 'yes'");
     await waitFor(send, "document.documentElement.classList.contains('dark') ? 'yes' : ''", "overview dark");
     const change = await evalPage(send, "getComputedStyle(document.querySelector('[data-change]')).color");
-    assert.equal(change, "rgb(78, 174, 134)");
+    assert.equal(change, "rgb(94, 236, 188)");
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await send("Page.navigate", { url: `${base()}/finance/spending?cat=groceries&period=month&asOf=2026-11-11T15:00:00-05:00` });
     await waitFor(send, "document.documentElement.classList.contains('dark') && document.querySelector('[data-selected=\"true\"]') && document.querySelector('[data-period-option=\"month\"]')?.getAttribute('aria-pressed') === 'true' ? 'yes' : ''", "categories");
@@ -168,7 +170,7 @@ test("appearance light, dark, and system persist on the device", { skip }, async
     assert.equal(categories.week, "rgb(236, 241, 238)");
     assert.equal(categories.monthBg, "rgb(236, 241, 238)");
     assert.equal(categories.monthFg, "rgb(14, 19, 16)");
-    assert.equal(categories.row, "rgba(78, 174, 134, 0.22)");
+    assert.equal(categories.row, "rgba(255, 176, 58, 0.16)");
     ws.close();
   } finally {
     await stopProcess(chrome);
