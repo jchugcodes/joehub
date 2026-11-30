@@ -11,15 +11,14 @@ Last updated: Nov 30, 2026
 
 ## In review
 
-- Nothing open.
+- PR #87, RL: versioned releases. Each merge to main becomes v0.<PR number>, with a GitHub release whose notes are the commit message. Settings shows the version, a "What's new" line, and a link to the release. In the preview, check that Settings shows `v0.0-<sha>` and not `dev`. Squash-merge it so the first release (v0.87) gets plain-words notes.
 
 ## Up next
 
-1. RL: versioned releases. Every production deploy gets a version and GitHub release notes. The version shows on the launch screen and in Settings.
-2. Brand (v10, approved Nov 30) with LS, the launch screen: tile mark, wordmark, version number.
-3. XL: loading and depth. Timing, matching skeletons, continuity, and layered surfaces. Goal: cohesion across the app.
-4. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
-5. FN-8 part 2, history by name, AE, FM.
+1. Brand (v10, approved Nov 30) with LS, the launch screen: tile mark, wordmark, version number (already stamped by RL).
+2. XL: loading and depth. Timing, matching skeletons, continuity, and layered surfaces. Goal: cohesion across the app.
+3. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+4. FN-8 part 2, history by name, AE, FM.
 
 ## Open issues and feedback
 
