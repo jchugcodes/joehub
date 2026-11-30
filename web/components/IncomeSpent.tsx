@@ -42,7 +42,7 @@ function Bars({ incomeCents, spentCents, scale, over }: { incomeCents: number; s
   );
 }
 
-export function IncomeSpent({ flow }: { flow: Flow }) {
+export function IncomeSpent({ flow, bare = false }: { flow: Flow; bare?: boolean }) {
   const [period, setPeriod] = useState<Period>("Month");
   const [picked, setPicked] = useState("");
   const rows = flow[period] || [];
@@ -51,9 +51,9 @@ export function IncomeSpent({ flow }: { flow: Flow }) {
   const netCents = selected ? Math.abs(selected.incomeCents - selected.spentCents) : 0;
 
   return (
-    <section className="card mt-4 p-4" data-flow="true" data-period={period}>
-      <h2 className="text-section font-medium">Income vs spent</h2>
-      <div className="mt-2 flex gap-1">
+    <section className={bare ? "" : "card mt-4 p-4"} data-flow="true" data-period={period}>
+      {bare ? null : <h2 className="text-section font-medium">Income vs spent</h2>}
+      <div className={bare ? "flex gap-1" : "mt-2 flex gap-1"}>
         {PERIODS.map((item) => (
           <button
             key={item}

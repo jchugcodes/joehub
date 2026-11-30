@@ -172,7 +172,7 @@ test("category urls redirect onto spending and keep the query", () => {
   assert.equal(dining.searchParams.get("xe"), "offline");
   assert.equal(spendingPath({}), "/finance/spending");
   const overview = readFileSync(new URL("components/FinanceOverview.tsx", root), "utf8");
-  assert.match(overview, /\/finance\/spending\?cat=/);
+  assert.match(overview, /\/finance\/spending\?period=/);
   assert.doesNotMatch(overview, /\/finance\/categories/);
 });
 

@@ -61,47 +61,21 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
 
 export function OverviewSkeleton() {
   return (
-    <div data-skeleton="overview" aria-busy="true" className="px-5 pb-8 pt-5">
-      <Card className="p-4">
-        <div className="flex items-start justify-between gap-4">
-          <span className="flex flex-col gap-2">
-            <TextLine height={12} width={72} />
-            <TextLine height={24} width={168} />
-            <TextLine height={13} width={112} />
-          </span>
-          <TextLine height={12} width={36} />
-        </div>
-      </Card>
-      <div className="mt-4 flex gap-1" data-skeleton-pills="5">
+    <div data-skeleton="overview" aria-busy="true" className="px-5 pb-10 pt-7 lg:max-w-[600px]">
+      <TextLine height={12} width={72} />
+      <Block height={40} width={220} className="mt-2 block" />
+      <TextLine height={13} width={156} className="mt-2 block" />
+      <ul className="mt-8 border-t border-line" data-skeleton-rows="5">
         {Array.from({ length: 5 }, (_, index) => (
-          <span key={index} aria-hidden="true" className="skeleton-bone h-11 min-w-0 flex-1 rounded-full" />
+          <li key={index} className="flex min-h-[64px] flex-col justify-center gap-1.5 border-b border-line py-3">
+            <span className="flex items-center justify-between gap-3">
+              <TextLine height={13} width="42%" />
+              <TextLine height={13} width={72} />
+            </span>
+            <TextLine height={10} width="30%" />
+          </li>
         ))}
-      </div>
-      <Card className="mt-4 p-4">
-        <TextLine height={17} width={148} />
-        <div className="mt-4 flex items-center justify-between">
-          <TextLine height={13} width={72} />
-          <TextLine height={13} width={56} />
-        </div>
-        <div className="mt-3 flex items-center justify-between">
-          <TextLine height={13} width={56} />
-          <TextLine height={13} width={56} />
-        </div>
-        <Block height={148} className="mt-4" />
-        <div className="mt-4 flex items-center justify-between">
-          <TextLine height={12} width={64} />
-          <TextLine height={13} width={56} />
-        </div>
-      </Card>
-      <Card className="mt-4 p-4">
-        <div className="flex items-center justify-between">
-          <TextLine height={13} width={120} />
-          <TextLine height={12} width={72} />
-        </div>
-        <TextLine height={24} width={96} className="mt-3" />
-        <TextLine height={12} width={180} className="mt-3" />
-        <Block height={10} radius={999} className="mt-4" />
-      </Card>
+      </ul>
     </div>
   );
 }
