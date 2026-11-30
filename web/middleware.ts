@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
 import { decide } from "./lib/gate.mjs";
+import { SESSION_COOKIE_OPTIONS } from "./lib/session-ttl.mjs";
 
 export async function middleware(request: Request) {
   const decision = await decide(request, process.env, Date.now());
-  if (decision.type === "next") return NextResponse.next();
+  if (decision.type === "next") {
+    const response = NextResponse.next();
+    // Use pushes the sign-in forward, so a phone that opens joehub now and then stays signed in.
+    if ("refresh" in decision && typeof decision.refresh === "string" && decision.refresh) {
+      response.cookies.set("joehub_session", decision.refresh, { ...SESSION_COOKIE_OPTIONS, sameSite: "lax" });
+    }
+    return response;
+  }
   if (decision.type === "redirect" && "location" in decision && typeof decision.location === "string") {
     return NextResponse.redirect(new URL(decision.location, request.url));
   }

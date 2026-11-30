@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Icon } from "./Icon";
 import { applyAppearance } from "../lib/appearance.mjs";
+import { installExpiredFetch } from "../lib/expired-fetch.mjs";
 import { DEV_PRIMARY, LIVE_PRIMARY } from "../lib/live-pages.mjs";
 import { useOverlays, useProductionNav } from "./LivePages";
 
@@ -37,6 +38,8 @@ const activePill: Record<string, string> = {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
+  useEffect(() => installExpiredFetch(window), []);
+
   useLayoutEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => applyAppearance();
@@ -59,6 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const production = useProductionNav();
   const overlays = useOverlays();
   const tabs = production ? LIVE_PRIMARY : DEV_PRIMARY;
+  const signin = pathname === "/signin";
   const wideColumn = pathname.startsWith("/tasks") || pathname.startsWith("/grocery") || pathname.startsWith("/finance") || pathname.startsWith("/more/settings") || (overlays && pathname.startsWith("/jobs")) || (overlays && pathname.startsWith("/journal"));
 
   useEffect(() => {
@@ -86,6 +90,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {children}
       </main>
+      {signin ? null : (
       <nav ref={navRef} aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30">
         <ul className="flex min-h-[84px] w-full min-w-0 items-stretch border-t border-tab-line bg-tab px-2 py-2 backdrop-blur">
           {tabs.map((tab) => {
@@ -109,6 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </ul>
       </nav>
+      )}
     </div>
   );
 }

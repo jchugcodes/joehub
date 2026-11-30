@@ -34,7 +34,7 @@ test("the web seal matches the server seal", async () => {
   assert.equal(await webSeal(SECRET, id), seal(SECRET, id));
 });
 
-test("a session dies at fourteen days and a read does not move it", () => {
+test("a session lasts its full term and a read does not move it", () => {
   const store = createStore();
   const now = Date.parse("2026-01-01T00:00:00Z");
   const result = login({ username: "synthetic", password: "synthetic" }, devEnv, store, now);
@@ -371,7 +371,11 @@ test("production middleware fails closed without opening a page", async () => {
   const env = oidcEnv();
   const page = await decide(new Request("http://127.0.0.1/finance"), env, Date.now());
   assert.equal(page.type, "redirect");
-  assert.equal(page.location, "/api/auth/login");
+  assert.equal(page.location, "/signin?next=%2Ffinance");
+  const home = await decide(new Request("http://127.0.0.1/"), env, Date.now());
+  assert.equal(home.location, "/signin");
+  const signin = await decide(new Request("http://127.0.0.1/signin?e=expired"), env, Date.now());
+  assert.equal(signin.type, "next");
   const api = await decide(new Request("http://127.0.0.1/api/finance/accounts"), env, Date.now());
   assert.equal(api.status, 401);
   const health = await decide(new Request("http://127.0.0.1/api/health"), { VERCEL_ENV: "preview", JOEHUB_ENV_SCOPE: "production" }, Date.now());

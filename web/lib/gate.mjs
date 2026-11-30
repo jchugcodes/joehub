@@ -2,9 +2,11 @@ import { devPagesOpen, productionLike, readAuthConfig } from "./auth-config.mjs"
 import { isGatedPath, productionNav, TASKS_PATH } from "./live-pages.mjs";
 import { readKeyPrefix } from "./keys.mjs";
 import { openCookie } from "./seal.mjs";
+import { renewed, safeNext, shouldRenew } from "./session-ttl.mjs";
 import { createUpstashStore, StoreError } from "./store-upstash.mjs";
 
-const PUBLIC = new Set(["/api/health", "/api/auth/login", "/api/auth/callback", "/api/session/login"]);
+export const SIGNIN_PATH = "/signin";
+const PUBLIC = new Set(["/api/health", "/api/auth/login", "/api/auth/callback", "/api/session/login", SIGNIN_PATH]);
 
 let upstash;
 
@@ -22,9 +24,15 @@ function storeFor(env) {
   return upstash;
 }
 
-function denied(pathname) {
-  if (pathname.startsWith("/api/")) return { type: "json", status: 401, body: { detail: "authentication required" } };
-  return { type: "redirect", location: "/api/auth/login" };
+/** A page without a session goes to the sign-in page, which brings you back here after. */
+export function signinLocation(url) {
+  const next = safeNext(`${url.pathname}${url.search}`);
+  return next === "/" ? SIGNIN_PATH : `${SIGNIN_PATH}?next=${encodeURIComponent(next)}`;
+}
+
+function denied(url) {
+  if (url.pathname.startsWith("/api/")) return { type: "json", status: 401, body: { detail: "authentication required" } };
+  return { type: "redirect", location: signinLocation(url) };
 }
 
 function unavailable(pathname) {
@@ -38,7 +46,7 @@ export async function decide(request, env, now) {
   if (pathname === "/api/health") return { type: "next" };
   // Ingest authenticates with a bearer token. Skip the session cookie and the Upstash session read.
   if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) return { type: "next" };
-  if (productionNav(env) && !pathname.startsWith("/api/") && isGatedPath(pathname)) {
+  if (productionNav(env) && pathname !== SIGNIN_PATH && !pathname.startsWith("/api/") && isGatedPath(pathname)) {
     return { type: "redirect", location: TASKS_PATH };
   }
   const config = readAuthConfig(env);
@@ -46,19 +54,27 @@ export async function decide(request, env, now) {
   if (PUBLIC.has(pathname)) return { type: "next" };
   if (!productionLike(env)) {
     if (!pathname.startsWith("/api/") && devPagesOpen(env)) return { type: "next" };
-    if (!pathname.startsWith("/api/")) return denied(pathname);
+    if (!pathname.startsWith("/api/")) return denied(url);
     const cookie = cookieValue(request);
-    if (!cookie) return denied(pathname);
+    if (!cookie) return denied(url);
     return { type: "next" };
   }
-  const sessionId = await openCookie(config.secret, cookieValue(request));
-  if (!sessionId) return denied(pathname);
+  const cookie = cookieValue(request);
+  const sessionId = await openCookie(config.secret, cookie);
+  if (!sessionId) return denied(url);
   const store = storeFor(env);
   if (!store) return unavailable(pathname);
   try {
     const session = await store.getSession(sessionId, now);
-    if (!session) return denied(pathname);
-    return { type: "next" };
+    if (!session) return denied(url);
+    if (!shouldRenew(session, now)) return { type: "next" };
+    try {
+      await store.putSession(renewed(session, now), now);
+    } catch {
+      // A failed renewal leaves the session as it was. The next request tries again.
+      return { type: "next" };
+    }
+    return { type: "next", refresh: cookie };
   } catch (error) {
     if (error instanceof StoreError || error) return unavailable(pathname);
     return unavailable(pathname);
