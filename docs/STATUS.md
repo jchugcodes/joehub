@@ -11,7 +11,7 @@ Last updated: Nov 30, 2026
 
 ## In review
 
-- PR #PRNUM, v10 brand and launch screen: Tangerine color roles defined once (green only for gains), the tile mark and wordmark, favicon, home-screen icon, and manifest, and a launch screen with the version that fades into the first screen. Joe deletes and re-adds the iPhone shortcut to get the new icon. Design reference: `docs/DESIGN_SYSTEM.md`.
+- PR #88, v10 brand and launch screen: Tangerine color roles defined once (green only for gains), the tile mark and wordmark, favicon, home-screen icon, and manifest, and a launch screen with the version that fades into the first screen. Joe deletes and re-adds the iPhone shortcut to get the new icon. Design reference: `docs/DESIGN_SYSTEM.md`.
 
 ## Up next
 
