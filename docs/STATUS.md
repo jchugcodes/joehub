@@ -11,7 +11,7 @@ Last updated: Nov 30, 2026
 
 ## In review
 
-- PR #84, FN-8 part 1: rename, note, and tags on a transaction. CI is green. Waiting on Joe's preview check and merge.
+- Nothing open.
 
 ## Up next
 
@@ -29,13 +29,13 @@ Last updated: Nov 30, 2026
 
 ## Waiting on Joe
 
-- Merge PR #84 after a look at the preview.
 - Create the Turso account to unblock the cutovers (S6, S8, S12, S13, S14).
 - Approve the v10 brand package, or drop it.
 - Decide when Debts, Jobs, and Journal go live.
 
 ## Recently done
 
+- Nov 30: FN-8 part 1 merged (PR #84): rename, note, and tags on a transaction.
 - Nov 30: login fix merged (PR #85): 180-day sessions that renew with use, a `/signin` page with a retry, and Google pointed at the owner account.
 - Nov 29: login fix built and pushed. CLAUDE.md replaced and this status page added.
 - Nov 25: FN-7 Buckets merged (PR #82). FN-8 part 1 opened (PR #84). Handoff docs added (PR #83).
