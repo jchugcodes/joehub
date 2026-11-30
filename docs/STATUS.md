@@ -11,11 +11,11 @@ Last updated: Nov 30, 2026
 
 ## In review
 
-- Nothing open.
+- PR #86, Finance calm-down step 1 (FO): `docs/FINANCE_DESIGN.md`, and Overview rebuilt as a net worth headline with five rows. The chart and the income-vs-spending history move into panels. Check it on phone and desktop. Open question: should net worth or spent-this-month lead?
 
 ## Up next
 
-1. Finance calm-down: a one-page design direction (`docs/FINANCE_DESIGN.md`), then rebuild Overview to it as the first screen. Then one screen per PR, Spending next.
+1. Finance calm-down (FO), one screen per PR: Overview is in review (#86). Spending is next, in the same style, then Accounts, Bills, Goals, Caps, and Transactions.
 2. FN-8 part 2: exclude from variable spending, and mark as recurring.
 3. History by name.
 4. AE group and hide accounts.
@@ -24,7 +24,7 @@ Last updated: Nov 30, 2026
 ## Open issues and feedback
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
-- Nov 29, new story: Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. Pain point: too much on screen.
+- Nov 29, new story (now FO): Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. The direction is in `docs/FINANCE_DESIGN.md`.
 - FN-7 follow-ups: Bills still uses a fixed category list, Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
 
 ## Waiting on Joe
