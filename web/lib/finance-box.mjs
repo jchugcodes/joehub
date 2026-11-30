@@ -403,9 +403,9 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
       const current = await state();
       return categoryView(current.transactions, now, week, category, current.caps, current.categories, period);
     },
-    async financeCategories(now, period) {
+    async financeCategories(now, period, week = "") {
       const current = await state();
-      return categoriesSnapshot(current.transactions, now, period, current.caps, current.categories, current.budgetsSaved);
+      return categoriesSnapshot(current.transactions, now, period, current.caps, current.categories, current.budgetsSaved, week);
     },
     async financeSpendingMonth(now, month = "") {
       const current = await state();

@@ -54,11 +54,35 @@ export function billsDueSummary(bills) {
   return { dueCents, overdue, soon };
 }
 
+/** The pieces of the line under the bills row; only the overdue piece is an alert. */
+export function billsDueParts(summary) {
+  if (!summary || (!summary.overdue && !summary.soon)) return [{ text: "Nothing due this week", alert: false }];
+  const parts = [];
+  if (summary.overdue) parts.push({ text: `${summary.overdue} overdue`, alert: true });
+  if (summary.soon) parts.push({ text: `${summary.soon} due this week`, alert: false });
+  return parts;
+}
+
 /** The words under the bills row. */
 export function billsDueNote(summary) {
-  if (!summary || (!summary.overdue && !summary.soon)) return "Nothing due this week";
-  const parts = [];
-  if (summary.overdue) parts.push(`${summary.overdue} overdue`);
-  if (summary.soon) parts.push(`${summary.soon} due this week`);
-  return parts.join(" · ");
+  return billsDueParts(summary)
+    .map((part) => part.text)
+    .join(" · ");
+}
+
+export const BILLS_REFRESH_MS = 60_000;
+
+/**
+ * Whether Overview should read Bills again on a refresh: never read yet, a minute or more since the last read,
+ * or the day has turned (so overdue and due-this-week move on when the app is reopened the next morning).
+ */
+export function billsStale(last, now, today) {
+  if (!last || !Number.isFinite(last.at) || !last.day) return true;
+  if (today && today !== last.day) return true;
+  return now - last.at >= BILLS_REFRESH_MS;
+}
+
+/** Whether any of these amounts has cents, so a row can show all of them the same way and still add up. */
+export function anyCents(...amounts) {
+  return amounts.some((cents) => Number.isFinite(cents) && Math.round(Math.abs(cents)) % 100 !== 0);
 }

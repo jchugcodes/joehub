@@ -1611,11 +1611,14 @@ export function categoryView(txns, now, week, categoryValue, caps = defaultCaps(
   };
 }
 
-export function categoriesSnapshot(txns, now, period = "month", caps = defaultCaps(), categories = CATEGORIES, saved = false) {
+export function categoriesSnapshot(txns, now, period = "month", caps = defaultCaps(), categories = CATEGORIES, saved = false, week = "") {
   const monthMode = period !== "week";
   const today = detroitYmd(now);
   const month = monthBounds(today);
-  const start = weekStart(today);
+  const current = weekStart(today);
+  // Week mode can look back at an earlier Monday–Sunday week; a future or malformed week falls back to this one.
+  const asked = !monthMode && /^\d{4}-\d{2}-\d{2}$/.test(String(week || "")) ? weekStart(week) : current;
+  const start = asked && asked < current ? asked : current;
   const pool = monthMode ? rowsInMonth(txns, today) : rowsInWeek(txns, start);
   const listed = pageCategories(categories || CATEGORIES);
   const items = listed.map((category) => {
@@ -1664,6 +1667,7 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
     budgetCents,
     estimates,
     budgetLabel: monthMode ? (budgetCents ? `of ${money(budgetCents)} budgeted${estimates ? " · estimates" : ""}` : "") : `of ${money(budgetCents)} caps`,
+    ...(monthMode ? {} : { previousWeek: addDays(start, -7), nextWeek: start === current ? null : addDays(start, 7) }),
     categories: items,
   };
 }
@@ -2171,7 +2175,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   });
   store.financeOverview = (now, week, range) => overview(rows, now, week, range, caps, context());
   store.financeCategory = (now, week, category, period) => categoryView(rows, now, week, category, caps, categoryRows, period);
-  store.financeCategories = (now, period) => categoriesSnapshot(rows, now, period, caps, categoryRows, budgetsSaved);
+  store.financeCategories = (now, period, week = "") => categoriesSnapshot(rows, now, period, caps, categoryRows, budgetsSaved, week);
   store.financeSpendingMonth = (now, month = "") => spendingMonth(rows, now, caps, categoryRows, budgetsSaved, planCents, month);
   store.financeSaveBudgets = async (body, key) => {
     if (key && idem.has(`budgets:${key}`)) return idem.get(`budgets:${key}`);

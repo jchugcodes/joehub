@@ -40,6 +40,9 @@ type Snapshot = {
   label: string;
   spentCents: number;
   weekStart?: string;
+  previousWeek?: string | null;
+  nextWeek?: string | null;
+  aside?: string;
   budgetLabel?: string;
   categories: CategoryRow[];
 };
@@ -232,6 +235,7 @@ export function FinanceSpending() {
     const params = new URLSearchParams();
     if (asOf) params.set("asOf", asOf);
     params.set("period", "week");
+    if (weekParam) params.set("week", weekParam);
     const overview = new URLSearchParams();
     if (asOf) overview.set("asOf", asOf);
     const [categoriesResponse, overviewResponse] = await Promise.all([
@@ -265,7 +269,7 @@ export function FinanceSpending() {
     setMonth(monthBody);
     setTxns(collected.filter(visibleTxn));
     setFailed(false);
-  }, [asOf, period]);
+  }, [asOf, period, weekParam]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -1031,7 +1035,8 @@ export function FinanceSpending() {
 
   const capsQuery = new URLSearchParams();
   if (asOf) capsQuery.set("asOf", asOf);
-  if (weekParam || snapshot?.weekStart) capsQuery.set("week", weekParam || snapshot?.weekStart || "");
+  if (weekParam) capsQuery.set("week", weekParam);
+  capsQuery.set("from", "spending");
   const capsHref = `/finance/caps?${capsQuery.toString()}`;
   const overviewBack = (() => {
     const back = new URLSearchParams();
@@ -1116,9 +1121,32 @@ export function FinanceSpending() {
                   ) : null}
                 </section>
               ) : (
-                <div className="mt-5 px-5">
-                  <h2 className="text-section font-medium">{snapshot?.label}</h2>
-                  <p className="text-title font-medium">
+                <div className="mt-3" data-week={snapshot?.weekStart || ""}>
+                  <div className="flex items-center justify-between gap-2 px-2">
+                    <button
+                      type="button"
+                      aria-label="Previous week"
+                      disabled={!snapshot?.previousWeek}
+                      className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40"
+                      onClick={() => snapshot?.previousWeek && go((next) => { next.set("week", snapshot.previousWeek || ""); next.delete("cat"); next.delete("txn"); })}
+                    >
+                      <Icon name="back" size={18} />
+                    </button>
+                    <div className="min-w-0 text-center">
+                      <h2 className="text-section font-medium">{snapshot?.label}</h2>
+                      {snapshot?.aside ? <p className="text-meta text-muted">{snapshot.aside}</p> : null}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={snapshot?.nextWeek ? "Next week" : "Next week, unavailable"}
+                      disabled={!snapshot?.nextWeek}
+                      className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40"
+                      onClick={() => snapshot?.nextWeek && go((next) => { next.set("week", snapshot.nextWeek || ""); next.delete("cat"); next.delete("txn"); })}
+                    >
+                      <Icon name="chevron" size={18} />
+                    </button>
+                  </div>
+                  <p className="mt-1 px-5 text-title font-medium">
                     {money(spent)} {snapshot?.budgetLabel ? <span className="text-body font-normal text-muted">{snapshot.budgetLabel}</span> : null}
                   </p>
                 </div>

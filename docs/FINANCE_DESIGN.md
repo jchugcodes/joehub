@@ -13,6 +13,7 @@ Written Nov 30, 2026. Finance already holds the right information. The problem i
 7. **Accuracy is shown by things adding up.** Prefer a total that visibly reconciles ("$2,350 in · $1,126 spent = +$1,224") over more numbers. A row's figure matches the screen it opens.
 8. **No control that does nothing.** If a row can't go anywhere, it has no chevron. Unfinished features stay hidden.
 9. **Keep the machinery.** Loading skeletons, empty and error states with retry, offline banners, dark mode, and the production gates in `web/lib/live-pages.mjs` stay as they are.
+10. **One column width on desktop.** For now, Overview is a single column up to 600px wide, with panels opening to its right, while Spending, Bills, and the other screens still use the full width. They converge on the Overview column rule as each screen is rebuilt in later PRs.
 
 ## Screen by screen
 
@@ -20,10 +21,10 @@ Written Nov 30, 2026. Finance already holds the right information. The problem i
 - Top: net worth, with its change for the chosen period when real history exists.
 - Rows: Spent this month (of plan, with a thin pace bar), Income − spending (in and spent, so it adds up), This week (spent of caps, and what is over), Bills (due soon and overdue), Transactions (count this week).
 - Behind a tap: the net worth chart and its period pills (panel), and the income-vs-spending history (panel).
-- Gone from the surface: the period dropdown that repeated the pills, the ten-card caps grid, the week arrows, and the recent list. Caps live on Spending's week view. Transactions has its own tab.
+- Gone from the surface: the period dropdown that repeated the pills, the ten-card caps grid, the week arrows, and the recent list. Overview is always the current week and ignores a `week` in its link. Caps and past weeks live on Spending's week view, which steps back through earlier weeks with the same arrows as Transactions. There is no Transactions tab; the Transactions row is the main way in.
 
 **Spending**
-- Top: spent this period, of the plan, with the Week/Month switch above it (the switch is the one choice this screen needs).
+- Top: spent this period, of the plan, with the Week/Month switch above it (the switch is the one choice this screen needs). The week view has previous/next week arrows (added Nov 30), so past weeks against caps live here.
 - Rows: one per bucket, sorted by spend, each with a single thin bar. Drop the border around the total.
 - Behind a tap: a bucket's transactions (the panel already exists). Move the full transaction list and its filter chips off this screen, behind an "All transactions" row.
 - Merge "Buckets · Manage", "Edit budgets", and "Edit caps" into one Edit action for the current period.
@@ -44,10 +45,10 @@ Written Nov 30, 2026. Finance already holds the right information. The problem i
 - Drop the per-goal cards.
 
 **Caps and categories**
-- Caps editing becomes part of Spending's week view instead of a separate page that returns to Overview.
+- Caps editing becomes part of Spending's week view instead of a separate page. Since Nov 30, the caps page opened from Spending returns to Spending's week view; opened anywhere else, it returns to Overview.
 - The category drill keeps its panel; its title card becomes a plain headline.
 
-**Transactions**
+**Transactions** (no tab of its own; reached from Overview's Transactions row and from a bucket's transaction list)
 - Top: the week and its total, with the week arrows.
 - Rows: one list grouped by day. "Add expense or income" stays as one button.
 - The three-line Ledger conflict card moves into the transaction's panel; the row shows only a quiet "Corrected" mark.

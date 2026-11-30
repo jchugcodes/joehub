@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { hasNetWorthHistory, periodChange } from "../lib/finance.mjs";
 import { showMonthBudget, showNetWorthChart } from "../lib/live-pages.mjs";
 import { createSkeletonGate, readSkeletonHold } from "../lib/skeleton-gate.mjs";
-import { billsDueNote, billsDueSummary, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
+import { anyCents, billsDueParts, billsDueSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
 import { Icon } from "./Icon";
@@ -406,7 +406,7 @@ function Row({
 }: {
   label: string;
   value?: string;
-  note?: string;
+  note?: ReactNode;
   alert?: boolean;
   valueAlert?: boolean;
   href?: string;
@@ -473,7 +473,7 @@ export function FinanceOverview() {
   const overviewRef = useRef<Overview | null>(null);
   const bodyRef = useRef<Overview | null>(null);
   const gateRef = useRef<ReturnType<typeof createSkeletonGate> | null>(null);
-  const weekRef = useRef("");
+  const billsRead = useRef<{ at: number; day: string } | null>(null);
   const rangeRef = useRef<Range>("YTD");
   const asOfRef = useRef("");
   const failures = useRef(0);
@@ -502,10 +502,11 @@ export function FinanceOverview() {
     if (painting) gate?.resolve();
   }, [skeletonOn, hold]);
 
+  // Overview is always the current week. A `week` in the URL (old links, Caps, Spending) is ignored on purpose:
+  // the rows say "this week", and the week row opens Spending's current week.
   const load = useCallback(
-    async (nextWeek = weekRef.current, nextRange = rangeRef.current) => {
+    async (nextRange = rangeRef.current) => {
       const params = new URLSearchParams();
-      if (nextWeek) params.set("week", nextWeek);
       if (nextRange) params.set("range", nextRange);
       if (asOfRef.current) params.set("asOf", asOfRef.current);
       if (skeletonOn && (overviewRef.current || bodyRef.current) && hold !== "refresh") setRefreshing(true);
@@ -520,14 +521,15 @@ export function FinanceOverview() {
     [remember],
   );
 
-  // Bills is a second, optional read, once per visit (it changes rarely, and the API is rate limited).
-  // If it fails, the row still links to Bills; it just shows no figure.
+  // Bills is a second, optional read: on each visit, then on a refresh at most once a minute or when the day turns
+  // (the API is rate limited). If it fails, the row still links to Bills; it just shows no figure.
   const loadBills = useCallback(async () => {
     try {
       const query = asOfRef.current ? `?asOf=${encodeURIComponent(asOfRef.current)}` : "";
       const response = await fetch(`/api/finance/bills${query}`, { cache: "no-store" });
       if (!response.ok) return;
-      const body = (await response.json()) as { bills?: unknown[] };
+      const body = (await response.json()) as { bills?: unknown[]; today?: string };
+      billsRead.current = { at: Date.now(), day: body.today || "" };
       setBills(billsDueSummary(body.bills || []));
     } catch {
       /* keep the last figure */
@@ -542,7 +544,8 @@ export function FinanceOverview() {
     if (!overviewRef.current) setTone("");
     else if (tone === "offline" || tone === "reconnecting") setTone("reconnecting");
     try {
-      await load(weekRef.current, rangeRef.current);
+      const body = await load(rangeRef.current);
+      if (billsStale(billsRead.current, Date.now(), body.asOf)) void loadBills();
       if (tone === "offline" || tone === "reconnecting") {
         setTone("back");
         if (backTimer.current) clearTimeout(backTimer.current);
@@ -556,16 +559,14 @@ export function FinanceOverview() {
         else setMessage("Finance is unavailable.");
       } else if (skeletonOn) setRefreshing(false);
     }
-  }, [load, tone, skeletonOn]);
+  }, [load, loadBills, tone, skeletonOn]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const initialWeek = params.get("week") || "";
     const initialRange = RANGES.includes(params.get("range") as Range) ? (params.get("range") as Range) : "YTD";
     const initialAsOf = params.get("asOf") || "";
     setRange(initialRange);
     setAsOf(initialAsOf);
-    weekRef.current = initialWeek;
     rangeRef.current = initialRange;
     asOfRef.current = initialAsOf;
     let hadCache = false;
@@ -599,7 +600,7 @@ export function FinanceOverview() {
     window.addEventListener("resize", onResize);
     if (!navigator.onLine) setTone("offline");
     if (!(skeletonOn && (hold === "skel" || hold === "error"))) {
-      void load(initialWeek, initialRange).catch(() => {
+      void load(initialRange).catch(() => {
         if (skeletonOn && hold !== "refresh") setRefreshing(false);
         if (!navigator.onLine) setTone("offline");
         else if (skeletonOn) gateRef.current?.fail();
@@ -653,7 +654,7 @@ export function FinanceOverview() {
     const gate = gateRef.current;
     gate?.start();
     setPhase("pending");
-    void load(weekRef.current, rangeRef.current).catch(() => {
+    void load(rangeRef.current).catch(() => {
       if (!navigator.onLine) setTone("offline");
       else gateRef.current?.fail();
     });
@@ -661,12 +662,13 @@ export function FinanceOverview() {
   }
 
   function chooseRange(next: Range) {
+    if (offline) return;
     setRange(next);
     rangeRef.current = next;
     const params = new URLSearchParams(window.location.search);
     params.set("range", next);
     window.history.replaceState(null, "", `/finance?${params.toString()}`);
-    void load(weekRef.current, next).catch(() => setMessage("Finance is unavailable."));
+    void load(next).catch(() => setMessage("Finance is unavailable."));
   }
 
   const offline = tone === "offline" || tone === "reconnecting";
@@ -683,6 +685,8 @@ export function FinanceOverview() {
   const changeColor = changeTone === "down" ? BELOW : changeTone === "up" ? ABOVE : "var(--muted)";
   const planOn = overview ? showMonthBudget(production, overview.month) : false;
   const cashFlow = overview?.flow ? monthCashFlow(overview.flow) : null;
+  // Income, spent and net share one format, so the three always add up as shown.
+  const flowCents = cashFlow ? anyCents(cashFlow.incomeCents, cashFlow.spentCents, cashFlow.netCents) : false;
   const week = overview ? weekCapsSummary(overview.caps) : null;
   const txnCount = overview ? overview.recent.length : 0;
   const openPanel = panel && overview ? panel : "";
@@ -717,13 +721,19 @@ export function FinanceOverview() {
                 key={item}
                 type="button"
                 aria-pressed={range === item}
-                className={`min-h-11 flex-1 rounded-full text-meta ${range === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-muted"}`}
+                disabled={offline}
+                className={`min-h-11 flex-1 rounded-full text-meta disabled:opacity-40 ${range === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-muted"}`}
                 onClick={() => chooseRange(item)}
               >
                 {item}
               </button>
             ))}
           </div>
+          {offline ? (
+            <p role="status" data-panel-offline="true" className="mt-2 text-meta text-muted">
+              Offline. The period can change once you’re back online.
+            </p>
+          ) : null}
         </NetWorthChart>
         <Link href={withClock("/finance/accounts")} className="mt-6 flex min-h-11 items-center justify-between border-t border-line pt-3 text-body text-ink">
           <span>Accounts</span>
@@ -824,9 +834,9 @@ export function FinanceOverview() {
                   <Row
                     name="flow"
                     label="Income − spending"
-                    value={money(cashFlow.netCents, false, true)}
+                    value={money(cashFlow.netCents, flowCents, true)}
                     valueAlert={cashFlow.netCents < 0}
-                    note={`${money(cashFlow.incomeCents, false)} in · ${money(cashFlow.spentCents, false)} spent`}
+                    note={`${money(cashFlow.incomeCents, flowCents)} in · ${money(cashFlow.spentCents, flowCents)} spent`}
                     onOpen={() => setPanel("flow")}
                     open={openPanel === "flow"}
                   />
@@ -845,8 +855,16 @@ export function FinanceOverview() {
                   name="bills"
                   label="Bills"
                   value={bills && bills.dueCents ? money(bills.dueCents) : undefined}
-                  note={bills ? billsDueNote(bills) : undefined}
-                  alert={Boolean(bills && bills.overdue)}
+                  note={
+                    bills
+                      ? billsDueParts(bills).map((part, index) => (
+                          <span key={part.text} style={part.alert ? NOTE_ALERT : undefined} data-note-part={part.alert ? "alert" : "plain"}>
+                            {index ? " · " : ""}
+                            {part.text}
+                          </span>
+                        ))
+                      : undefined
+                  }
                   href={withClock("/finance/bills")}
                 />
                 <Row

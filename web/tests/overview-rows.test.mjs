@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { categoriesSnapshot, overview, SEED_TRANSACTIONS } from "../lib/finance.mjs";
-import { billsDueNote, billsDueSummary, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
+import { anyCents, billsDueNote, billsDueParts, billsDueSummary, billsStale, BILLS_REFRESH_MS, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 
 const NOW = Date.parse("2026-11-10T15:00:00-05:00");
 
@@ -69,4 +69,32 @@ test("bills row counts unpaid bills that are overdue or due this week", () => {
   assert.equal(billsDueNote(billsDueSummary(bills.slice(2, 3))), "1 due this week");
   assert.equal(billsDueNote(billsDueSummary([bills[4]])), "Nothing due this week");
   assert.equal(billsDueNote(billsDueSummary(undefined)), "Nothing due this week");
+});
+
+test("only the overdue part of the bills line is an alert", () => {
+  assert.deepEqual(billsDueParts({ dueCents: 14_320, overdue: 1, soon: 2 }), [
+    { text: "1 overdue", alert: true },
+    { text: "2 due this week", alert: false },
+  ]);
+  assert.deepEqual(billsDueParts({ dueCents: 9_500, overdue: 0, soon: 2 }), [{ text: "2 due this week", alert: false }]);
+  assert.deepEqual(billsDueParts(null), [{ text: "Nothing due this week", alert: false }]);
+});
+
+test("bills are read again after a minute or when the day turns, not on every refresh", () => {
+  const at = Date.parse("2026-11-10T09:00:00-05:00");
+  const last = { at, day: "2026-11-10" };
+  assert.equal(billsStale(null, at, "2026-11-10"), true);
+  assert.equal(billsStale(last, at + 10_000, "2026-11-10"), false);
+  assert.equal(billsStale(last, at + BILLS_REFRESH_MS - 1, "2026-11-10"), false);
+  assert.equal(billsStale(last, at + BILLS_REFRESH_MS, "2026-11-10"), true);
+  assert.equal(billsStale(last, at + 5_000, "2026-11-11"), true);
+  assert.equal(billsStale({ at, day: "" }, at + 1, "2026-11-10"), true);
+});
+
+test("cash flow shows cents on all three figures when any has cents, so they add up", () => {
+  assert.equal(anyCents(100_100, 50_000, 50_100), false);
+  assert.equal(anyCents(100_150, 50_000, 50_150), true);
+  assert.equal(anyCents(235_000, 112_650, 122_350), true);
+  assert.equal(anyCents(-42_000), false);
+  assert.equal(anyCents(-42_001), true);
 });
