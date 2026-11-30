@@ -59,7 +59,7 @@ Side-by-side design checks at two widths, a test for every acceptance case, and 
 
 ## Design
 
-Follow the patterns already in the app: the tokens in `web/tailwind.config.cjs`, dark mode, loading skeletons, and side panels. When a story needs a new screen, design it in that style yourself. Don't wait for Figma frames. The v10 brand package isn't approved, so don't build it.
+Follow the patterns already in the app: the tokens in `web/tailwind.config.cjs`, dark mode, loading skeletons, and side panels. When a story needs a new screen, design it in that style yourself. Don't wait for Figma frames. Joe approved the v10 brand on Nov 30. Build it from the Brand story in `docs/BACKLOG.md`; the original package files aren't in the repo. Aim for cohesion: one look and one feel across every screen.
 
 ## Keep it simple
 

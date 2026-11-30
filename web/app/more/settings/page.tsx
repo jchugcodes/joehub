@@ -4,6 +4,12 @@ import { useRouter } from "next/navigation";
 import { AppearanceControl } from "../../../components/AppearanceControl";
 import { Icon } from "../../../components/Icon";
 import { settingsBack } from "../../../lib/settings-back.mjs";
+import { releaseUrl } from "../../../lib/version.mjs";
+
+// Stamped at build time by next.config.ts from the commit being deployed.
+const VERSION = process.env.NEXT_PUBLIC_JOEHUB_VERSION || "dev";
+const WHATS_NEW = process.env.NEXT_PUBLIC_JOEHUB_WHATS_NEW || "";
+const RELEASE_URL = releaseUrl(VERSION);
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -34,6 +40,31 @@ export default function SettingsPage() {
         <div className="mt-3">
           <AppearanceControl />
         </div>
+      </section>
+      <section className="px-5 pt-8" aria-labelledby="about-label">
+        <h2 id="about-label" className="text-section font-medium">
+          About
+        </h2>
+        <p className="mt-3 text-body" data-version={VERSION}>
+          joehub <span className="tabular-nums">{VERSION}</span>
+        </p>
+        {WHATS_NEW ? (
+          <p className="mt-1 max-w-[480px] text-meta text-muted" data-whats-new>
+            What&rsquo;s new: {WHATS_NEW}
+          </p>
+        ) : null}
+        {RELEASE_URL ? (
+          <a
+            href={RELEASE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 inline-flex min-h-11 items-center gap-1 text-meta font-medium text-ink"
+            data-release-link
+          >
+            Release notes
+            <Icon name="chevron" size={14} />
+          </a>
+        ) : null}
       </section>
     </div>
   );

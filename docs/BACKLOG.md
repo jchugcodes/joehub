@@ -89,12 +89,15 @@ Decided Nov 10, with status as of Nov 25, 2026, ET. Development paused Nov 24, 7
 | 4   | Jobs                    | JA and later Jobs stories, including Interviews and offers (IA, IB). Fixture-only and hidden; a demo-controls PR is queued before they go live.                                                                                                                                                                                                                                                                                                                                                     | Queued; hidden |
 | 5   | Journal                 | LA, LB, LC. Fixture-only and hidden; a demo-controls PR is queued before they go live.                                                                                                                                                                                                                                                                                                                                                                                                              | Queued; hidden |
 
-Home and joehub branding (Brand) are in Later / undecided, which is unranked. The dark mode option (UX) has shipped as v9 dark mode.
+Home is in Later / undecided, which is unranked. Brand, RL, LS and XL were added to Proposed next on Nov 30. The dark mode option (UX) has shipped as v9 dark mode.
 Proposed next (Nov 25)
 
 | #        | Item                           | Covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | -------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Now      | FO · Calm Finance screens      | Design direction in docs/FINANCE_DESIGN.md; Overview rebuilt first, then one screen per PR, Spending next |
+| Now      | FO · Calm Finance screens      | Design direction in docs/FINANCE_DESIGN.md. Overview merged Nov 30 (PR #86); then one screen per PR, Spending next |
+| Now      | RL · Versioned releases        | Version number and GitHub release notes on every production deploy; version shown on the launch screen and in Settings |
+| Next     | Brand + LS · v10 and launch    | v10 tokens, icons and wordmark; branded launch screen with the version |
+| Next     | XL · Loading and depth         | Timing, matching skeletons, continuity, and depth tokens across every screen |
 | 1        | FN-8 transaction edits         | Rename, note and tags on a transaction, then exclude from variable spending and mark as recurring so it appears on Bills                                                                                                                                                                                                                                                                                                                                                                  |
 | 2        | History by name                | A spend chart and the list of transactions under that merchant or name                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 3        | AE · Group and hide accounts   | Manual groups; the student loans start pre-grouped; hiding a group takes it out of net worth and the Overview chart, with an excluded note                                                                                                                                                                                                                                                                                                                                                |
@@ -374,7 +377,7 @@ Later journal stories in this epic. Editing, deleting or filtering past journal 
 | LC  | Habit trends and streak history | Joe can see habit trends and streak history from recorded entries only. Missing days are never filled in or guessed. Each streak links to the entries it is based on                                    |
 
 Later / undecided
-Unranked. Home and any other remaining items that are not in an epic. The dark mode option (UX) has shipped as v9 dark mode. Brand (joehub branding) still waits on Joe's final approval.
+Unranked. Home and any other remaining items that are not in an epic. The dark mode option (UX) has shipped as v9 dark mode. Brand (joehub branding) was approved Nov 30 and is queued with RL, LS and XL.
 Home
 Still open; can wait. Initial preference (kept): Home shows today's tasks and open loops, not a mashup of every area. Current lean (Nov 9, not decided): a navigation hub with some quick views or quick-access pages. Those two notes may both end up true (hub plus today's tasks/open loops as the first things shown); finalize later. Home has no spec yet and is not ranked.
 UX · Dark mode option in Settings
@@ -388,15 +391,45 @@ Contrast meets AA.
 4.
 The choice is remembered per device.
 Brand · joehub branding
-Unranked. Owner: Artie. Designed, on hold for build until Joe gives final approval. Package is ready for build at /workspace/joehub-design/handoff/v10-brand/.
+Approved by Joe Nov 30, 2026. Owner: Claude. Artie's package files are not in the repo, so build from this spec. Order: RL (releases) first, then Brand with LS (launch screen), then XL (loading and depth). Joe's goal for all three is cohesion: one look and one feel across the app.
 1.
 Joe picked the V1 Cut tile mark rotated 180° (notch top-left), with the rounded-square wordmark 'o', in Tangerine.
 2.
 Light/dark colors: fill #FF7A00 / #FFB03A; accent text #A84E00 / #FFC14A; warn is true red #C4161C / #FF4D4D; gains stay green #0B7A52 / #5EECBC.
 3.
-Ready for build: the icon set (favicon, apple-touch, PWA, maskable, dark variants, manifest), wordmark/lockup, brand sheet, tokens-brand.json with a screensToRecheck list, and BRAND-SPEC.md.
+Build: the icon set (favicon, apple-touch, PWA, maskable, dark variants, manifest), the wordmark/lockup, and the brand tokens in web/tailwind.config.cjs. Recheck every live screen in light and dark.
 4.
-Splash screens and the empty state are exploratory.
+The empty state stays exploratory. The launch screen is LS below.
+RL · Versioned releases
+Added Nov 30 from Joe.
+1.
+Every deploy to production gets a version number and a GitHub release whose notes list what changed, in plain words.
+2.
+A workflow on main does it, so no step depends on someone remembering.
+3.
+The build stamps the version into the app, so the launch screen (LS) and Settings show the version that is actually running.
+4.
+Settings has a short "What's new" for the current version.
+LS · Launch screen
+Added Nov 30 from Joe. Built with Brand.
+1.
+The first frame when joehub opens (from the iPhone home-screen shortcut or a browser) is a branded launch screen: the v10 tile mark and wordmark on a plain background, with the version number small at the bottom.
+2.
+It hands off smoothly to the first page instead of cutting to skeletons.
+3.
+It works in light and dark, and never shows real data.
+XL · Loading and depth
+Added Nov 30 from Joe: joehub feels flat and the loading is dull. His reference is the sense of depth in the iPhone Duo's unfolding glass effect, without going full transparency.
+1.
+Timing: each screen arrives together instead of popping in piece by piece.
+2.
+Skeletons match the shape of the real content and shimmer consistently on every screen.
+3.
+Continuity: moving between screens, panels and sheets is smooth and keeps context.
+4.
+Depth: layered surfaces, soft shadows and light translucency on the tab bar and sheets, defined once as shared tokens.
+5.
+Reduced motion is respected. Everything stays fast on a phone.
 Wishlist mapping
 Nothing was dropped.
 Every item from the former Later wishlist is listed here, with the story it was written into. Items that were already not selected stay in Not selected and exclusions.
