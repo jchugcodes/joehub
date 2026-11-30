@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { countsAsSpend, hiddenBucketsLabel, money, removeBucketDetail, spendCents } from "../lib/finance.mjs";
+import { addDays, hiddenBucketsLabel, isRealYmd, money, removeBucketDetail, spendCents, weekLabel, weekStart } from "../lib/finance.mjs";
 import { showMonthBudget } from "../lib/live-pages.mjs";
 import { categoryBar } from "../lib/spending-bars.mjs";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
@@ -40,6 +40,7 @@ type Snapshot = {
   label: string;
   spentCents: number;
   weekStart?: string;
+  thisWeek?: string;
   previousWeek?: string | null;
   nextWeek?: string | null;
   aside?: string;
@@ -69,13 +70,6 @@ type Txn = {
   accountMask?: string;
   note?: string | null;
   tags?: string[];
-};
-
-type WeekPage = {
-  weekStart: string;
-  today: string;
-  previousWeek: string;
-  rows: Txn[];
 };
 
 function txnMoney(cents: number) {
@@ -204,22 +198,36 @@ export function FinanceSpending() {
   const showError = !offline && ((skeletonOn && hold === "error") || (failed && !snapshot));
   const showEmptyHold = skeletonOn && hold === "empty";
 
-  const load = useCallback(async () => {
+  const loadTicket = useRef(0);
+  const bucketsFor = useRef("");
+  const hiddenRef = useRef<Set<string>>(new Set());
+
+  const loadBuckets = useCallback(async (bucketKey = "") => {
     const bucketQuery = new URLSearchParams();
     if (asOf) bucketQuery.set("asOf", asOf);
     const bucketResponse = await fetch(`/api/finance/buckets${bucketQuery.size ? `?${bucketQuery.toString()}` : ""}`, { cache: "no-store" });
     if (!bucketResponse.ok) throw new Error("buckets");
     const bucketBody = (await bucketResponse.json()) as { buckets?: Bucket[] };
     const list = Array.isArray(bucketBody.buckets) ? bucketBody.buckets : [];
-    const hidden = new Set(list.filter((item) => item.hidden).map((item) => item.slug));
+    hiddenRef.current = new Set(list.filter((item) => item.hidden).map((item) => item.slug));
     setBuckets(list);
-    const visibleTxn = (row: Txn) => !row.category || !hidden.has(row.category);
+    if (bucketKey) bucketsFor.current = bucketKey;
+    return hiddenRef.current;
+  }, [asOf]);
+
+  // bucketKey: the effect passes one so a week step can skip re-reading buckets it already has.
+  // Calls after an edit pass none, so buckets are always re-read then.
+  const load = useCallback(async (bucketKey = "") => {
+    const ticket = ++loadTicket.current;
     if (period !== "week") {
+      const hidden = await loadBuckets(bucketKey);
+      const visibleTxn = (row: Txn) => !row.category || !hidden.has(row.category);
       const params = new URLSearchParams();
       if (asOf) params.set("asOf", asOf);
       const response = await fetch(`/api/finance/spending/month${params.size ? `?${params.toString()}` : ""}`, { cache: "no-store" });
       if (!response.ok) throw new Error("month");
       const body = (await response.json()) as Snapshot & { month?: Month | null; transactions?: Txn[] };
+      if (ticket !== loadTicket.current) return;
       setSnapshot({
         label: body.label,
         spentCents: body.spentCents,
@@ -232,44 +240,24 @@ export function FinanceSpending() {
       setFailed(false);
       return;
     }
+    // Week view: one call per step (the week's categories). The month list and header are not shown here,
+    // so the month transaction walk and the overview read are skipped. Buckets load once, alongside.
+    const bucketsDone: Promise<unknown> =
+      !bucketKey || bucketsFor.current !== bucketKey ? loadBuckets(bucketKey).then(() => null, (error: unknown) => error) : Promise.resolve(null);
     const params = new URLSearchParams();
     if (asOf) params.set("asOf", asOf);
     params.set("period", "week");
     if (weekParam) params.set("week", weekParam);
-    const overview = new URLSearchParams();
-    if (asOf) overview.set("asOf", asOf);
-    const [categoriesResponse, overviewResponse] = await Promise.all([
-      fetch(`/api/finance/categories?${params.toString()}`, { cache: "no-store" }),
-      fetch(`/api/finance/overview${overview.size ? `?${overview.toString()}` : ""}`, { cache: "no-store" }),
-    ]);
-    if (!categoriesResponse.ok) throw new Error("categories");
-    const body = (await categoriesResponse.json()) as Snapshot;
-    const monthBody = overviewResponse.ok ? (((await overviewResponse.json()) as { month?: Month }).month ?? null) : null;
-    const collected: Txn[] = [];
-    const seen = new Set<string>();
-    let week = "";
-    for (let step = 0; step < 8; step += 1) {
-      const query = new URLSearchParams();
-      if (asOf) query.set("asOf", asOf);
-      if (week) query.set("week", week);
-      const response = await fetch(`/api/finance/transactions?${query.toString()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error("transactions");
-      const page = (await response.json()) as WeekPage;
-      const monthStart = `${page.today.slice(0, 7)}-01`;
-      for (const row of page.rows) {
-        if (seen.has(row.id) || row.date < monthStart || row.date > page.today || !countsAsSpend(row)) continue;
-        seen.add(row.id);
-        collected.push(row);
-      }
-      if (!page.previousWeek || page.weekStart <= monthStart) break;
-      week = page.previousWeek;
+    const response = await fetch(`/api/finance/categories?${params.toString()}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("categories");
+    const body = (await response.json()) as Snapshot;
+    if (ticket === loadTicket.current) {
+      setSnapshot(body);
+      setFailed(false);
     }
-    collected.sort((left, right) => (left.date < right.date ? 1 : left.date > right.date ? -1 : 0));
-    setSnapshot(body);
-    setMonth(monthBody);
-    setTxns(collected.filter(visibleTxn));
-    setFailed(false);
-  }, [asOf, period, weekParam]);
+    const bucketError = await bucketsDone;
+    if (bucketError) throw bucketError;
+  }, [asOf, period, weekParam, loadBuckets]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -323,7 +311,7 @@ export function FinanceSpending() {
     if (fromOverview) return;
     if (skeletonOn && (hold === "skel" || hold === "error")) return;
     let gone = false;
-    void load().catch(() => {
+    void load(`${asOf}|${revision}`).catch(() => {
       if (gone) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) setTone("offline");
       setFailed(true);
@@ -331,7 +319,7 @@ export function FinanceSpending() {
     return () => {
       gone = true;
     };
-  }, [load, revision, skeletonOn, hold, fromOverview]);
+  }, [load, asOf, revision, skeletonOn, hold, fromOverview]);
 
   function retry() {
     setFailed(false);
@@ -1045,6 +1033,23 @@ export function FinanceSpending() {
     return `/finance?${back.toString()}`;
   })();
   const breakdown = period === "week" ? budgetRows : rows;
+  // Week arrows work from the week in the URL, not the last week that loaded, so they never go dead mid-step.
+  const thisWeek = snapshot?.thisWeek || (snapshot?.nextWeek === null && snapshot?.weekStart ? snapshot.weekStart : "");
+  const urlWeek = isRealYmd(weekParam) ? weekStart(weekParam) : "";
+  const shownWeek = urlWeek && thisWeek && urlWeek < thisWeek ? urlWeek : thisWeek;
+  const previousWeek = shownWeek ? addDays(shownWeek, -7) : "";
+  const nextWeek = shownWeek && thisWeek && shownWeek < thisWeek ? addDays(shownWeek, 7) : "";
+  const weekFailed = period === "week" && failed && !offline;
+  const weekPending = period === "week" && !weekFailed && Boolean(shownWeek) && snapshot?.weekStart !== shownWeek;
+  const weekRange = (start: string) => (!start ? snapshot?.label || "" : start === thisWeek ? "This week" : weekLabel(start, thisWeek));
+  function stepWeek(target: string) {
+    setFailed(false);
+    go((next) => {
+      next.set("week", target);
+      next.delete("cat");
+      next.delete("txn");
+    });
+  }
 
   if (fromOverview) {
     return (
@@ -1121,38 +1126,42 @@ export function FinanceSpending() {
                   ) : null}
                 </section>
               ) : (
-                <div className="mt-3" data-week={snapshot?.weekStart || ""}>
+                <div className="mt-3" data-week={weekFailed ? "" : snapshot?.weekStart || ""} data-week-wanted={shownWeek} aria-busy={weekPending || undefined}>
                   <div className="flex items-center justify-between gap-2 px-2">
                     <button
                       type="button"
                       aria-label="Previous week"
-                      disabled={!snapshot?.previousWeek}
+                      disabled={!previousWeek}
                       className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40"
-                      onClick={() => snapshot?.previousWeek && go((next) => { next.set("week", snapshot.previousWeek || ""); next.delete("cat"); next.delete("txn"); })}
+                      onClick={() => previousWeek && stepWeek(previousWeek)}
                     >
                       <Icon name="back" size={18} />
                     </button>
                     <div className="min-w-0 text-center">
-                      <h2 className="text-section font-medium">{snapshot?.label}</h2>
-                      {snapshot?.aside ? <p className="text-meta text-muted">{snapshot.aside}</p> : null}
+                      <h2 className="text-section font-medium">{weekFailed || weekPending ? weekRange(shownWeek) : snapshot?.label}</h2>
+                      {!weekFailed && !weekPending && snapshot?.aside ? <p className="text-meta text-muted">{snapshot.aside}</p> : null}
                     </div>
                     <button
                       type="button"
-                      aria-label={snapshot?.nextWeek ? "Next week" : "Next week, unavailable"}
-                      disabled={!snapshot?.nextWeek}
+                      aria-label={nextWeek ? "Next week" : "Next week, unavailable"}
+                      disabled={!nextWeek}
                       className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40"
-                      onClick={() => snapshot?.nextWeek && go((next) => { next.set("week", snapshot.nextWeek || ""); next.delete("cat"); next.delete("txn"); })}
+                      onClick={() => nextWeek && stepWeek(nextWeek)}
                     >
                       <Icon name="chevron" size={18} />
                     </button>
                   </div>
-                  <p className="mt-1 px-5 text-title font-medium">
-                    {money(spent)} {snapshot?.budgetLabel ? <span className="text-body font-normal text-muted">{snapshot.budgetLabel}</span> : null}
-                  </p>
+                  {weekFailed ? null : (
+                    <p className={`mt-1 px-5 text-title font-medium ${weekPending ? "opacity-50" : ""}`}>
+                      {money(spent)} {snapshot?.budgetLabel ? <span className="text-body font-normal text-muted">{snapshot.budgetLabel}</span> : null}
+                    </p>
+                  )}
                 </div>
               )}
-              {breakdown.length ? (
-                <ul className="mt-4 px-4">
+              {weekFailed ? (
+                <LoadError onRetry={retry} />
+              ) : breakdown.length ? (
+                <ul className={`mt-4 px-4 ${weekPending ? "opacity-50" : ""}`}>
                   {breakdown.map((item) => {
                     const bar = categoryBar(item, spent);
                     return (

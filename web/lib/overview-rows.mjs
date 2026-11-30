@@ -73,12 +73,13 @@ export function billsDueNote(summary) {
 export const BILLS_REFRESH_MS = 60_000;
 
 /**
- * Whether Overview should read Bills again on a refresh: never read yet, a minute or more since the last read,
- * or the day has turned (so overdue and due-this-week move on when the app is reopened the next morning).
+ * Whether Overview should read Bills again on a refresh: never tried yet, a minute or more since the last attempt
+ * (a failed read counts, so errors retry once a minute, not on every poll), or the day has turned since the last
+ * good read (so overdue and due-this-week move on when the app is reopened the next morning).
  */
 export function billsStale(last, now, today) {
-  if (!last || !Number.isFinite(last.at) || !last.day) return true;
-  if (today && today !== last.day) return true;
+  if (!last || !Number.isFinite(last.at)) return true;
+  if (today && last.day && today !== last.day) return true;
   return now - last.at >= BILLS_REFRESH_MS;
 }
 

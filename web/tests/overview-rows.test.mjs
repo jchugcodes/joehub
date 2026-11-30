@@ -88,7 +88,9 @@ test("bills are read again after a minute or when the day turns, not on every re
   assert.equal(billsStale(last, at + BILLS_REFRESH_MS - 1, "2026-11-10"), false);
   assert.equal(billsStale(last, at + BILLS_REFRESH_MS, "2026-11-10"), true);
   assert.equal(billsStale(last, at + 5_000, "2026-11-11"), true);
-  assert.equal(billsStale({ at, day: "" }, at + 1, "2026-11-10"), true);
+  // A failed read records its time with no day: it waits a minute before trying again, not every poll.
+  assert.equal(billsStale({ at, day: "" }, at + 15_000, "2026-11-10"), false);
+  assert.equal(billsStale({ at, day: "" }, at + BILLS_REFRESH_MS, "2026-11-10"), true);
 });
 
 test("cash flow shows cents on all three figures when any has cents, so they add up", () => {

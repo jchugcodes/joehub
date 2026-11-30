@@ -606,6 +606,15 @@ export function addDays(ymd, count) {
   return date.toISOString().slice(0, 10);
 }
 
+/** A real calendar date in YYYY-MM-DD form (2026-02-29 and 2025-02-30 are not). */
+export function isRealYmd(value) {
+  const text = String(value || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const [year, month, day] = text.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 export function weekStart(ymd) {
   return addDays(ymd, -weekdayIndex(ymd));
 }
@@ -1617,7 +1626,7 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
   const month = monthBounds(today);
   const current = weekStart(today);
   // Week mode can look back at an earlier Monday–Sunday week; a future or malformed week falls back to this one.
-  const asked = !monthMode && /^\d{4}-\d{2}-\d{2}$/.test(String(week || "")) ? weekStart(week) : current;
+  const asked = !monthMode && isRealYmd(week) ? weekStart(week) : current;
   const start = asked && asked < current ? asked : current;
   const pool = monthMode ? rowsInMonth(txns, today) : rowsInWeek(txns, start);
   const listed = pageCategories(categories || CATEGORIES);
@@ -1667,7 +1676,7 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
     budgetCents,
     estimates,
     budgetLabel: monthMode ? (budgetCents ? `of ${money(budgetCents)} budgeted${estimates ? " · estimates" : ""}` : "") : `of ${money(budgetCents)} caps`,
-    ...(monthMode ? {} : { previousWeek: addDays(start, -7), nextWeek: start === current ? null : addDays(start, 7) }),
+    ...(monthMode ? {} : { thisWeek: current, previousWeek: addDays(start, -7), nextWeek: start === current ? null : addDays(start, 7) }),
     categories: items,
   };
 }

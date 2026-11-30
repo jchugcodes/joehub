@@ -122,8 +122,9 @@ function resample(values: number[], count = 48) {
 function useChartMotion(points: number[], startCents: number, endCents: number) {
   const fromPts = useRef<number[] | null>(null);
   const fromEnds = useRef<{ start: number; end: number } | null>(null);
-  const [frame, setFrame] = useState(() => ({ points: resample(points), start: startCents, end: endCents }));
+  // `settled` is false while the chart is still moving from the last period to this one.
   const key = `${points.join(",")}|${startCents}|${endCents}`;
+  const [frame, setFrame] = useState(() => ({ points: resample(points), start: startCents, end: endCents, settled: true, key }));
   useEffect(() => {
     const to = resample(points);
     const next = { start: startCents, end: endCents };
@@ -132,7 +133,7 @@ function useChartMotion(points: number[], startCents: number, endCents: number) 
     fromPts.current = to;
     fromEnds.current = next;
     if (!from || !ends || motionReduced()) {
-      setFrame({ points: to, start: next.start, end: next.end });
+      setFrame({ points: to, start: next.start, end: next.end, settled: true, key });
       return undefined;
     }
     const t0 = performance.now();
@@ -144,13 +145,16 @@ function useChartMotion(points: number[], startCents: number, endCents: number) 
         points: from.map((value, index) => value + (to[index] - value) * eased),
         start: ends.start + (next.start - ends.start) * eased,
         end: ends.end + (next.end - ends.end) * eased,
+        settled: t >= 1,
+        key,
       });
       if (t < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [key]);
-  return frame;
+  // Until the effect has started moving toward new points, the frame still shows the old ones: not settled.
+  return { ...frame, settled: frame.settled && frame.key === key };
 }
 
 function yDomain(values: number[]) {
@@ -305,7 +309,7 @@ function WeeklySpendChart({
       </p>
       {showCaption ? <p className="mt-2 text-body text-finance-primary">{chart.caption}</p> : null}
       {showChart ? (
-        <div className="mt-4" data-chart={chart.range} data-kind="weekly" data-points={chart.points.join(",")} data-baseline={chart.axis?.zero != null ? "true" : "false"}>
+        <div className="mt-4" data-chart={chart.range} data-kind="weekly" data-settled="true" data-points={chart.points.join(",")} data-baseline={chart.axis?.zero != null ? "true" : "false"}>
           <svg viewBox="0 0 360 120" className="h-28 w-full" role="img" aria-label="Net worth chart">
             <path d={geometry.fill} fill="var(--chart-positive)" opacity="0.1" />
             {geometry.zeroY != null ? <line x1="0" x2="360" y1={geometry.zeroY} y2={geometry.zeroY} stroke="var(--zero-line)" strokeWidth="1" /> : null}
@@ -362,6 +366,7 @@ function NetWorthSeriesChart({
           className="mt-2"
           data-chart={chart.range}
           data-kind="net-worth"
+          data-settled={frame.settled ? "true" : "false"}
           data-points={chart.points.join(",")}
           data-baseline={chart.axis?.zero != null ? "true" : "false"}
         >
@@ -463,7 +468,8 @@ export function FinanceOverview() {
   const [refreshing, setRefreshing] = useState(false);
   const [sectionHold, setSectionHold] = useState(false);
   const [range, setRange] = useState<Range>("YTD");
-  const [asOf, setAsOf] = useState("");
+  // Read the clock override straight from the URL during render, so links never render without it.
+  const asOf = search.get("asOf") || "";
   const [tone, setTone] = useState<Tone>("");
   const [updated, setUpdated] = useState("");
   const [wide, setWide] = useState(false);
@@ -475,7 +481,7 @@ export function FinanceOverview() {
   const gateRef = useRef<ReturnType<typeof createSkeletonGate> | null>(null);
   const billsRead = useRef<{ at: number; day: string } | null>(null);
   const rangeRef = useRef<Range>("YTD");
-  const asOfRef = useRef("");
+  const asOfRef = useRef(asOf);
   const failures = useRef(0);
   const loadedAt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -524,12 +530,14 @@ export function FinanceOverview() {
   // Bills is a second, optional read: on each visit, then on a refresh at most once a minute or when the day turns
   // (the API is rate limited). If it fails, the row still links to Bills; it just shows no figure.
   const loadBills = useCallback(async () => {
+    // Record the attempt first, so a failing read is retried at most once a minute too.
+    billsRead.current = { at: Date.now(), day: billsRead.current?.day || "" };
     try {
       const query = asOfRef.current ? `?asOf=${encodeURIComponent(asOfRef.current)}` : "";
       const response = await fetch(`/api/finance/bills${query}`, { cache: "no-store" });
       if (!response.ok) return;
       const body = (await response.json()) as { bills?: unknown[]; today?: string };
-      billsRead.current = { at: Date.now(), day: body.today || "" };
+      billsRead.current = { at: billsRead.current.at, day: body.today || "" };
       setBills(billsDueSummary(body.bills || []));
     } catch {
       /* keep the last figure */
@@ -564,11 +572,8 @@ export function FinanceOverview() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const initialRange = RANGES.includes(params.get("range") as Range) ? (params.get("range") as Range) : "YTD";
-    const initialAsOf = params.get("asOf") || "";
     setRange(initialRange);
-    setAsOf(initialAsOf);
     rangeRef.current = initialRange;
-    asOfRef.current = initialAsOf;
     let hadCache = false;
     try {
       const cached = sessionStorage.getItem(CACHE);
@@ -595,9 +600,6 @@ export function FinanceOverview() {
       else gate.start({ cached: hadCache || hold === "refresh" || hold === "section" });
       if (hadCache && hold !== "refresh") setRefreshing(true);
     }
-    const onResize = () => setWide(window.innerWidth >= 1024);
-    onResize();
-    window.addEventListener("resize", onResize);
     if (!navigator.onLine) setTone("offline");
     if (!(skeletonOn && (hold === "skel" || hold === "error"))) {
       void load(initialRange).catch(() => {
@@ -611,9 +613,17 @@ export function FinanceOverview() {
     return () => {
       unsub();
       gateRef.current?.stop();
-      window.removeEventListener("resize", onResize);
     };
   }, [load, loadBills, skeletonOn, hold]);
+
+  // Same desktop test as Spending: a media query, so the layout follows width changes reliably.
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const apply = () => setWide(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
 
   useEffect(() => {
     const poll = () => {

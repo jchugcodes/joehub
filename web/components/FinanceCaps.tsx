@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
@@ -22,8 +23,7 @@ function parseDollars(value: string) {
 }
 
 /** Where Cancel, Save and Back lead: Spending's week view when opened from there, else Overview (always the current week). */
-function returnTarget() {
-  const params = new URLSearchParams(window.location.search);
+function returnTarget(params: URLSearchParams) {
   const query = new URLSearchParams();
   if (params.get("asOf")) query.set("asOf", params.get("asOf") || "");
   if (params.get("from") === "spending") {
@@ -42,8 +42,9 @@ export function FinanceCaps() {
   const [field, setField] = useState("");
   const [offline, setOffline] = useState(false);
   const [ready, setReady] = useState(false);
-  const [backHref, setBackHref] = useState("/finance");
-  const [backLabel, setBackLabel] = useState("Back to overview");
+  const search = useSearchParams();
+  // Worked out during render from the URL, so the back link is right from the first paint.
+  const target = returnTarget(new URLSearchParams(search.toString()));
   const [saving, setSaving] = useState(false);
   const idempotency = useRef("");
 
@@ -53,9 +54,6 @@ export function FinanceCaps() {
     if (params.get("asOf")) query.set("asOf", params.get("asOf") || "");
     if (params.get("week")) query.set("week", params.get("week") || "");
     const suffix = query.toString() ? `?${query.toString()}` : "";
-    const target = returnTarget();
-    setBackHref(target.href);
-    setBackLabel(target.label);
     const onOffline = () => setOffline(true);
     const onOnline = () => setOffline(false);
     setOffline(!navigator.onLine);
@@ -87,7 +85,7 @@ export function FinanceCaps() {
   }, []);
 
   const back = () => {
-    window.location.assign(returnTarget().href);
+    window.location.assign(returnTarget(new URLSearchParams(window.location.search)).href);
   };
 
   useEffect(() => {
@@ -143,7 +141,7 @@ export function FinanceCaps() {
   return (
     <main className="finance-type min-w-0 text-ink" data-ready={ready ? "true" : undefined}>
       <div className="flex items-center gap-2 px-3 pt-2">
-        <Link href={backHref} aria-label={backLabel} className="grid h-11 w-11 place-items-center" onClick={(event) => { event.preventDefault(); back(); }}>
+        <Link href={target.href} aria-label={target.label} className="grid h-11 w-11 place-items-center" onClick={(event) => { event.preventDefault(); back(); }}>
           <Icon name="back" size={20} />
         </Link>
         <h1 className="text-title font-medium">Weekly caps</h1>
