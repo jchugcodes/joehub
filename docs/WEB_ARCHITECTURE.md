@@ -63,6 +63,10 @@ Costs are UNVERIFIED. This pass did not open an account or re-check vendor price
 
 The source of truth and any move of the datastore are a separate live-migration decision. This scaffold does not perform that move.
 
+### Versions and releases
+
+Each production deploy is versioned by the pull request that produced it: the merge commit "Title (#87)" or "Merge pull request #87 from …" is v0.87. At build time `web/next.config.ts` reads Vercel's `VERCEL_GIT_COMMIT_MESSAGE` and `VERCEL_GIT_COMMIT_SHA` through `web/lib/version.mjs` and stamps the version and a one-line "What's new" into Settings. A commit with no pull request number shows `v0.0-<short sha>`, and a build without those variables (local dev, CI) shows `dev`. On every push to `main`, `.github/workflows/release.yml` runs the same module over the same commit, then creates the tag and a GitHub release whose notes are the commit body plus a link to the pull request. It skips a commit with no pull request number and leaves an existing tag alone. Pull request numbers are given out when a pull request opens, so a version can go down when pull requests merge out of order.
+
 ## What this phase does not deploy
 
 No account is opened, no secret is committed, and nothing is deployed. `/api/health` returns `{ "ok": true }` with no store and no secret, including when the rest of the config is invalid. Every other page and `/api` route is gated. With `JOEHUB_DEV_AUTH=1` outside production and preview, HTML pages stay open so the synthetic UI tests can render without a Secure cookie on `http://127.0.0.1`. APIs still require a session. Production and preview do not use that exception.

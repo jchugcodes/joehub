@@ -58,6 +58,9 @@ test("appearance light, dark, and system persist on the device", { skip }, async
       NODE_ENV: "development",
       JOEHUB_DEV_AUTH: "1",
       JOEHUB_SESSION_SECRET: "appearance-browser-secret-value",
+      // next.config.ts stamps the version from these, as on a Vercel build.
+      VERCEL_GIT_COMMIT_MESSAGE: "Add a quiet About section to Settings (#91)\n\nSettings shows the running version.",
+      VERCEL_GIT_COMMIT_SHA: "abcdef1234567890",
     },
   });
   child = started.child;
@@ -102,6 +105,17 @@ test("appearance light, dark, and system persist on the device", { skip }, async
     assert.equal(cooked.result?.success, true);
     await send("Page.navigate", { url: `${base()}/more/settings` });
     await waitFor(send, "document.querySelector('[data-hydrated=\"true\"]')?.getAttribute('data-appearance') === 'system' && !document.documentElement.classList.contains('dark') ? 'yes' : ''", "system light");
+    const about = JSON.parse(
+      await evalPage(
+        send,
+        `JSON.stringify({ version: document.querySelector("[data-version]")?.textContent, whatsNew: document.querySelector("[data-whats-new]")?.textContent, link: document.querySelector("[data-release-link]")?.getAttribute("href") })`,
+      ),
+    );
+    assert.deepEqual(about, {
+      version: "joehub v0.91",
+      whatsNew: "What\u2019s new: Add a quiet About section to Settings",
+      link: "https://github.com/jchugcodes/joehub/releases/tag/v0.91",
+    });
     await pressLabel(send, evalPage, "Dark");
     await waitFor(send, "document.documentElement.classList.contains('dark') && document.documentElement.dataset.appearance === 'dark' ? 'yes' : ''", "dark");
     const chip = await evalPage(

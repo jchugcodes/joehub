@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { buildVersion } from "./lib/version.mjs";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -13,6 +14,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   env: {
     NEXT_PUBLIC_VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV || process.env.VERCEL_ENV || "",
+    // The version and "What's new" for Settings, from the commit Vercel is building.
+    ...buildVersion(process.env),
   },
   // Screenshot runs hide the Next dev badge so it does not sit on the frames.
   ...(process.env.JOEHUB_SCREENSHOTS === "1" ? { devIndicators: false as const } : {}),
