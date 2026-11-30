@@ -2,7 +2,7 @@
  * Production shows only the live primary tabs and the live Finance subtabs.
  * Preview and local dev keep the full nav. Flip a Finance subtab on by setting live: true.
  * Debts is shipped for preview. Production keeps live false and the route gated.
- * Settings is the one production page outside those tabs: Appearance, and About with the version.
+ * Settings is the one production page outside those tabs, and it is Appearance only.
  */
 
 export const DEV_PRIMARY = [
