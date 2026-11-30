@@ -6,11 +6,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { hasNetWorthHistory, periodChange } from "../lib/finance.mjs";
 import { showMonthBudget, showNetWorthChart } from "../lib/live-pages.mjs";
 import { createSkeletonGate, readSkeletonHold } from "../lib/skeleton-gate.mjs";
+import { anyCents, billsDueParts, billsDueSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
-import { CategoryMark } from "./CategoryMark";
 import { Icon } from "./Icon";
 import { useProductionNav, useSkeletonHolds, useSkeletons } from "./LivePages";
+import { OverlayPanel } from "./OverlayPanel";
 import { LoadError, MonthSkeleton, OverviewSkeleton, RefreshBar } from "./Skeleton";
 import { SettingsLink } from "./SettingsLink";
 
@@ -121,8 +122,9 @@ function resample(values: number[], count = 48) {
 function useChartMotion(points: number[], startCents: number, endCents: number) {
   const fromPts = useRef<number[] | null>(null);
   const fromEnds = useRef<{ start: number; end: number } | null>(null);
-  const [frame, setFrame] = useState(() => ({ points: resample(points), start: startCents, end: endCents }));
+  // `settled` is false while the chart is still moving from the last period to this one.
   const key = `${points.join(",")}|${startCents}|${endCents}`;
+  const [frame, setFrame] = useState(() => ({ points: resample(points), start: startCents, end: endCents, settled: true, key }));
   useEffect(() => {
     const to = resample(points);
     const next = { start: startCents, end: endCents };
@@ -131,7 +133,7 @@ function useChartMotion(points: number[], startCents: number, endCents: number) 
     fromPts.current = to;
     fromEnds.current = next;
     if (!from || !ends || motionReduced()) {
-      setFrame({ points: to, start: next.start, end: next.end });
+      setFrame({ points: to, start: next.start, end: next.end, settled: true, key });
       return undefined;
     }
     const t0 = performance.now();
@@ -143,13 +145,16 @@ function useChartMotion(points: number[], startCents: number, endCents: number) 
         points: from.map((value, index) => value + (to[index] - value) * eased),
         start: ends.start + (next.start - ends.start) * eased,
         end: ends.end + (next.end - ends.end) * eased,
+        settled: t >= 1,
+        key,
       });
       if (t < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [key]);
-  return frame;
+  // Until the effect has started moving toward new points, the frame still shows the old ones: not settled.
+  return { ...frame, settled: frame.settled && frame.key === key };
 }
 
 function yDomain(values: number[]) {
@@ -298,13 +303,13 @@ function WeeklySpendChart({
   const geometry = weeklyGeometry(chart.points, chart.axis);
   return (
     <>
-      <p className="mt-1 font-medium leading-none" data-net-worth={netWorthCents} style={netWorthCents < 0 ? { color: BELOW } : undefined}>
+      <p className="font-medium leading-none tabular-nums">
         <span className="text-title">{dollars(netWorthCents)}</span>
         <span className="text-section">.{centsPart(netWorthCents)}</span>
       </p>
       {showCaption ? <p className="mt-2 text-body text-finance-primary">{chart.caption}</p> : null}
       {showChart ? (
-        <div className="mt-4" data-chart={chart.range} data-kind="weekly" data-points={chart.points.join(",")} data-baseline={chart.axis?.zero != null ? "true" : "false"}>
+        <div className="mt-4" data-chart={chart.range} data-kind="weekly" data-settled="true" data-points={chart.points.join(",")} data-baseline={chart.axis?.zero != null ? "true" : "false"}>
           <svg viewBox="0 0 360 120" className="h-28 w-full" role="img" aria-label="Net worth chart">
             <path d={geometry.fill} fill="var(--chart-positive)" opacity="0.1" />
             {geometry.zeroY != null ? <line x1="0" x2="360" y1={geometry.zeroY} y2={geometry.zeroY} stroke="var(--zero-line)" strokeWidth="1" /> : null}
@@ -345,7 +350,7 @@ function NetWorthSeriesChart({
   const settledTone = chart.changeTone || change.tone;
   return (
     <>
-      <p className="mt-1 font-medium leading-none" data-net-worth={netWorthCents} style={shownEnd < 0 ? { color: BELOW } : undefined}>
+      <p className="font-medium leading-none tabular-nums">
         <span className="text-title">{dollars(shownEnd)}</span>
         <span className="text-section">.{centsPart(shownEnd)}</span>
       </p>
@@ -361,6 +366,7 @@ function NetWorthSeriesChart({
           className="mt-2"
           data-chart={chart.range}
           data-kind="net-worth"
+          data-settled={frame.settled ? "true" : "false"}
           data-points={chart.points.join(",")}
           data-baseline={chart.axis?.zero != null ? "true" : "false"}
         >
@@ -385,6 +391,72 @@ function NetWorthChart(props: {
   return <NetWorthSeriesChart {...props} />;
 }
 
+type Panel = "" | "net-worth" | "flow";
+type BillsDue = { dueCents: number; overdue: number; soon: number };
+
+const NOTE_ALERT = { color: "var(--chart-negative)" };
+
+/** One Overview row: a label and its figure, one quiet line under it, and a way in. */
+function Row({
+  label,
+  value,
+  note,
+  alert = false,
+  valueAlert = false,
+  href,
+  onOpen,
+  open,
+  name,
+  children,
+}: {
+  label: string;
+  value?: string;
+  note?: ReactNode;
+  alert?: boolean;
+  valueAlert?: boolean;
+  href?: string;
+  onOpen?: () => void;
+  open?: boolean;
+  name: string;
+  children?: ReactNode;
+}) {
+  const body = (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="min-w-0 truncate text-body text-ink">{label}</span>
+          {value ? (
+            <span className="shrink-0 text-body font-medium tabular-nums text-ink" style={valueAlert ? NOTE_ALERT : undefined}>
+              {value}
+            </span>
+          ) : null}
+        </span>
+        {note ? (
+          <span className={`mt-0.5 block text-meta ${alert ? "" : "text-muted"}`} style={alert ? NOTE_ALERT : undefined} data-row-note={alert ? "alert" : "plain"}>
+            {note}
+          </span>
+        ) : null}
+        {children}
+      </span>
+      <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+    </>
+  );
+  const rowClass = `flex min-h-[64px] w-full items-center gap-3 py-3 text-left text-ink hover:text-ink focus:text-ink ${open ? "row-selected" : ""}`;
+  return (
+    <li className="border-b border-line" data-row={name}>
+      {href ? (
+        <Link href={href} className={rowClass}>
+          {body}
+        </Link>
+      ) : (
+        <button type="button" className={rowClass} aria-expanded={open} onClick={onOpen}>
+          {body}
+        </button>
+      )}
+    </li>
+  );
+}
+
 export function FinanceOverview() {
   const production = useProductionNav();
   const search = useSearchParams();
@@ -395,25 +467,26 @@ export function FinanceOverview() {
   const [phase, setPhase] = useState("idle");
   const [refreshing, setRefreshing] = useState(false);
   const [sectionHold, setSectionHold] = useState(false);
-  const [week, setWeek] = useState("");
   const [range, setRange] = useState<Range>("YTD");
-  const [asOf, setAsOf] = useState("");
+  // Read the clock override straight from the URL during render, so links never render without it.
+  const asOf = search.get("asOf") || "";
   const [tone, setTone] = useState<Tone>("");
   const [updated, setUpdated] = useState("");
-  const [menu, setMenu] = useState(false);
   const [wide, setWide] = useState(false);
   const [message, setMessage] = useState("");
+  const [panel, setPanel] = useState<Panel>("");
+  const [bills, setBills] = useState<BillsDue | null>(null);
   const overviewRef = useRef<Overview | null>(null);
   const bodyRef = useRef<Overview | null>(null);
   const gateRef = useRef<ReturnType<typeof createSkeletonGate> | null>(null);
-  const weekRef = useRef("");
+  const billsRead = useRef<{ at: number; day: string } | null>(null);
   const rangeRef = useRef<Range>("YTD");
-  const asOfRef = useRef("");
+  const asOfRef = useRef(asOf);
   const failures = useRef(0);
+  const loadedAt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   overviewRef.current = overview;
-  weekRef.current = week;
   rangeRef.current = range;
   asOfRef.current = asOf;
 
@@ -435,10 +508,11 @@ export function FinanceOverview() {
     if (painting) gate?.resolve();
   }, [skeletonOn, hold]);
 
+  // Overview is always the current week. A `week` in the URL (old links, Caps, Spending) is ignored on purpose:
+  // the rows say "this week", and the week row opens Spending's current week.
   const load = useCallback(
-    async (nextWeek = weekRef.current, nextRange = rangeRef.current, quiet = false) => {
+    async (nextRange = rangeRef.current) => {
       const params = new URLSearchParams();
-      if (nextWeek) params.set("week", nextWeek);
       if (nextRange) params.set("range", nextRange);
       if (asOfRef.current) params.set("asOf", asOfRef.current);
       if (skeletonOn && (overviewRef.current || bodyRef.current) && hold !== "refresh") setRefreshing(true);
@@ -447,10 +521,28 @@ export function FinanceOverview() {
       const body = (await response.json()) as Overview;
       remember(body);
       failures.current = 0;
+      loadedAt.current = Date.now();
       return body;
     },
     [remember],
   );
+
+  // Bills is a second, optional read: on each visit, then on a refresh at most once a minute or when the day turns
+  // (the API is rate limited). If it fails, the row still links to Bills; it just shows no figure.
+  const loadBills = useCallback(async () => {
+    // Record the attempt first, so a failing read is retried at most once a minute too.
+    billsRead.current = { at: Date.now(), day: billsRead.current?.day || "" };
+    try {
+      const query = asOfRef.current ? `?asOf=${encodeURIComponent(asOfRef.current)}` : "";
+      const response = await fetch(`/api/finance/bills${query}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const body = (await response.json()) as { bills?: unknown[]; today?: string };
+      billsRead.current = { at: billsRead.current.at, day: body.today || "" };
+      setBills(billsDueSummary(body.bills || []));
+    } catch {
+      /* keep the last figure */
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!navigator.onLine) {
@@ -460,7 +552,8 @@ export function FinanceOverview() {
     if (!overviewRef.current) setTone("");
     else if (tone === "offline" || tone === "reconnecting") setTone("reconnecting");
     try {
-      await load(weekRef.current, rangeRef.current, true);
+      const body = await load(rangeRef.current);
+      if (billsStale(billsRead.current, Date.now(), body.asOf)) void loadBills();
       if (tone === "offline" || tone === "reconnecting") {
         setTone("back");
         if (backTimer.current) clearTimeout(backTimer.current);
@@ -474,19 +567,13 @@ export function FinanceOverview() {
         else setMessage("Finance is unavailable.");
       } else if (skeletonOn) setRefreshing(false);
     }
-  }, [load, tone, skeletonOn]);
+  }, [load, loadBills, tone, skeletonOn]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const initialWeek = params.get("week") || "";
     const initialRange = RANGES.includes(params.get("range") as Range) ? (params.get("range") as Range) : "YTD";
-    const initialAsOf = params.get("asOf") || "";
-    setWeek(initialWeek);
     setRange(initialRange);
-    setAsOf(initialAsOf);
-    weekRef.current = initialWeek;
     rangeRef.current = initialRange;
-    asOfRef.current = initialAsOf;
     let hadCache = false;
     try {
       const cached = sessionStorage.getItem(CACHE);
@@ -513,24 +600,30 @@ export function FinanceOverview() {
       else gate.start({ cached: hadCache || hold === "refresh" || hold === "section" });
       if (hadCache && hold !== "refresh") setRefreshing(true);
     }
-    const onResize = () => setWide(window.innerWidth >= 1024);
-    onResize();
-    window.addEventListener("resize", onResize);
     if (!navigator.onLine) setTone("offline");
     if (!(skeletonOn && (hold === "skel" || hold === "error"))) {
-      void load(initialWeek, initialRange).catch(() => {
+      void load(initialRange).catch(() => {
         if (skeletonOn && hold !== "refresh") setRefreshing(false);
         if (!navigator.onLine) setTone("offline");
         else if (skeletonOn) gateRef.current?.fail();
         else setMessage("Finance is unavailable.");
       });
+      void loadBills();
     }
     return () => {
       unsub();
       gateRef.current?.stop();
-      window.removeEventListener("resize", onResize);
     };
-  }, [load, skeletonOn, hold]);
+  }, [load, loadBills, skeletonOn, hold]);
+
+  // Same desktop test as Spending: a media query, so the layout follows width changes reliably.
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const apply = () => setWide(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
 
   useEffect(() => {
     const poll = () => {
@@ -541,11 +634,15 @@ export function FinanceOverview() {
         poll();
       }, wait);
     };
-    const onFocus = () => void refresh();
+    // Focus and visibility often fire together right after a load; skip a refresh that would repeat it.
+    const fresh = () => Date.now() - loadedAt.current < 5000;
+    const onFocus = () => {
+      if (!fresh()) void refresh();
+    };
     const onOffline = () => setTone("offline");
     const onOnline = () => void refresh();
     const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible" && !fresh()) void refresh();
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("offline", onOffline);
@@ -567,40 +664,107 @@ export function FinanceOverview() {
     const gate = gateRef.current;
     gate?.start();
     setPhase("pending");
-    void load(weekRef.current, rangeRef.current).catch(() => {
+    void load(rangeRef.current).catch(() => {
       if (!navigator.onLine) setTone("offline");
       else gateRef.current?.fail();
     });
-  }
-
-  function chooseWeek(next: string) {
-    setWeek(next);
-    weekRef.current = next;
-    const params = new URLSearchParams(window.location.search);
-    params.set("week", next);
-    window.history.replaceState(null, "", `/finance?${params.toString()}`);
-    void load(next, rangeRef.current).catch(() => setMessage("Finance is unavailable."));
+    void loadBills();
   }
 
   function chooseRange(next: Range) {
+    if (offline) return;
     setRange(next);
     rangeRef.current = next;
-    setMenu(false);
     const params = new URLSearchParams(window.location.search);
     params.set("range", next);
     window.history.replaceState(null, "", `/finance?${params.toString()}`);
-    void load(weekRef.current, next).catch(() => setMessage("Finance is unavailable."));
+    void load(next).catch(() => setMessage("Finance is unavailable."));
   }
 
   const offline = tone === "offline" || tone === "reconnecting";
-  const recent = overview ? overview.recent.slice(0, wide ? 6 : 5) : [];
-  const query = new URLSearchParams();
-  if (overview) query.set("week", overview.weekStart);
-  if (asOf) query.set("asOf", asOf);
-  const suffix = query.toString() ? `?${query.toString()}` : "";
+  const clock = asOf ? `asOf=${encodeURIComponent(asOf)}` : "";
+  const withClock = (path: string) => (clock ? `${path}${path.includes("?") ? "&" : "?"}${clock}` : path);
+  const weekQuery = new URLSearchParams();
+  if (overview) weekQuery.set("week", overview.weekStart);
+  if (asOf) weekQuery.set("asOf", asOf);
+
+  const chartOn = overview ? showNetWorthChart(production, hasNetWorthHistory(overview.chart.points)) && !offline : false;
+  const captionOn =
+    overview != null && chartOn && Boolean(overview.chart.caption) && !(production && /no history imported|\(7\.5%\)/.test(overview.chart.caption));
+  const changeTone = overview?.chart.changeTone || "flat";
+  const changeColor = changeTone === "down" ? BELOW : changeTone === "up" ? ABOVE : "var(--muted)";
+  const planOn = overview ? showMonthBudget(production, overview.month) : false;
+  const cashFlow = overview?.flow ? monthCashFlow(overview.flow) : null;
+  // Income, spent and net share one format, so the three always add up as shown.
+  const flowCents = cashFlow ? anyCents(cashFlow.incomeCents, cashFlow.spentCents, cashFlow.netCents) : false;
+  const week = overview ? weekCapsSummary(overview.caps) : null;
+  const txnCount = overview ? overview.recent.length : 0;
+  const openPanel = panel && overview ? panel : "";
+
+  const headline = overview ? (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className="block text-meta text-muted">Net worth</span>
+        <span className="mt-2 block font-normal leading-none tabular-nums text-ink" data-net-worth={overview.netWorthCents}>
+          <span className="text-ui-40 tracking-tight">{dollars(overview.netWorthCents)}</span>
+          <span className="text-section text-muted">.{centsPart(overview.netWorthCents)}</span>
+        </span>
+        {captionOn ? (
+          <span className="mt-2 flex items-center gap-1 text-body" style={{ color: changeColor }} data-change={overview.chart.caption} data-tone={changeTone}>
+            <TrendMark tone={changeTone} color={changeColor} />
+            <span>{overview.chart.caption}</span>
+            <span className="text-muted">{overview.chart.range}</span>
+          </span>
+        ) : null}
+      </span>
+      {chartOn ? <Icon name="chevron" size={16} className="mb-1 shrink-0 text-inactive" /> : null}
+    </>
+  ) : null;
+
+  const panelBody =
+    openPanel === "net-worth" && overview ? (
+      <div className="px-5 py-5" data-panel="net-worth">
+        <NetWorthChart netWorthCents={overview.netWorthCents} chart={overview.chart} showCaption={captionOn} showChart>
+          <div className="mt-3 flex gap-1" role="group" aria-label="Chart period">
+            {RANGES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={range === item}
+                disabled={offline}
+                className={`min-h-11 flex-1 rounded-full text-meta disabled:opacity-40 ${range === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-muted"}`}
+                onClick={() => chooseRange(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+          {offline ? (
+            <p role="status" data-panel-offline="true" className="mt-2 text-meta text-muted">
+              Offline. The period can change once you’re back online.
+            </p>
+          ) : null}
+        </NetWorthChart>
+        <Link href={withClock("/finance/accounts")} className="mt-6 flex min-h-11 items-center justify-between border-t border-line pt-3 text-body text-ink">
+          <span>Accounts</span>
+          <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+        </Link>
+      </div>
+    ) : openPanel === "flow" && overview?.flow ? (
+      <div className="px-5 py-5" data-panel="flow">
+        <IncomeSpent flow={overview.flow} bare />
+      </div>
+    ) : null;
+
+  const panelNode = (panelWide: boolean) =>
+    panelBody ? (
+      <OverlayPanel wide={panelWide} title={openPanel === "net-worth" ? "Net worth" : "Income and spending"} onClose={() => setPanel("")}>
+        {panelBody}
+      </OverlayPanel>
+    ) : null;
 
   return (
-    <main className="finance-type relative mx-auto w-full max-w-[1080px] text-ink" data-ready={overview ? "true" : "false"}>
+    <main className="finance-type relative mx-auto w-full max-w-[1080px] text-ink" data-ready={overview ? "true" : "false"} data-layout="calm">
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20">
         {tone === "offline" && updated ? (
           <p role="status" data-offline="true" data-link="offline" className="pointer-events-none mx-4 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
@@ -640,147 +804,92 @@ export function FinanceOverview() {
       {skeletonOn && phase === "skeleton" && !overview ? <OverviewSkeleton /> : null}
       {skeletonOn && phase === "error" && !overview ? <LoadError onRetry={retry} /> : null}
       {overview ? (
-        <div className="lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)] lg:gap-8">
-          <section className="px-5 pt-5">
-            <p className="text-meta text-muted">Net worth</p>
-            <NetWorthChart
-              netWorthCents={overview.netWorthCents}
-              chart={overview.chart}
-              showCaption={showNetWorthChart(production, hasNetWorthHistory(overview.chart.points)) && !offline && Boolean(overview.chart.caption) && !(production && /no history imported|\(7\.5%\)/.test(overview.chart.caption))}
-              showChart={showNetWorthChart(production, hasNetWorthHistory(overview.chart.points)) && !offline}
-            >
-              <div className="mt-2 flex items-center gap-2">
-                  <div className="flex min-w-0 flex-1 gap-1">
-                    {RANGES.map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        aria-pressed={range === item}
-                        className={`min-h-11 flex-1 rounded-full text-meta ${range === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-muted"}`}
-                        onClick={() => chooseRange(item)}
-                      >
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="relative">
-                    <button type="button" aria-label="Choose chart period" aria-expanded={menu} className="grid h-11 w-11 place-items-center" onClick={() => setMenu((open) => !open)}>
-                      <Icon name="chevron" size={18} />
-                    </button>
-                    {menu ? (
-                      <div className="absolute right-0 z-10 mt-1 min-w-28 rounded-2xl border border-line bg-page p-1 shadow-sm">
-                        {RANGES.map((item) => (
-                          <button key={item} type="button" className="block min-h-11 w-full rounded-xl px-3 text-left text-body" onClick={() => chooseRange(item)}>
-                            {item}
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-            </NetWorthChart>
-            {!offline && overview.flow ? <IncomeSpent flow={overview.flow} /> : null}
-            {sectionHold ? <MonthSkeleton /> : !offline ? (
-              <section className="mt-6 rounded-[22px] border border-line px-4 py-4">
-                <div className="flex items-baseline justify-between gap-3 text-meta">
-                  <p className="font-medium text-ink">Spent this month</p>
-                  <p className="text-muted">{overview.month.label}</p>
-                </div>
-                <p className="mt-1 font-medium">
-                  <span className="text-title">{money(overview.month.spentCents, false)}</span>
-                  {showMonthBudget(production, overview.month) && overview.month.planCents != null && overview.month.percent != null ? (
-                    <>
-                      {" "}
-                      <span className="text-body font-normal text-muted">of {money(overview.month.planCents, false)} plan</span>
-                    </>
-                  ) : null}
-                </p>
-                {showMonthBudget(production, overview.month) && overview.month.percent != null ? (
-                  <div className="relative mt-3 h-2.5 rounded-full bg-line">
-                    <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, overview.month.percent))}%`, background: "#E07A5F" }} />
-                    <span className="absolute -top-1 h-[18px] w-0.5 bg-ink" style={{ left: `${Math.min(100, Math.round((overview.month.day / overview.month.days) * 100))}%` }} />
-                  </div>
-                ) : null}
-                <p className={`mt-2 flex text-meta text-muted ${showMonthBudget(production, overview.month) ? "justify-between" : "justify-end"}`}>
-                  {showMonthBudget(production, overview.month) && overview.month.percent != null ? <span>{overview.month.percent}% used</span> : null}
-                  <span>Day {overview.month.day} of {overview.month.days}</span>
-                </p>
-              </section>
-            ) : null}
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <button type="button" aria-label="Previous week" className="grid h-11 w-11 shrink-0 place-items-center" onClick={() => chooseWeek(overview.previousWeek)}>
-                <Icon name="back" size={18} />
-              </button>
-              <div className="min-w-0 text-center">
-                <h2 className="text-body font-medium">{overview.label}</h2>
-                {overview.daysLeft != null ? <p className="text-meta text-muted">{overview.daysLeft} days left</p> : null}
-              </div>
-              <button
-                type="button"
-                aria-label={overview.nextWeek ? "Next week" : "Next week, unavailable"}
-                disabled={!overview.nextWeek}
-                className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40"
-                onClick={() => overview.nextWeek && chooseWeek(overview.nextWeek)}
-              >
-                <Icon name="chevron" size={18} />
-              </button>
-            </div>
-          </section>
-          <section className="px-5 pt-6">
-            <div className="flex items-baseline justify-between gap-3">
-              <h3 className="text-body font-medium">Weekly caps</h3>
-              <Link href={`/finance/caps${suffix}`} className="text-body font-medium text-finance-primary">
-                Edit caps
-              </Link>
-            </div>
-            <div className="mt-3 grid grid-cols-3 gap-3">
-              {overview.caps.map((cap) => (
-                <Link key={cap.slug} href={`/finance/spending?cat=${encodeURIComponent(cap.slug)}${suffix ? `&${suffix.slice(1)}` : ""}`} className="min-h-11 rounded-2xl border border-line p-3">
-                  <span className="block h-2 w-2 rounded-full" style={{ background: cap.color }} />
-                  <span className="mt-2 block text-meta">{cap.name}</span>
-                  <span className="mt-1 block text-body font-medium">{money(cap.spentCents)}</span>
-                  <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-line">
-                    {cap.percent != null ? (
-                      <span className="block h-full rounded-full" style={{ width: `${cap.fill}%`, background: cap.tone === "over" ? "#E07A5F" : cap.color }} />
-                    ) : null}
-                  </span>
-                  <span className="mt-1.5 block text-meta font-medium leading-tight" style={{ color: cap.percent == null ? undefined : cap.tone === "over" ? "#E07A5F" : cap.color }}>
-                    {cap.percent == null ? <span className="font-normal text-muted">{cap.status}</span> : <>{cap.percent}%<br />{cap.status}</>}
-                  </span>
-                </Link>
-              ))}
-            </div>
-            {offline ? <p className="mt-4 rounded-2xl border border-line px-4 py-3 text-center text-body">Can’t edit offline</p> : null}
-            <div className="mt-6 flex items-baseline justify-between gap-3">
-              <h3 className="text-body font-medium">Recent</h3>
-              <Link href={`/finance/transactions${suffix}`} className="text-body font-medium text-finance-primary">
-                See all
-              </Link>
-            </div>
-            {overview.empty ? (
-              <div className="mt-6 text-center">
-                <p className="text-body">No transactions this week</p>
-                <Link href={`/finance/transactions${suffix ? `${suffix}&add=1` : "?add=1"}`} className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-4 text-body text-page">
-                  Add expense or income
-                </Link>
-              </div>
+        <div className={wide && openPanel ? "flex min-w-0 items-start gap-6" : ""}>
+          <div className="min-w-0 flex-1 px-5 pb-10 lg:max-w-[600px]">
+            <section className="pt-7" data-headline="net-worth">
+              {chartOn ? (
+                <button type="button" data-open="net-worth" aria-expanded={openPanel === "net-worth"} className="flex w-full items-end gap-3 text-left text-ink" onClick={() => setPanel("net-worth")}>
+                  {headline}
+                </button>
+              ) : (
+                <div className="flex w-full items-end gap-3">{headline}</div>
+              )}
+            </section>
+            {sectionHold ? (
+              <MonthSkeleton />
             ) : (
-              <ul className="mt-2">
-                {recent.map((row) => (
-                  <li key={row.id} className="flex min-h-11 items-center gap-3 border-b border-line py-3">
-                    <CategoryMark category={row.category} type={row.type} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-body">{row.payee}</span>
-                      <span className="block text-meta text-muted">{row.meta}</span>
+              <ul className="mt-8 border-t border-line" aria-label="This month at a glance">
+                <Row
+                  name="month"
+                  label="Spent this month"
+                  value={money(overview.month.spentCents, false)}
+                  note={
+                    planOn && overview.month.planCents != null
+                      ? `${overview.month.percent}% of ${money(overview.month.planCents, false)} plan · day ${overview.month.day} of ${overview.month.days}`
+                      : `Day ${overview.month.day} of ${overview.month.days}`
+                  }
+                  href={withClock("/finance/spending?period=month")}
+                >
+                  {planOn && overview.month.percent != null ? (
+                    <span className="relative mt-2 block h-1 rounded-full bg-line" data-month-bar={overview.month.percent}>
+                      <span
+                        className="block h-full rounded-full"
+                        style={{ width: `${Math.max(0, Math.min(100, overview.month.percent))}%`, background: overview.month.percent > 100 ? BELOW : "rgb(var(--finance-rgb))" }}
+                      />
+                      <span className="absolute -top-1 h-3 w-px bg-ink" style={{ left: `${Math.min(100, Math.round((overview.month.day / overview.month.days) * 100))}%` }} />
                     </span>
-                    <span className={`text-body ${row.amountCents > 0 ? "text-finance-primary" : ""}`}>{money(row.amountCents, true, true)}</span>
-                  </li>
-                ))}
+                  ) : null}
+                </Row>
+                {cashFlow ? (
+                  <Row
+                    name="flow"
+                    label="Income − spending"
+                    value={money(cashFlow.netCents, flowCents, true)}
+                    valueAlert={cashFlow.netCents < 0}
+                    note={`${money(cashFlow.incomeCents, flowCents)} in · ${money(cashFlow.spentCents, flowCents)} spent`}
+                    onOpen={() => setPanel("flow")}
+                    open={openPanel === "flow"}
+                  />
+                ) : null}
+                {week ? (
+                  <Row
+                    name="week"
+                    label={overview.label}
+                    value={week.capCents ? `${money(week.spentCents)} of ${money(week.capCents)}` : money(week.spentCents)}
+                    note={weekCapsNote(week, overview.daysLeft)}
+                    alert={week.over.length > 0}
+                    href={withClock("/finance/spending?period=week")}
+                  />
+                ) : null}
+                <Row
+                  name="bills"
+                  label="Bills"
+                  value={bills && bills.dueCents ? money(bills.dueCents) : undefined}
+                  note={
+                    bills
+                      ? billsDueParts(bills).map((part, index) => (
+                          <span key={part.text} style={part.alert ? NOTE_ALERT : undefined} data-note-part={part.alert ? "alert" : "plain"}>
+                            {index ? " · " : ""}
+                            {part.text}
+                          </span>
+                        ))
+                      : undefined
+                  }
+                  href={withClock("/finance/bills")}
+                />
+                <Row
+                  name="transactions"
+                  label="Transactions"
+                  note={overview.empty ? "None this week" : `${txnCount} this week`}
+                  href={`/finance/transactions${weekQuery.toString() ? `?${weekQuery.toString()}` : ""}`}
+                />
               </ul>
             )}
-          </section>
+          </div>
+          {wide ? panelNode(true) : null}
         </div>
       ) : null}
+      {!wide ? panelNode(false) : null}
     </main>
   );
 }

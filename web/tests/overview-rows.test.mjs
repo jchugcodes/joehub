@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { categoriesSnapshot, overview, SEED_TRANSACTIONS } from "../lib/finance.mjs";
+import { anyCents, billsDueNote, billsDueParts, billsDueSummary, billsStale, BILLS_REFRESH_MS, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
+
+const NOW = Date.parse("2026-11-10T15:00:00-05:00");
+
+test("week row sums every bucket and names what is over", () => {
+  const caps = [
+    { name: "Groceries", spentCents: 10_800, capCents: 12_000, state: "near", status: "$12 left" },
+    { name: "Dining Out", spentCents: 9_200, capCents: 8_000, state: "over", status: "$12 over" },
+    { name: "Bills & Utilities", spentCents: 6_410, capCents: 0, state: "none", status: "No estimate" },
+    { name: "Fun", spentCents: 0, capCents: null, state: "none", status: "No estimate" },
+  ];
+  const summary = weekCapsSummary(caps);
+  assert.equal(summary.spentCents, 26_410);
+  assert.equal(summary.capCents, 20_000);
+  assert.deepEqual(summary.over, [{ name: "Dining Out", status: "$12 over" }]);
+  assert.equal(weekCapsNote(summary, 6), "Dining Out $12 over");
+  const twoOver = weekCapsSummary([...caps, { name: "Shopping", spentCents: 9_000, capCents: 7_500, state: "over", status: "$15 over" }]);
+  assert.equal(weekCapsNote(twoOver, 6), "Dining Out and 1 more over");
+  assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), 6), "6 days left");
+  assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), 1), "1 day left");
+  assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), null), "");
+  assert.deepEqual(weekCapsSummary(undefined), { spentCents: 0, capCents: 0, over: [] });
+});
+
+test("week row matches the Spending week view it links to", () => {
+  const body = overview(SEED_TRANSACTIONS, NOW, "", "YTD").body;
+  const spending = categoriesSnapshot(SEED_TRANSACTIONS, NOW, "week");
+  const summary = weekCapsSummary(body.caps);
+  assert.equal(summary.spentCents, spending.spentCents);
+  assert.equal(summary.capCents, spending.budgetCents);
+});
+
+test("cash flow is income minus spending for the current month, and it adds up", () => {
+  const flow = {
+    Month: [
+      { key: "2026-10", incomeCents: 470_000, spentCents: 512_000, current: false },
+      { key: "2026-11", incomeCents: 235_000, spentCents: 112_600, current: true },
+    ],
+  };
+  assert.deepEqual(monthCashFlow(flow), { incomeCents: 235_000, spentCents: 112_600, netCents: 122_400 });
+  const over = monthCashFlow({ Month: [{ key: "2026-11", incomeCents: 100_000, spentCents: 142_000, current: true }] });
+  assert.equal(over.netCents, -42_000);
+  assert.equal(over.incomeCents - over.spentCents, over.netCents);
+  assert.equal(monthCashFlow({ Month: [] }), null);
+  assert.equal(monthCashFlow(undefined), null);
+});
+
+test("cash flow spending equals Spent this month on stored transactions", () => {
+  const body = overview(SEED_TRANSACTIONS, NOW, "", "YTD", undefined, { env: {} }).body;
+  const flow = monthCashFlow(body.flow);
+  assert.ok(flow);
+  assert.equal(flow.spentCents, body.month.spentCents);
+});
+
+test("bills row counts unpaid bills that are overdue or due this week", () => {
+  const bills = [
+    { amountCents: 4_820, group: "Overdue", paid: false },
+    { amountCents: 4_675, group: "This week", paid: true },
+    { amountCents: 5_500, group: "This week", paid: false },
+    { amountCents: 4_000, group: "This week", paid: false },
+    { amountCents: 185_000, group: "Later", paid: false },
+  ];
+  const summary = billsDueSummary(bills);
+  assert.deepEqual(summary, { dueCents: 14_320, overdue: 1, soon: 2 });
+  assert.equal(billsDueNote(summary), "1 overdue · 2 due this week");
+  assert.equal(billsDueNote(billsDueSummary(bills.slice(2, 3))), "1 due this week");
+  assert.equal(billsDueNote(billsDueSummary([bills[4]])), "Nothing due this week");
+  assert.equal(billsDueNote(billsDueSummary(undefined)), "Nothing due this week");
+});
+
+test("only the overdue part of the bills line is an alert", () => {
+  assert.deepEqual(billsDueParts({ dueCents: 14_320, overdue: 1, soon: 2 }), [
+    { text: "1 overdue", alert: true },
+    { text: "2 due this week", alert: false },
+  ]);
+  assert.deepEqual(billsDueParts({ dueCents: 9_500, overdue: 0, soon: 2 }), [{ text: "2 due this week", alert: false }]);
+  assert.deepEqual(billsDueParts(null), [{ text: "Nothing due this week", alert: false }]);
+});
+
+test("bills are read again after a minute or when the day turns, not on every refresh", () => {
+  const at = Date.parse("2026-11-10T09:00:00-05:00");
+  const last = { at, day: "2026-11-10" };
+  assert.equal(billsStale(null, at, "2026-11-10"), true);
+  assert.equal(billsStale(last, at + 10_000, "2026-11-10"), false);
+  assert.equal(billsStale(last, at + BILLS_REFRESH_MS - 1, "2026-11-10"), false);
+  assert.equal(billsStale(last, at + BILLS_REFRESH_MS, "2026-11-10"), true);
+  assert.equal(billsStale(last, at + 5_000, "2026-11-11"), true);
+  // A failed read records its time with no day: it waits a minute before trying again, not every poll.
+  assert.equal(billsStale({ at, day: "" }, at + 15_000, "2026-11-10"), false);
+  assert.equal(billsStale({ at, day: "" }, at + BILLS_REFRESH_MS, "2026-11-10"), true);
+});
+
+test("cash flow shows cents on all three figures when any has cents, so they add up", () => {
+  assert.equal(anyCents(100_100, 50_000, 50_100), false);
+  assert.equal(anyCents(100_150, 50_000, 50_150), true);
+  assert.equal(anyCents(235_000, 112_650, 122_350), true);
+  assert.equal(anyCents(-42_000), false);
+  assert.equal(anyCents(-42_001), true);
+});

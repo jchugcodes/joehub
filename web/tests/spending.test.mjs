@@ -28,7 +28,9 @@ test("the spending page reads this month from the finance APIs and edits through
   assert.match(page, /dynamic = "force-dynamic"/);
   assert.match(ui, /showMonthBudget\(production, month\)/);
   assert.match(ui, /\/api\/finance\/categories/);
-  assert.match(ui, /\/api\/finance\/overview/);
+  // Week view reads only the week's categories; the month list comes from /api/finance/spending/month (Nov 30).
+  assert.doesNotMatch(ui, /\/api\/finance\/overview/);
+  assert.match(ui, /\/api\/finance\/spending\/month/);
   assert.match(ui, /period === "week" \? "week" : "month"/);
   assert.match(ui, /spentCents > 0/);
   assert.match(ui, /SpendingSkeleton/);
@@ -37,11 +39,9 @@ test("the spending page reads this month from the finance APIs and edits through
   assert.match(ui, /LoadError/);
   assert.match(ui, /\/api\/finance\/transactions/);
   assert.match(ui, /method: "PATCH"/);
-  assert.match(ui, /countsAsSpend/);
   assert.match(ui, /spendCents/);
   assert.match(ui, /OverlayPanel/);
   assert.match(ui, /data-list-spent/);
-  assert.match(ui, /left\.date < right\.date \? 1/);
   assert.match(ui, /disabled=\{!canSave\}/);
   assert.match(ui, /form=\{editing\}/);
   assert.match(ui, /onBack=\{editing \? closeEdit/);
@@ -72,7 +72,10 @@ test("the spending page reads this month from the finance APIs and edits through
   assert.match(ui, /style=\{bar\.over \? \{ color: "var\(--chart-negative\)" \} : undefined\}/);
   assert.doesNotMatch(ui, /\/finance\/categories\/\$\{/);
   assert.doesNotMatch(ui, /#[0-9A-Fa-f]{3,8}/);
-  assert.doesNotMatch(ui, /Previous month|Next month|aria-label="Previous|aria-label="Next/);
+  // Month stays the current month; only the week view steps back through past weeks (FO, Nov 30).
+  assert.doesNotMatch(ui, /Previous month|Next month/);
+  assert.doesNotMatch(ui, /aria-label="(?:Previous|Next)(?! week)/);
+  assert.match(ui, /aria-label="Previous week"/);
   assert.doesNotMatch(ui, /UPSTASH|overlay-flag|Ledger|reset-ledger/);
 });
 
@@ -172,7 +175,7 @@ test("category urls redirect onto spending and keep the query", () => {
   assert.equal(dining.searchParams.get("xe"), "offline");
   assert.equal(spendingPath({}), "/finance/spending");
   const overview = readFileSync(new URL("components/FinanceOverview.tsx", root), "utf8");
-  assert.match(overview, /\/finance\/spending\?cat=/);
+  assert.match(overview, /\/finance\/spending\?period=/);
   assert.doesNotMatch(overview, /\/finance\/categories/);
 });
 
@@ -236,4 +239,38 @@ test("recategorizing moves spend and a transfer leaves the month total", async (
   const monthStart = `${page.body.today.slice(0, 7)}-01`;
   const listed = page.body.rows.filter((row) => row.date >= monthStart && row.date <= page.body.today && countsAsSpend(row));
   assert.equal(listed.some((row) => row.id === "fin-pizza"), false);
+});
+
+test("the Spending week view can step back to a past week, never forward past this one", async () => {
+  const now = Date.parse("2026-11-10T15:00:00-05:00");
+  const current = categoriesSnapshot(SEED_TRANSACTIONS, now, "week");
+  assert.equal(current.weekStart, "2026-11-09");
+  assert.equal(current.label, "This week");
+  assert.equal(current.previousWeek, "2026-11-02");
+  assert.equal(current.nextWeek, null);
+  const past = categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, "2026-11-04");
+  assert.equal(past.weekStart, "2026-11-02");
+  assert.equal(past.label, "Nov 2–8");
+  assert.equal(past.aside, "");
+  assert.equal(past.previousWeek, "2026-10-26");
+  assert.equal(past.nextWeek, "2026-11-09");
+  assert.equal(past.budgetCents, current.budgetCents);
+  assert.notEqual(past.spentCents, current.spentCents);
+  const dining = past.categories.find((row) => row.slug === "dining-out");
+  assert.equal(dining.state, "over");
+  assert.equal(past.spentCents, past.categories.reduce((sum, row) => sum + row.spentCents, 0));
+  assert.equal(categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, "2026-11-30").weekStart, "2026-11-09");
+  assert.equal(categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, "nope").weekStart, "2026-11-09");
+  // Dates that fit the pattern but don't exist fall back to this week too.
+  for (const impossible of ["2025-02-30", "2026-02-29", "2026-13-01", "2026-11-31"]) {
+    assert.equal(categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, impossible).weekStart, "2026-11-09", impossible);
+  }
+  assert.equal(current.thisWeek, "2026-11-09");
+  assert.equal(past.thisWeek, "2026-11-09");
+  const month = categoriesSnapshot(SEED_TRANSACTIONS, now, "month", undefined, undefined, false, "2026-11-02");
+  assert.equal("previousWeek" in month, false);
+  const store = installMemoryFinance({});
+  const viaStore = await store.financeCategories(now, "week", "2026-11-02");
+  assert.equal(viaStore.weekStart, "2026-11-02");
+  assert.equal(viaStore.spentCents, past.spentCents);
 });

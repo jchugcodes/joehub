@@ -577,8 +577,9 @@ export async function handleFinanceCategories(headers, env, store, limiter, now,
   if (gate.result) return gate.result;
   try {
     if (!store || typeof store.financeCategories !== "function") return { status: 503, body: { detail: "unavailable" } };
-    const period = url ? new URL(url, "http://localhost").searchParams.get("period") : "";
-    return { status: 200, body: await store.financeCategories(financeWhen(now, url).now, period === "week" ? "week" : "month") };
+    const params = url ? new URL(url, "http://localhost").searchParams : new URLSearchParams();
+    const period = params.get("period") === "week" ? "week" : "month";
+    return { status: 200, body: await store.financeCategories(financeWhen(now, url).now, period, period === "week" ? params.get("week") || "" : "") };
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
     return { status: 503, body: { detail: "unavailable" } };

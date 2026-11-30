@@ -792,9 +792,9 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       const state = await this.financeBundle();
       return categoryView(state.transactions, now, week, category, state.caps, state.categories, period);
     },
-    async financeCategories(now, period) {
+    async financeCategories(now, period, week = "") {
       const state = await this.financeBundle();
-      return categoriesSnapshot(state.transactions, now, period, state.caps, state.categories, state.budgetsSaved);
+      return categoriesSnapshot(state.transactions, now, period, state.caps, state.categories, state.budgetsSaved, week);
     },
     async financeSpendingMonth(now, month = "") {
       const state = await this.financeBundle();

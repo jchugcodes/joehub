@@ -606,6 +606,15 @@ export function addDays(ymd, count) {
   return date.toISOString().slice(0, 10);
 }
 
+/** A real calendar date in YYYY-MM-DD form (2026-02-29 and 2025-02-30 are not). */
+export function isRealYmd(value) {
+  const text = String(value || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const [year, month, day] = text.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 export function weekStart(ymd) {
   return addDays(ymd, -weekdayIndex(ymd));
 }
@@ -1611,11 +1620,14 @@ export function categoryView(txns, now, week, categoryValue, caps = defaultCaps(
   };
 }
 
-export function categoriesSnapshot(txns, now, period = "month", caps = defaultCaps(), categories = CATEGORIES, saved = false) {
+export function categoriesSnapshot(txns, now, period = "month", caps = defaultCaps(), categories = CATEGORIES, saved = false, week = "") {
   const monthMode = period !== "week";
   const today = detroitYmd(now);
   const month = monthBounds(today);
-  const start = weekStart(today);
+  const current = weekStart(today);
+  // Week mode can look back at an earlier Monday–Sunday week; a future or malformed week falls back to this one.
+  const asked = !monthMode && isRealYmd(week) ? weekStart(week) : current;
+  const start = asked && asked < current ? asked : current;
   const pool = monthMode ? rowsInMonth(txns, today) : rowsInWeek(txns, start);
   const listed = pageCategories(categories || CATEGORIES);
   const items = listed.map((category) => {
@@ -1664,6 +1676,7 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
     budgetCents,
     estimates,
     budgetLabel: monthMode ? (budgetCents ? `of ${money(budgetCents)} budgeted${estimates ? " · estimates" : ""}` : "") : `of ${money(budgetCents)} caps`,
+    ...(monthMode ? {} : { thisWeek: current, previousWeek: addDays(start, -7), nextWeek: start === current ? null : addDays(start, 7) }),
     categories: items,
   };
 }
@@ -2171,7 +2184,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   });
   store.financeOverview = (now, week, range) => overview(rows, now, week, range, caps, context());
   store.financeCategory = (now, week, category, period) => categoryView(rows, now, week, category, caps, categoryRows, period);
-  store.financeCategories = (now, period) => categoriesSnapshot(rows, now, period, caps, categoryRows, budgetsSaved);
+  store.financeCategories = (now, period, week = "") => categoriesSnapshot(rows, now, period, caps, categoryRows, budgetsSaved, week);
   store.financeSpendingMonth = (now, month = "") => spendingMonth(rows, now, caps, categoryRows, budgetsSaved, planCents, month);
   store.financeSaveBudgets = async (body, key) => {
     if (key && idem.has(`budgets:${key}`)) return idem.get(`budgets:${key}`);
