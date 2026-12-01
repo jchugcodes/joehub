@@ -20,6 +20,8 @@ export async function middleware(request: Request) {
   return NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
 }
 
+// Icons and the manifest are public and skip the gate: browsers fetch the manifest without cookies,
+// and in production the gate would otherwise send them to /tasks.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|manifest.webmanifest|brand/).*)"],
 };

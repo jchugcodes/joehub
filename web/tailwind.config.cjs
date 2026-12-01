@@ -1,6 +1,7 @@
 /** Canonical tokens from the handoff tailwind.config.cjs, plus the app content paths.
  *  Theme surfaces use CSS variables so Finance home can switch to the canonical dark hex values.
- *  Accent hex values are the handoff literals. See docs/DESIGN_GAPS.md.
+ *  Color roles (brand, on-brand, accent, warn, gain) are the v10 brand, defined once in app/globals.css.
+ *  docs/DESIGN_SYSTEM.md says where each one is used. See docs/DESIGN_GAPS.md for the older literals.
  */
 module.exports = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
@@ -8,16 +9,18 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        /* Older Finance names map onto the v10 roles: primary is accent text, positive is gain,
+           and dining and warning (used for errors, overdue, and stale) are warn. New code uses the role names. */
         finance: {
-          primary: "rgb(var(--finance-rgb) / <alpha-value>)",
-          dining: "rgb(var(--dining-rgb) / <alpha-value>)",
+          primary: "rgb(var(--accent-rgb) / <alpha-value>)",
+          dining: "rgb(var(--warn-rgb) / <alpha-value>)",
           groceries: "var(--cat-groceries)",
           transport: "var(--cat-transport)",
           subscriptions: "var(--cat-subscriptions)",
           shopping: "var(--cat-shopping)",
           utilities: "var(--cat-utilities)",
-          positive: "rgb(var(--finance-rgb) / <alpha-value>)",
-          warning: "#E07A5F",
+          positive: "rgb(var(--gain-rgb) / <alpha-value>)",
+          warning: "rgb(var(--warn-rgb) / <alpha-value>)",
         },
         jobs: "rgb(var(--jobs-rgb) / <alpha-value>)",
         journal: "rgb(var(--journal-rgb) / <alpha-value>)",
@@ -51,9 +54,11 @@ module.exports = {
         },
         page: "var(--page)",
         surface: "var(--surface)",
-        accent: "var(--accent)",
-        warn: "var(--warn)",
-        gain: "var(--gain)",
+        brand: "rgb(var(--brand-rgb) / <alpha-value>)",
+        "on-brand": "var(--on-brand)",
+        accent: "rgb(var(--accent-rgb) / <alpha-value>)",
+        warn: "rgb(var(--warn-rgb) / <alpha-value>)",
+        gain: "rgb(var(--gain-rgb) / <alpha-value>)",
         "on-warn": "var(--on-warn)",
         "on-gain": "var(--on-gain)",
         "muted-aa": "var(--muted-aa)",
@@ -138,6 +143,16 @@ module.exports = {
       },
       maxWidth: {
         phone: "390px",
+      },
+      /* Motion tokens from app/globals.css (lib/motion.mjs mirrors them): duration-quick, ease-standard, and so on. */
+      transitionDuration: {
+        quick: "var(--motion-quick)",
+        base: "var(--motion-base)",
+        slow: "var(--motion-slow)",
+      },
+      transitionTimingFunction: {
+        standard: "var(--ease-standard)",
+        fade: "var(--ease-fade)",
       },
     },
   },

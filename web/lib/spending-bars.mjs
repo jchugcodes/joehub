@@ -1,7 +1,7 @@
 /** Bar for one spending row. A cap or estimate fills against that amount. Otherwise the bar is that row's share of the period, and it is never marked over. */
 
-// No existing token is a deeper red in both themes: --warn and --status-blocked match --chart-negative in the dark theme, and that value is Dining Out's coral. Darken the negative token so the over fill stays in the same family and stays distinct from every category color.
-export const OVER_FILL = "color-mix(in srgb, var(--chart-negative) 62%, black)";
+// --chart-negative is the warn role (true red). The over fill is a darker step of it, so a full bar reads as one block of attention, stays distinct from the warn text beside it, and never matches a category color.
+export const OVER_FILL = "color-mix(in srgb, var(--chart-negative) 80%, black)";
 
 export function categoryBar(item, periodSpent) {
   const cap = item && item.capCents;

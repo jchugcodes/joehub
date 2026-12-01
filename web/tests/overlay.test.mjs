@@ -153,7 +153,7 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.match(goalsUi, /Add a goal/);
   assert.match(goalsUi, /showTarget=\{!wide\}/);
   assert.match(goalsUi, /draft\.name\.trim\(\)/);
-  assert.match(goalsUi, /h-8 items-center justify-center rounded-xl bg-ink px-3\.5/);
+  assert.match(goalsUi, /h-8 items-center justify-center rounded-xl bg-brand px-3\.5 text-body font-medium text-on-brand/);
   assert.match(goalsUi, /disabled:opacity-50/);
   assert.doesNotMatch(goalsUi, /ConfirmDialog/);
   assert.doesNotMatch(goalsUi, /Delete this goal/);
@@ -206,10 +206,10 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.doesNotMatch(journalUi, /Demo only/);
   assert.match(css, /\.row-selected \{[^}]*color: var\(--ink\)/);
   assert.match(tasks, /group === "project" && listColor/);
-  assert.match(css, /--selected-row: rgb\(var\(--finance-rgb\) \/ 0\.1\)/);
-  assert.match(css, /--selected-row: rgb\(var\(--finance-rgb\) \/ 0\.22\)/);
+  assert.match(css, /--selected-row: rgb\(var\(--brand-rgb\) \/ 0\.1\)/);
+  assert.match(css, /--selected-row: rgb\(var\(--brand-rgb\) \/ 0\.16\)/);
   assert.match(css, /--selected-row-line: transparent/);
-  assert.match(css, /--selected-row-line: rgb\(var\(--finance-rgb\) \/ 0\.9\)/);
+  assert.match(css, /--selected-row-line: rgb\(var\(--brand-rgb\) \/ 0\.7\)/);
   assert.match(layout, /overlays=\{overlaysEnabled\(\)\}/);
   assert.match(layout, /overlayHolds=\{overlayHoldsEnabled\(\)\}/);
   const motion = readFileSync(new URL("lib/overlay-motion.mjs", root), "utf8");

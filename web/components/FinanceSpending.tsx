@@ -16,6 +16,7 @@ import { useOverlayHolds, useOverlays, useProductionNav, useSkeletonHolds, useSk
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { LoadError, RefreshBar, SpendingSkeleton } from "./Skeleton";
+import { Wordmark } from "./Brand";
 
 type Month = {
   label?: string;
@@ -677,7 +678,7 @@ export function FinanceSpending() {
     <div className="px-5 py-4">{budgetForm}</div>
   ) : openPanelTxn && drill ? (
     <div className="px-5 py-4" data-txn-detail="true">
-      <p className={`text-title font-medium tabular-nums ${openPanelTxn.amountCents > 0 ? "text-finance-primary" : ""}`}>{signed(openPanelTxn.amountCents)}</p>
+      <p className={`text-title font-medium tabular-nums ${openPanelTxn.amountCents > 0 ? "text-gain" : ""}`}>{signed(openPanelTxn.amountCents)}</p>
       <p className="mt-1 text-meta text-muted">{openPanelTxn.meta}</p>
       <dl className="mt-4 rounded-[20px] border border-line px-4 py-2">
         {[
@@ -704,7 +705,7 @@ export function FinanceSpending() {
                   <span className="block truncate text-body font-medium">{row.payee}</span>
                   <span className="block text-meta text-muted">{rowWhen(row.meta)}</span>
                 </span>
-                <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-finance-primary" : ""}`}>{signed(row.amountCents)}</span>
+                <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{signed(row.amountCents)}</span>
               </button>
             </li>
           ))}
@@ -735,7 +736,7 @@ export function FinanceSpending() {
       sheet={budgetsOpen}
       action={budgetsOpen ? (
         <button type="submit" form="budget-form" disabled={budgetSaving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-          <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{budgetSaving ? "Saving…" : "Save"}</span>
+          <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{budgetSaving ? "Saving…" : "Save"}</span>
         </button>
       ) : period === "month" && cat && !openPanelTxn ? (
         <button type="button" disabled={panelOffline} onClick={() => openBudgets(true)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-ink"}`}>
@@ -749,7 +750,7 @@ export function FinanceSpending() {
 
   const detail = selected ? (
     <>
-      <p className={`text-title font-medium tabular-nums ${selected.amountCents > 0 ? "text-finance-primary" : "text-ink"}`}>{txnMoney(selected.amountCents)}</p>
+      <p className={`text-title font-medium tabular-nums ${selected.amountCents > 0 ? "text-gain" : "text-ink"}`}>{txnMoney(selected.amountCents)}</p>
       <dl className="card mt-4 divide-y divide-line">
         <div className="flex min-h-11 items-center justify-between gap-4 px-4">
           <dt className="text-muted">Date</dt>
@@ -929,7 +930,7 @@ export function FinanceSpending() {
         action={
           editing ? (
             <button type="submit" form="spending-form" disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-              <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">Save</span>
+              <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
             </button>
           ) : selected ? (
             <button type="button" disabled={panelOffline} onClick={openEdit} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
@@ -962,7 +963,7 @@ export function FinanceSpending() {
           </button>
         ) : (
           <button type="submit" form="bucket-form" disabled={bucketSaving || panelOffline || !bucketName.trim()} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-            <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{bucketSaving ? "Saving…" : "Save"}</span>
+            <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{bucketSaving ? "Saving…" : "Save"}</span>
           </button>
         )
       }
@@ -1063,7 +1064,7 @@ export function FinanceSpending() {
     <main className="finance-type min-w-0 text-ink" data-ready={snapshot && !bones ? "true" : undefined} data-spending={rows.length ? "list" : snapshot ? "empty" : "loading"} data-plan={planOn ? (month?.saved ? "plan" : "estimate") : "none"} data-layout={wide ? "panel" : "sheet"} data-period={period}>
       <header className="flex items-end justify-between gap-3 px-5 pt-2">
         <div className="min-w-0">
-          <p className="text-meta text-muted">joehub</p>
+          <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Finance</h1>
         </div>
         {period === "month" ? (
@@ -1090,7 +1091,7 @@ export function FinanceSpending() {
       </div>
       <div data-period-track="true" className="mx-4 mt-1 grid h-11 grid-cols-2 rounded-full border border-line bg-surface p-1" role="group" aria-label="Budget period">
         {(["week", "month"] as const).map((item) => (
-          <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-finance-primary text-page dark:bg-ink dark:text-page" : "text-ink"}`} onClick={() => go((next) => next.set("period", item))}>
+          <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-ink text-page" : "text-ink"}`} onClick={() => go((next) => next.set("period", item))}>
             {item === "week" ? "Week" : "Month"}
           </button>
         ))}
@@ -1207,7 +1208,7 @@ export function FinanceSpending() {
                             key={item.slug || "all"}
                             type="button"
                             aria-pressed={pressed}
-                            className={`min-h-11 min-w-11 shrink-0 border-b-[2.5px] px-1 text-body text-ink ${pressed ? "border-accent font-semibold" : "border-transparent font-medium"}`}
+                            className={`min-h-11 min-w-11 shrink-0 border-b-[2.5px] px-1 text-body text-ink ${pressed ? "border-brand font-semibold" : "border-transparent font-medium"}`}
                             onClick={() => go((next) => (item.slug ? next.set("category", item.slug) : next.delete("category")))}
                           >
                             {item.name}
@@ -1233,11 +1234,11 @@ export function FinanceSpending() {
                               <span className="block text-body font-medium">{row.payee}</span>
                               <span className="block text-meta text-muted">
                                 {row.meta}
-                                {row.corrected ? <span className="ml-1 rounded bg-finance-primary/15 px-1.5 py-0.5 text-meta font-medium text-finance-primary">Corrected</span> : null}
+                                {row.corrected ? <span className="ml-1 rounded bg-accent/10 px-1.5 py-0.5 text-meta font-medium text-accent">Corrected</span> : null}
                                 {row.uncategorized && !row.meta.includes("Uncategorized") ? <span className="ml-1 rounded bg-table-header px-1.5 py-0.5 text-meta font-medium text-muted">Uncategorized</span> : null}
                               </span>
                             </span>
-                            <span className={`text-body font-medium ${row.amountCents > 0 ? "text-finance-primary" : ""}`}>{txnMoney(row.amountCents)}</span>
+                            <span className={`text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{txnMoney(row.amountCents)}</span>
                           </button>
                         </li>
                       ))}

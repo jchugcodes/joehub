@@ -200,7 +200,7 @@ test("grocery overlay shows the detail, keeps check-off, and pushes edit", { ski
       if (viewport.pin) {
         assert.equal(row.current, "true");
         assert.equal(row.selected, "true");
-        assert.match(row.bg, /46,\s*139,\s*106/);
+        assert.match(row.bg, /255,\s*122,\s*0,\s*0\.1\)/);
         const pin = await evalPage(page.send, `(() => {
           const panel = document.querySelector("[data-overlay='desktop']");
           const bar = document.querySelector("nav[aria-label='Primary']");

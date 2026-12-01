@@ -285,7 +285,7 @@ test("categories overlay shows the budget, a transaction, and the monthly form",
           const current = document.querySelector("[data-selected='true']");
           return current ? getComputedStyle(current).backgroundColor : "";
         })()`);
-        assert.match(String(row), /46,\s*139,\s*106/);
+        assert.match(String(row), /255,\s*122,\s*0,\s*0\.1\)/);
       }
       assert.equal(await pointerClick(page.send, evalPage, "document.querySelector(\"[data-category-detail='true'] button\")"), "yes");
       await waitFor(page.send, `${settled} && document.querySelector("[data-txn-detail='true']") && document.querySelector("[role='dialog'] h2")?.textContent === "Joe's Pizza" ? 'yes' : ''`, "transaction");

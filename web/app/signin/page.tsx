@@ -1,4 +1,5 @@
 import { loginHref, SIGNIN_ERRORS } from "../../lib/signin.mjs";
+import { BrandMark, Wordmark } from "../../components/Brand";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,8 @@ export default async function SignInPage({ searchParams }: { searchParams?: Prom
   const href = loginHref(error, one(params.next));
   return (
     <div data-ready="true" className="finance-type flex min-h-[70vh] min-w-0 flex-col justify-center px-6">
-      <p className="text-meta text-muted">joehub</p>
+      <BrandMark size={40} className="mb-5" />
+      <p className="text-meta text-muted"><Wordmark /></p>
       <h1 className="mt-1 text-title font-medium">Sign in</h1>
       {message ? (
         <p role="status" className="mt-4 text-body text-ink">
@@ -26,7 +28,7 @@ export default async function SignInPage({ searchParams }: { searchParams?: Prom
       )}
       <a
         href={href}
-        className="mt-8 inline-flex min-h-12 w-full max-w-sm items-center justify-center rounded-full bg-ink px-6 text-body font-medium text-page"
+        className="mt-8 inline-flex min-h-12 w-full max-w-sm items-center justify-center rounded-full bg-brand px-6 text-body font-medium text-on-brand"
       >
         Continue with Google
       </a>

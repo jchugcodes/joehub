@@ -301,7 +301,7 @@ test("manage lists overlay, colorless ring, and primary delete", { timeout: 1800
     })()`));
     assert.match(confirm.copy, /moves to No list\./);
     assert.equal(confirm.color, "rgb(255, 255, 255)");
-    assert.equal(confirm.background, "rgb(224, 122, 95)");
+    assert.equal(confirm.background, "rgb(196, 22, 28)");
     assert.deepEqual(confirm.order, ["Delete", "Cancel"]);
     assert.equal(await pressLabel(send, evalPage, "Cancel", "document.querySelector(\"[role='alertdialog']\")"), "yes");
     await waitFor(send, "document.querySelector(\"[role='alertdialog']\") ? '' : 'edit'", "dialog closed");
@@ -316,7 +316,7 @@ test("manage lists overlay, colorless ring, and primary delete", { timeout: 1800
       });
     })()`));
     assert.match(selected.name, /^Inbox/);
-    assert.match(selected.background, /46,\s*139,\s*106/);
+    assert.match(selected.background, /255,\s*122,\s*0,\s*0\.1\)/);
     await evalPage(send, "history.pushState(null, '', '/tasks?xe=offline'); 'yes'");
     await waitFor(send, `${settled} && document.querySelector("[data-overlay='panel'] [data-state='offline']")?.textContent.includes("You are offline.") ? 'yes' : ''`, "offline banner");
     assert.equal(await evalPage(send, "[...document.querySelectorAll(\"[data-overlay='panel'] button\")].some((button) => (button.innerText || \"\").trim().startsWith(\"Inbox\") && button.disabled) ? 'yes' : 'no'"), "yes");

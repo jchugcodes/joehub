@@ -177,7 +177,7 @@ export function TaskListMenu({
                   className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 text-base"
                   autoComplete="off"
                 />
-                <button type="button" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-ink px-3 text-body font-medium text-page" onClick={onAdd}>
+                <button type="button" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-brand px-3 text-body font-medium text-on-brand" onClick={onAdd}>
                   Add
                 </button>
               </div>
@@ -274,7 +274,7 @@ export function ManageLists({
     ) : (
       <div className="px-1 py-8 text-center">
         <p className="text-section font-medium">No lists yet</p>
-        <button type="button" disabled={offline} className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-50" onClick={() => { if (!offline) onNew(); }}>
+        <button type="button" disabled={offline} className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50" onClick={() => { if (!offline) onNew(); }}>
           New list
         </button>
       </div>
@@ -344,7 +344,7 @@ export function ManageLists({
                   if (!offline && !saving) onSave();
                 }}
               >
-                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{saving ? "Saving…" : "Save"}</span>
+                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : null
           }
@@ -404,7 +404,7 @@ export function ManageLists({
               type="submit"
               form={formId}
               disabled={saving}
-              className={`inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-body font-medium disabled:opacity-50 ${mode === "delete" ? "bg-warn text-on-warn" : "bg-ink text-page"}`}
+              className={`inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-body font-medium disabled:opacity-50 ${mode === "delete" ? "bg-warn text-on-warn" : "bg-brand text-on-brand"}`}
             >
               {mode === "delete" ? "Delete" : "Save"}
             </button>
@@ -429,7 +429,7 @@ export function ManageLists({
         ) : (
           <div className="px-1 py-8 text-center">
             <p className="text-section font-medium">No lists yet</p>
-            <button type="button" className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page" onClick={onNew}>
+            <button type="button" className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand" onClick={onNew}>
               New list
             </button>
           </div>

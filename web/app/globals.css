@@ -15,20 +15,36 @@
   --tab-bg: rgb(255 255 255 / 0.95);
   --tab-line: #e6e8e4;
   --scrim: rgb(0 0 0 / 0.4);
-  --finance-rgb: 46 139 106;
-  --finance: rgb(var(--finance-rgb));
-  --selected-row: rgb(var(--finance-rgb) / 0.1);
+  /* v10 color roles (docs/DESIGN_SYSTEM.md). Each is defined once here and redefined once for dark.
+     brand: the Tangerine fill, for the primary action, the selected nav state, switches that are on,
+       and the mark. Never a text color: it is 2.6:1 on white. Text on it uses on-brand (5.7:1).
+     accent: accent text, for links, text actions, and the active tab label (5.6:1 on surface).
+     warn: what needs attention, such as errors, overdue, over a cap, and delete (6.0:1).
+     gain: positive money only (5.4:1). */
+  --brand-rgb: 255 122 0;
+  --brand: rgb(var(--brand-rgb));
+  --on-brand: #1f2a24;
+  --accent-rgb: 168 78 0;
+  --accent: rgb(var(--accent-rgb));
+  --warn-rgb: 196 22 28;
+  --warn: rgb(var(--warn-rgb));
+  --on-warn: #ffffff;
+  --gain-rgb: 11 122 82;
+  --gain: rgb(var(--gain-rgb));
+  --on-gain: #ffffff;
+  /* Older names point at the roles, so screens built on them follow without edits. */
+  --finance-rgb: var(--accent-rgb);
+  --finance: var(--accent);
+  --chart-positive: var(--gain);
+  --chart-negative: var(--warn);
+  --selected-row: rgb(var(--brand-rgb) / 0.1);
   --selected-row-line: transparent;
   --jobs-rgb: 58 134 200;
   --jobs: rgb(var(--jobs-rgb));
   --journal-rgb: 194 87 122;
   --journal: rgb(var(--journal-rgb));
-  --dining-rgb: 224 122 95;
-  --dining: rgb(var(--dining-rgb));
-  --chart-positive: rgb(var(--finance-rgb));
-  --chart-negative: #e07a5f;
   --spend-dot: #1f2a24;
-  --spend-wash: #e07a5f26;
+  --spend-wash: rgb(var(--warn-rgb) / 0.12);
   --zero-line: #c9cec8;
   --cat-groceries: #2e8b6a;
   --cat-dining: #e07a5f;
@@ -38,16 +54,11 @@
   --cat-utilities: #3a86c8;
   --cat-loan: #c2577a;
   --cat-income: #2e8b6a;
-  --accent: #4eae86;
-  --warn: #c4161c;
-  --gain: #0b7a52;
-  --on-warn: #ffffff;
-  --on-gain: #ffffff;
   --muted-aa: #5f6963;
   --status-todo: #5e7182;
   --status-doing: #385fc2;
-  --status-blocked: #c4161c;
-  --status-done: #0b7a52;
+  --status-blocked: var(--warn);
+  --status-done: var(--muted-aa);
   --list-teal: #227777;
   --list-indigo: #5b45b5;
   --list-violet: #8445b5;
@@ -59,6 +70,12 @@
   --shopping: #e9b949;
   --subscriptions: #8e7cc3;
   --skeleton: #dde1dc;
+  /* Motion (lib/motion.mjs mirrors these). The launch screen uses them; XL builds on them. */
+  --motion-quick: 120ms;
+  --motion-base: 240ms;
+  --motion-slow: 320ms;
+  --ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-fade: cubic-bezier(0.2, 0, 0, 1);
 }
 
 html.dark,
@@ -74,15 +91,19 @@ html.dark,
   --subtle-border: #616b63;
   --tab-bg: rgb(20 26 22 / 0.95);
   --tab-line: #2a332d;
-  --finance-rgb: 78 174 134;
-  --selected-row: rgb(var(--finance-rgb) / 0.22);
-  --selected-row-line: rgb(var(--finance-rgb) / 0.9);
+  --brand-rgb: 255 176 58;
+  --on-brand: #0e1310;
+  --accent-rgb: 255 193 74;
+  --warn-rgb: 255 77 77;
+  --on-warn: #0e1310;
+  --gain-rgb: 94 236 188;
+  --on-gain: #0e1310;
+  --selected-row: rgb(var(--brand-rgb) / 0.16);
+  --selected-row-line: rgb(var(--brand-rgb) / 0.7);
   --jobs-rgb: 125 179 224;
   --journal-rgb: 224 122 154;
-  --chart-positive: #4eae86;
-  --chart-negative: #e07a5f;
   --spend-dot: #d5ddd7;
-  --spend-wash: #e07a5f33;
+  --spend-wash: rgb(var(--warn-rgb) / 0.2);
   --zero-line: #616b63;
   --cat-groceries: #4eae86;
   --cat-transport: #8a9bb8;
@@ -90,16 +111,9 @@ html.dark,
   --cat-utilities: #6ba8dc;
   --cat-loan: #e07a9a;
   --cat-income: #4eae86;
-  --accent: #4eae86;
-  --warn: #e07a5f;
-  --gain: #4eae86;
-  --on-warn: #0e1310;
-  --on-gain: #0e1310;
   --muted-aa: #8c978f;
   --status-todo: #8c978f;
   --status-doing: #7db3e0;
-  --status-blocked: #e07a5f;
-  --status-done: #4eae86;
   --list-teal: #4ababa;
   --list-indigo: #9789d2;
   --list-violet: #ad81cf;
@@ -218,7 +232,7 @@ html {
   display: block;
   height: 2px;
   width: 35%;
-  background: var(--accent);
+  background: var(--brand);
   animation: refresh-slide 1.1s ease-in-out infinite;
 }
 
@@ -240,6 +254,79 @@ html {
   }
 }
 
+/* Launch screen (LS): the first frame of a cold load, server-rendered at the top of <body>.
+   components/LaunchScreen.tsx fades it out (data-launch="out") and removes it. If JavaScript never
+   runs, the fallback animation hides it 4s after it first paints (LAUNCH.fallbackMs in lib/launch.mjs). */
+.launch-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--page);
+  color: var(--ink);
+  pointer-events: none;
+  animation: launch-fallback var(--motion-base) var(--ease-fade) 4000ms forwards;
+}
+
+.launch-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 6vh;
+  transition: transform var(--motion-base) var(--ease-fade);
+}
+
+.launch-version {
+  position: absolute;
+  right: 0;
+  bottom: max(28px, calc(env(safe-area-inset-bottom) + 16px));
+  left: 0;
+  margin: 0;
+  text-align: center;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--muted-aa);
+}
+
+.launch-screen[data-launch="out"] {
+  opacity: 0;
+  animation: none;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+.launch-screen[data-launch="out"] .launch-lockup {
+  transform: scale(0.98);
+}
+
+html[data-launch="skip"] .launch-screen {
+  display: none;
+}
+
+@keyframes launch-fallback {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-screen[data-launch="out"] {
+    transition-duration: var(--motion-quick);
+  }
+
+  .launch-lockup,
+  .launch-screen[data-launch="out"] .launch-lockup {
+    transform: none;
+    transition: none;
+  }
+}
+
 .card.rounded-full {
   border-radius: 9999px;
 }
@@ -257,13 +344,13 @@ html {
   scrollbar-width: none;
 }
 
-/* 3px accent bar, the width of the label, covering the 1px divider. Kept inside the scroller so overflow-x does not clip it to a hairline. */
+/* 3px brand bar, the width of the label, covering the 1px divider. Kept inside the scroller so overflow-x does not clip it to a hairline. */
 .finance-tab-row a .finance-tab-label {
   border-bottom: 3px solid transparent;
 }
 
 .finance-tab-row a[aria-current="page"] .finance-tab-label {
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--brand);
 }
 
 .finance-tab-row::-webkit-scrollbar {

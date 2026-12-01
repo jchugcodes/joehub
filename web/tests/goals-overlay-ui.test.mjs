@@ -308,8 +308,8 @@ test("add goal save stays disabled until the name and target are valid", { timeo
     assert.equal(empty.opacity, "0.5");
     assert.equal(empty.buttonH, 44);
     assert.equal(empty.pillH, 32);
-    assert.equal(empty.pillBg, "rgb(31, 42, 36)");
-    assert.equal(empty.pillColor, "rgb(245, 246, 244)");
+    assert.equal(empty.pillBg, "rgb(255, 122, 0)");
+    assert.equal(empty.pillColor, "rgb(31, 42, 36)");
     await evalPage(send, `(() => {
       const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
       const fill = (id, value) => { const el = document.getElementById(id); set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); };

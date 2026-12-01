@@ -14,6 +14,7 @@ import { readSkeletonHold } from "../../lib/skeleton-gate.mjs";
 import { ManageLists, TaskListMenu, listAccent, type TaskList } from "../../components/TaskLists";
 import { detroitCalendarDate } from "../../lib/detroit-date.mjs";
 import { nextPaletteColor, resolveTaskList } from "../../lib/list-display.mjs";
+import { Wordmark } from "../../components/Brand";
 
 const CACHE_KEY = "joehub.tasks.unfinished";
 
@@ -47,7 +48,7 @@ function BotLine({ bot }: { bot: NonNullable<Task["bot"]> }) {
   const progress = typeof bot.progress === "number" ? Math.max(0, Math.min(100, bot.progress)) : null;
   const waiting = progress == null;
   return (
-    <div className={`mt-2 rounded-xl px-3 py-2.5 ${waiting ? "bg-[#3A86C81F] text-[#3A86C8]" : "bg-[#2E8B6A1F] text-[#2E8B6A]"}`} data-bot={bot.name}>
+    <div className={`mt-2 rounded-xl px-3 py-2.5 ${waiting ? "bg-[#3A86C81F] text-[#3A86C8]" : "bg-brand/[0.12] text-accent"}`} data-bot={bot.name}>
       <div className="flex items-start gap-2">
         {waiting ? <Icon name="bot" size={16} className="mt-0.5 shrink-0" /> : null}
         <p className="min-w-0 text-meta">
@@ -56,8 +57,8 @@ function BotLine({ bot }: { bot: NonNullable<Task["bot"]> }) {
         </p>
       </div>
       {waiting ? null : (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white" aria-hidden="true">
-          <div className="h-full rounded-full bg-[#2E8B6A]" style={{ width: `${progress}%` }} />
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface" aria-hidden="true">
+          <div className="h-full rounded-full bg-brand" style={{ width: `${progress}%` }} />
         </div>
       )}
     </div>
@@ -747,7 +748,7 @@ export default function TasksPage() {
         >
           <span
             className="grid h-6 w-6 place-items-center rounded-full border-2"
-            style={done ? { borderColor: "var(--gain)", background: "var(--gain)", color: "var(--on-gain)" } : { borderColor: "var(--subtle-border)" }}
+            style={done ? { borderColor: "var(--ink)", background: "var(--ink)", color: "var(--page)" } : { borderColor: "var(--subtle-border)" }}
           >
             {done ? <Icon name="check" size={14} /> : null}
           </span>
@@ -789,7 +790,7 @@ export default function TasksPage() {
       <header className="relative flex items-start justify-between gap-3 px-5 pt-3">
         {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
         <div>
-          <p className="text-meta text-muted">joehub</p>
+          <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Tasks</h1>
         </div>
         <div className="flex shrink-0 items-center">
@@ -812,7 +813,7 @@ export default function TasksPage() {
         </p>
       ) : null}
       {link === "back" ? (
-        <p role="status" data-link="back" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--gain)_35%,transparent)] bg-[color-mix(in_srgb,var(--gain)_14%,var(--surface))] px-3.5 py-3 text-meta font-medium text-ink">
+        <p role="status" data-link="back" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-meta font-medium text-ink">
           <span>Back online</span>
           <button type="button" className="min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setLink("live")}>
             Dismiss
@@ -956,7 +957,7 @@ export default function TasksPage() {
           {!offline ? (
             <button
               type="button"
-              className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-50"
+              className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
               onClick={openAdd}
               disabled={addDisabled}
             >
@@ -995,7 +996,7 @@ export default function TasksPage() {
         <div className="mt-4 px-4">
           <button
             type="button"
-            className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-ink px-4 text-body font-medium text-page disabled:opacity-50"
+            className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
             onClick={openAdd}
             disabled={addDisabled}
           >
@@ -1004,7 +1005,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {showFab ? (
-        <button type="button" aria-label="Add a task" className="fixed bottom-24 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-ink text-page shadow-lg" onClick={openAdd}>
+        <button type="button" aria-label="Add a task" className="fixed bottom-24 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-lg" onClick={openAdd}>
           <Icon name="plus" size={22} />
           <span className="sr-only">Add a task</span>
         </button>
@@ -1212,7 +1213,7 @@ export default function TasksPage() {
             sheet={sheet === "edit"}
             action={sheet === "edit" ? (
               <button type="submit" form="task-form" disabled={offline || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">{saving ? "Saving…" : "Save"}</span>
+                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : (
               <button type="button" disabled={panelOffline} onClick={() => { if (selectedTask && !panelOffline) openEdit(selectedTask); }} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-ink"}`}>

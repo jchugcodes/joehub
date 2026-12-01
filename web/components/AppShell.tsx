@@ -15,25 +15,9 @@ function matches(tab: { href: string; label: string }, pathname: string) {
   return pathname === tab.href || pathname.startsWith(`${tab.href}/`);
 }
 
-const activeText: Record<string, string> = {
-  Home: "text-ink",
-  Tasks: "text-ink",
-  Grocery: "text-ink",
-  Finance: "text-finance-primary",
-  Jobs: "text-jobs",
-  Journal: "text-journal",
-  More: "text-ink",
-};
-
-const activePill: Record<string, string> = {
-  Home: "bg-ink/[0.12]",
-  Tasks: "bg-ink/[0.12]",
-  Grocery: "bg-ink/[0.12]",
-  Finance: "bg-finance-primary/[0.12]",
-  Jobs: "bg-jobs/[0.12]",
-  Journal: "bg-journal/[0.12]",
-  More: "bg-ink/[0.12]",
-};
+// The selected tab is the v10 selected-nav state on every tab: accent text on a light brand-fill pill.
+const ACTIVE_TEXT = "text-accent";
+const ACTIVE_PILL = "bg-brand/[0.14]";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -95,8 +79,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <ul className="flex min-h-[84px] w-full min-w-0 items-stretch border-t border-tab-line bg-tab px-2 py-2 backdrop-blur">
           {tabs.map((tab) => {
             const current = matches(tab, pathname);
-            const tone = current ? (production ? "text-finance-primary" : activeText[tab.label]) : "text-inactive";
-            const pill = current ? (production ? "bg-finance-primary/[0.12]" : activePill[tab.label]) : "";
+            const tone = current ? ACTIVE_TEXT : "text-inactive";
+            const pill = current ? ACTIVE_PILL : "";
             return (
               <li key={tab.href} className="flex min-w-0 flex-1 basis-0">
                 <Link

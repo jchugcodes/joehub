@@ -13,6 +13,7 @@ import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/
 import { FINANCE_TABS } from "../lib/live-pages.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { createSkeletonGate, readSkeletonHold } from "../lib/skeleton-gate.mjs";
+import { Wordmark } from "./Brand";
 
 type Account = {
   id: string;
@@ -131,7 +132,7 @@ function AccountGlyph({ type }: { type: string }) {
 function HideSwitch({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label="Hide from net worth" disabled={disabled} onClick={onToggle} className="inline-flex min-h-11 min-w-11 items-center justify-end disabled:opacity-40">
-      <span className={`relative h-[31px] w-[51px] rounded-full ${on ? "bg-ink" : "bg-subtle-border"}`}>
+      <span className={`relative h-[31px] w-[51px] rounded-full ${on ? "bg-brand" : "bg-subtle-border"}`}>
         <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow ${on ? "left-[22px]" : "left-[2px]"}`} />
       </span>
     </button>
@@ -708,7 +709,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         </p>
       ) : null}
       {shownTone === "back" ? (
-        <p role="status" data-link="back" className={`${bannerInset} flex items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--gain)_35%,transparent)] bg-[color-mix(in_srgb,var(--gain)_14%,var(--surface))] px-3.5 py-3 text-body font-medium text-ink`}>
+        <p role="status" data-link="back" className={`${bannerInset} flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink`}>
           <span>Back online</span>
           <button type="button" className="min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setTone("")}>
             Dismiss
@@ -729,7 +730,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                   ‹ More
                 </Link>
               ) : null}
-              <p className="text-meta text-muted">joehub</p>
+              <p className="text-meta text-muted"><Wordmark /></p>
               <h1 className="text-title font-medium">Accounts</h1>
             </div>
             <button type="button" aria-label="Add a manual account" aria-disabled={blocked || undefined} onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
@@ -765,7 +766,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             {snapshot && empty && !skeletonOn ? (
               <div className="px-5 py-16 text-center">
                 <p className="text-section font-medium">No accounts yet</p>
-                <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page">
+                <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
                   Add a manual account
                 </button>
               </div>
@@ -778,7 +779,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             {snapshot && !empty && net ? (
               <section className={`${wide ? "" : "mx-4"} ${shownTone ? "mt-3" : ""} rounded-[20px] border border-line bg-surface p-4`}>
                 <p className="text-meta text-muted">Net worth</p>
-                <p className="mt-1 font-medium tabular-nums" data-net-worth={net.netWorthCents} style={net.netWorthCents! < 0 ? { color: "var(--chart-negative)" } : undefined}>
+                <p className="mt-1 font-medium tabular-nums" data-net-worth={net.netWorthCents}>
                   <span className="text-title">{wholeDollars(net.netWorthCents!)}</span>
                   <span className="text-section">.{String(Math.abs(net.netWorthCents!) % 100).padStart(2, "0")}</span>
                 </p>
@@ -920,7 +921,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             sheet={Boolean(mode)}
             action={mode ? (
               <button type="submit" form={formDomId} disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">Save</span>
+                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
               </button>
             ) : selected?.source === "manual" && !openTxn ? (
               <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openEdit(selected)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
@@ -945,7 +946,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                     Cancel
                   </button>
                   <h2 className="min-w-0 flex-1 truncate text-center text-section font-medium">{mode === "edit" ? "Edit account" : "Add account"}</h2>
-                  <button type="submit" form={formDomId} disabled={!canSave} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-3 text-body font-medium text-page disabled:opacity-50">
+                  <button type="submit" form={formDomId} disabled={!canSave} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-3 text-body font-medium text-on-brand disabled:opacity-50">
                     Save
                   </button>
                 </div>
@@ -993,7 +994,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           sheet={Boolean(mode)}
           action={mode ? (
             <button type="submit" form={formDomId} disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-              <span className="inline-flex h-8 items-center justify-center rounded-xl bg-ink px-3.5 text-body font-medium text-page">Save</span>
+              <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
             </button>
           ) : selected?.source === "manual" && !openTxn ? (
             <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openEdit(selected)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
@@ -1027,7 +1028,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             <h2 id="delete-account-title" className="text-section font-medium">
               Delete this account?
             </h2>
-            <button type="button" onClick={() => void remove()} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-finance-dining text-body font-medium text-white">
+            <button type="button" onClick={() => void remove()} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-warn text-body font-medium text-on-warn">
               Delete
             </button>
             <button type="button" onClick={() => setConfirming(false)} className="mt-2 flex min-h-12 w-full items-center justify-center rounded-xl border border-[#C9CEC8] bg-surface text-body font-medium">

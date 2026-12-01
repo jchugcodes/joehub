@@ -52,7 +52,7 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="px-5 py-16 text-center" data-state="error">
       <p className="text-body">Couldn't load.</p>
-      <button type="button" onClick={onRetry} className="mx-auto mt-6 flex h-11 w-full max-w-[280px] items-center justify-center rounded-2xl bg-ink text-body font-medium text-page">
+      <button type="button" onClick={onRetry} className="mx-auto mt-6 flex h-11 w-full max-w-[280px] items-center justify-center rounded-2xl bg-brand text-body font-medium text-on-brand">
         Retry
       </button>
     </div>

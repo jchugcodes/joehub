@@ -173,13 +173,13 @@ export function FinanceCaps() {
             </label>
           ))}
         </div>
-        {error ? <p className="mt-3 text-body text-[#E07A5F]">{error}</p> : null}
+        {error ? <p className="mt-3 text-body text-warn">{error}</p> : null}
         {offline ? <p className="mt-3 text-body">Can’t edit offline</p> : null}
         <div className="mt-5 flex gap-3">
           <button type="button" className="min-h-11 flex-1 rounded-xl border border-line text-body" onClick={back}>
             Cancel
           </button>
-          <button type="submit" className="min-h-11 flex-1 rounded-xl bg-ink text-body text-page disabled:opacity-40" disabled={offline || saving || !ready}>
+          <button type="submit" className="min-h-11 flex-1 rounded-xl bg-brand text-body text-on-brand disabled:opacity-40" disabled={offline || saving || !ready}>
             Save
           </button>
         </div>
