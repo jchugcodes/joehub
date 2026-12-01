@@ -1071,40 +1071,44 @@ export default function TasksPage() {
             />
             </div>
             <div className="grid grid-cols-2 gap-3">
-            <div>
-            <label className="block text-meta font-medium" htmlFor="task-due">
-              Due
-            </label>
+            <div className="min-w-0">
+            {/* Today sits on the label line, so the date field lines up with Priority beside it. */}
+            <div className="flex h-5 items-center justify-between gap-2">
+              <label className="block text-meta font-medium" htmlFor="task-due">
+                Due
+              </label>
+              {sheet === "edit" ? (
+                <button
+                  type="button"
+                  data-due-today="true"
+                  className="-my-3 -mr-2 min-h-11 min-w-11 px-2 text-meta font-medium text-accent disabled:opacity-50"
+                  disabled={offline}
+                  onClick={() => setDraft({ ...draft, dueDate: detroitCalendarDate(Date.now()) })}
+                >
+                  Today
+                </button>
+              ) : null}
+            </div>
             <input
               id="task-due"
               type="date"
               value={draft.dueDate}
               onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
               enterKeyHint="next"
-              className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
+              className="mt-1 h-12 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
             />
-            {sheet === "edit" ? (
-              <div className="mt-1 flex justify-end">
-                <button
-                  type="button"
-                  className="min-h-11 min-w-11 px-3 text-meta font-medium text-muted disabled:opacity-50"
-                  disabled={offline}
-                  onClick={() => setDraft({ ...draft, dueDate: detroitCalendarDate(Date.now()) })}
-                >
-                  Today
-                </button>
-              </div>
-            ) : null}
             </div>
-            <div>
-            <label className="block text-meta font-medium" htmlFor="task-priority">
-              Priority
-            </label>
+            <div className="min-w-0">
+            <div className="flex h-5 items-center">
+              <label className="block text-meta font-medium" htmlFor="task-priority">
+                Priority
+              </label>
+            </div>
             <select
               id="task-priority"
               value={draft.priority}
               onChange={(event) => setDraft({ ...draft, priority: event.target.value as Draft["priority"] })}
-              className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
+              className="mt-1 h-12 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
             >
               <option value="">None</option>
               <option>High</option>

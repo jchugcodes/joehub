@@ -299,6 +299,9 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
     }
     await gotoGrocery(send, 390);
     await waitFor(send, "document.body.innerText.includes('Paper towels') ? 'yes' : ''", "seeded list");
+    // The list arrives with a small rise (XL). Mid-rise, a fractional transform reads a 44px box as 43.99998px,
+    // so measure the tap targets once the list has settled.
+    await waitFor(send, "document.querySelector('[data-reveal]')?.getAnimations().some((animation) => animation.playState === 'running') ? '' : 'yes'", "seeded list settled");
     const sections = await evalPage(send, "[...document.querySelectorAll('section h2 span:first-child')].map((el) => el.textContent).join('|')");
     assert.equal(sections, "Produce|Dairy|No section");
     const wrapped = await evalPage(

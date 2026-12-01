@@ -186,6 +186,29 @@ body {
   font-size: 16px;
 }
 
+/* Date fields: iOS Safari draws input[type=date] at its own intrinsic width and ignores width: 100%,
+   so in a two-column row it overflows into its neighbor. Without the native look it takes the column's
+   width like any other field, keeps the 44px height, and reads left-aligned. */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
+}
+
+/* The edit fields' own padding makes a date field taller than a select beside it; drop it so they match. */
+input[type="date"]::-webkit-datetime-edit,
+input[type="date"]::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+}
+
 [role="dialog"] button,
 [role="dialog"] a {
   box-sizing: border-box;

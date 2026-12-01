@@ -235,6 +235,25 @@ test("editing a task works at phone and desktop widths", { timeout: 300000, skip
     assert.equal(prefilled.heading, "Edit task");
     assert.ok((await evalPage(send, "document.documentElement.scrollWidth - document.documentElement.clientWidth")) <= 1);
     await shot(send, "tasks_edit_sheet_390.png");
+    // Due and Priority sit side by side at 390 without overlapping (iOS once drew the date field wider than
+    // its column), share a row and a height, and Today sits on the Due label line.
+    const fields = await evalPage(
+      send,
+      `(() => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+        const due = document.getElementById("task-due");
+        const priority = document.getElementById("task-priority");
+        const today = document.querySelector("[data-due-today]");
+        const label = document.querySelector("label[for='task-due']");
+        return JSON.stringify({ due: box(due), priority: box(priority), column: box(due.parentElement), today: box(today), label: box(label), appearance: getComputedStyle(due).webkitAppearance || getComputedStyle(due).appearance });
+      })()`,
+    );
+    const geometry = JSON.parse(fields);
+    assert.ok(geometry.due.right <= geometry.priority.left - 8, JSON.stringify(geometry));
+    assert.ok(geometry.due.width <= geometry.column.width + 0.5 && geometry.due.left >= geometry.column.left - 0.5, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.due.top - geometry.priority.top) < 1 && Math.abs(geometry.due.height - geometry.priority.height) < 1, JSON.stringify(geometry));
+    assert.ok(geometry.today.right <= geometry.due.right + 8 && geometry.today.bottom <= geometry.due.top + 12 && Math.abs((geometry.today.top + geometry.today.bottom) / 2 - (geometry.label.top + geometry.label.bottom) / 2) < 3, JSON.stringify(geometry));
+    assert.equal(geometry.appearance, "none");
     assert.equal(await press(send, "Today"), "yes");
     assert.equal(await evalPage(send, "document.getElementById('task-due').value"), detroitCalendarDate(Date.now()));
 
