@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Nov 30, 2026
+Last updated: Dec 1, 2026
 
 ## Where things stand
 
@@ -11,14 +11,13 @@ Last updated: Nov 30, 2026
 
 ## In review
 
-- Nothing open.
+- PR #89, XL loading and depth: one reveal per screen, matching skeletons with one shimmer, depth tokens (raised, floating, overlay), a glass tab bar and sheets, sheets that rise, and the Brand review follow-ups (launch screen taps, same-origin reload, anchored icon matcher, ink net worth chart). Check on the phone: switch Finance tabs, open Income − spending, add a task, reload a Finance screen, and try Reduce Motion.
 
 ## Up next
 
-1. XL: loading and depth. Timing, matching skeletons, continuity, and layered surfaces, built on the motion tokens from Brand + LS, plus the Brand review follow-ups. Goal: cohesion across the app.
-2. FM, swipeable Overview headline (changed Dec 1): five cards (net worth, cash, debt, spent this month, income) with a scrubbable chart, built on XL's motion. Starts a daily balance snapshot, so the net worth, cash and debt charts fill in from then on.
-3. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
-4. FN-8 part 2, history by name, AE.
+1. FM, swipeable Overview headline (changed Dec 1): five cards (net worth, cash, debt, spent this month, income) with a scrubbable chart, built on XL's reveal, depth levels, and motion tokens (PR #89). Starts a daily balance snapshot, so the net worth, cash and debt charts fill in from then on.
+2. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+3. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
 
@@ -28,6 +27,7 @@ Last updated: Nov 30, 2026
 - From #87 review, release workflow hardening (small): give the concurrency group the commit SHA so three quick merges can't drop a release; `shell: bash` and `persist-credentials: false`; skip unless the commit is really that PR's merge. Versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Bills still uses a fixed category list, Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.
+- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); Goals renders on the server, so switching to it waits with the old screen up; fold Overview's and Accounts' own skeleton gates onto the shared hook. Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 
 ## Waiting on Joe
 
@@ -43,5 +43,3 @@ Last updated: Nov 30, 2026
 - Nov 30: Finance Overview calm-down merged (PR #86): net worth headline, five rows, and past weeks on Spending. v10 brand approved, plus versioned releases, launch screen, and loading/depth added to the backlog.
 - Nov 30: FN-8 part 1 merged (PR #84): rename, note, and tags on a transaction.
 - Nov 30: login fix merged (PR #85): 180-day sessions that renew with use, a `/signin` page with a retry, and Google pointed at the owner account.
-- Nov 29: login fix built and pushed. CLAUDE.md replaced and this status page added.
-- Nov 25: FN-7 Buckets merged (PR #82). FN-8 part 1 opened (PR #84). Handoff docs added (PR #83).
