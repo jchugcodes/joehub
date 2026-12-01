@@ -116,7 +116,9 @@ async function clearFinance(db) {
   await exec(db, "DELETE FROM categories");
   await exec(db, "DELETE FROM finance_docs");
   await exec(db, "DELETE FROM finance_ids");
-  await exec(db, "DELETE FROM finance_blobs");
+  // Balance snapshots (balance:YYYY-MM-DD) are history, not part of the bundle: every write rewrites the bundle,
+  // so they must survive it.
+  await exec(db, "DELETE FROM finance_blobs WHERE key NOT LIKE 'balance:%'");
   await exec(db, "DELETE FROM finance_sources");
 }
 
@@ -399,7 +401,7 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
         budgetsSaved: current.budgetsSaved,
         netWorthCents,
       });
-      // Daily balance snapshot (FM): one finance_blobs row per America/Detroit day, keyed balance:YYYY-MM-DD.
+      // Daily balance snapshot (FM): one finance_blobs row per America/Detroit day, keyed balance:YYYY-MM-DD. One query.
       return withHeadline(result, {
         txns: current.transactions,
         now,
@@ -418,7 +420,9 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
             }
           });
         },
-        writeOnce: (row) => exec(db, "INSERT OR IGNORE INTO finance_blobs (key, body) VALUES (?, ?)", [`balance:${row.date}`, JSON.stringify(row)]),
+        // Only today's row is ever written, so the upsert never touches a past day.
+        writeOnce: (row) =>
+          exec(db, "INSERT INTO finance_blobs (key, body) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body", [`balance:${row.date}`, JSON.stringify(row)]),
       });
     },
     async financeCategory(now, week, category, period) {

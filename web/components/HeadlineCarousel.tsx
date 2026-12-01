@@ -26,7 +26,8 @@ export type Headline = { range: string; today: string; cards: HeadlineCard[] };
 export const CARD_KEY = "joehub.finance.headline";
 
 const CHART_W = 390;
-const CHART_H = 148;
+// About 104px tall, so the headline and the first rows fit above the tab bar on a phone.
+const CHART_H = 104;
 const LINE = "var(--ink)";
 
 function dollars(cents: number) {
@@ -267,7 +268,7 @@ function Card({ card, index, count, range, production, href, onOpen }: CardProps
       aria-roledescription="slide"
       aria-label={`${card.label}, ${index + 1} of ${count}`}
       data-card={card.key}
-      className="w-full shrink-0 snap-center snap-always px-5"
+      className="w-full shrink-0 snap-center snap-always self-start px-5"
     >
       {way}
       <p className="mt-2 flex min-h-6 items-center gap-1 text-body">
@@ -301,7 +302,7 @@ function Card({ card, index, count, range, production, href, onOpen }: CardProps
           onPointerCancel={end}
           onLostPointerCapture={end}
         >
-          <div className="relative h-[148px] w-full">
+          <div className="relative h-[104px] w-full">
             <svg viewBox={`0 0 ${CHART_W} ${CHART_H}`} className="block h-full w-full" role="img" aria-label={`${card.label} chart, ${range}`} preserveAspectRatio="none">
               <ChartPaths points={frame.points} />
             </svg>
@@ -311,9 +312,7 @@ function Card({ card, index, count, range, production, href, onOpen }: CardProps
             </span>
           </div>
         </div>
-      ) : (
-        <div className="mt-2 h-[148px]" aria-hidden="true" data-chart-empty={card.key} />
-      )}
+      ) : null}
     </section>
   );
 }
@@ -370,6 +369,22 @@ export function HeadlineCarousel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The row is as tall as the card in view: a card with no chart yet is just its number and the note, so the
+  // rows below sit right under it instead of under blank space.
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    const shown = node?.children[active] as HTMLElement | undefined;
+    if (!node || !shown) return undefined;
+    const fit = () => {
+      node.style.height = `${shown.offsetHeight}px`;
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const watch = new ResizeObserver(fit);
+    watch.observe(shown);
+    return () => watch.disconnect();
+  }, [active, headline]);
+
   // After a resize, stay on the same card.
   useEffect(() => {
     const onResize = () => {
@@ -416,10 +431,10 @@ export function HeadlineCarousel({
   };
 
   return (
-    <section className="pt-7" role="region" aria-roledescription="carousel" aria-label="Headline figures" data-headline={keys[active]} onKeyDown={onKey}>
+    <section className="pt-5" role="region" aria-roledescription="carousel" aria-label="Headline figures" data-headline={keys[active]} onKeyDown={onKey}>
       <div
         ref={scroller}
-        className="scroll-x -mx-5 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
+        className="scroll-x -mx-5 flex snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain"
         tabIndex={0}
         aria-label="Swipe or use the arrow keys to change figures"
         onScroll={onScroll}

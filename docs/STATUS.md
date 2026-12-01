@@ -21,7 +21,7 @@ Last updated: Dec 1, 2026
 
 ## Open issues and feedback
 
-- From FM: the SQLite import (`writeFinanceBundle`) clears `finance_blobs`, so the Turso cutover must copy the Upstash `joehub:finance:balance:*` days or the balance history restarts.
+- From FM: the Turso cutover must copy the Upstash `joehub:finance:balance:*` days (and `balance-first`) into `finance_blobs`, or the balance history restarts.
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
 - Nov 29, new story (now FO): Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. The direction is in `docs/FINANCE_DESIGN.md`.

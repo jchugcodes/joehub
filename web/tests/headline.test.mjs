@@ -51,6 +51,14 @@ test("the daily snapshot is written once per Detroit day and is idempotent", () 
   assert.equal(next.write.date, "2026-12-02");
   assert.equal(next.history.length, 2);
   assert.equal(planDailyBalance([], [], DEC1_NOON).write, null, "no accounts, nothing to record");
+  // Today's row follows the figures; a past day is never rewritten.
+  const moved = ACCOUNTS.map((account) => (account.id === "a1" ? { ...account, balanceCents: account.balanceCents + 1 } : account));
+  const update = planDailyBalance(next.history, moved, DEC2_EARLY);
+  assert.equal(update.write.date, "2026-12-02");
+  assert.equal(update.write.cashCents, next.write.cashCents + 1);
+  assert.deepEqual(update.history.map((row) => row.date), ["2026-12-01", "2026-12-02"]);
+  assert.deepEqual(update.history[0], first.write);
+  assert.equal(planDailyBalance(update.history, moved, DEC2_EARLY).write, null);
 
   const store = installMemoryFinance({});
   store.financeOverview(AS_OF, "", "YTD", DEC1_NOON);
@@ -88,20 +96,37 @@ test("a failed snapshot write never fails the Overview read", async () => {
   assert.equal(card(result.body, "cash").points.length, 0);
 });
 
-test("Upstash keeps one key per day and a set of the days", async () => {
+test("Upstash keeps one key per day, rewrites only today's when it changes, and reads in one MGET", async () => {
   const fake = await startFakeUpstash();
   try {
     const store = createUpstashStore({ url: fake.url, token: fake.token, env: SEEDED });
     await store.financeOverview(AS_OF, "", "YTD", DEC1_NOON);
     await store.financeOverview(AS_OF, "", "YTD", DEC1_LATE);
     const writes = () => fake.commands.filter((args) => args[0] === "SET" && String(args[1]).startsWith("joehub:finance:balance:"));
-    assert.equal(writes().length, 1);
+    assert.equal(writes().length, 1, "same figures, same day: no second write");
     assert.equal(writes()[0][1], "joehub:finance:balance:2026-12-01");
-    assert.equal(writes()[0][3], "NX");
-    const view = await store.financeOverview(Date.parse("2026-12-02T12:00:00-05:00"), "", "1W", DEC2_EARLY);
+    assert.ok(fake.commands.some((args) => args[0] === "SET" && args[1] === "joehub:finance:balance-first" && args[2] === JSON.stringify("2026-12-01")));
+    // A balance changes later the same day: today's key follows it.
+    const changed = await store.financePatchAccount("acct-cash", { balanceCents: 12_345 }, DEC1_NOON);
+    assert.equal(changed.status, 200);
+    const later = await store.financeOverview(AS_OF, "", "YTD", DEC1_LATE);
     assert.equal(writes().length, 2);
-    assert.ok(fake.commands.some((args) => args[0] === "SADD" && args[1] === "joehub:finance:balance-days" && args[2] === "2026-12-02"));
-    assert.equal(card(view.body, "netWorth").points.length, 2);
+    assert.equal(writes()[1][1], "joehub:finance:balance:2026-12-01");
+    assert.equal(writes()[1].length, 3, "a plain SET: today's key is replaced");
+    assert.equal(JSON.parse(writes()[1][2]).cashCents, card(later.body, "cash").valueCents);
+    // The next day writes its own key; Dec 1 is never written again.
+    await store.financeOverview(Date.parse("2026-12-02T12:00:00-05:00"), "", "1W", DEC2_EARLY);
+    assert.equal(writes().length, 3);
+    assert.equal(writes()[2][1], "joehub:finance:balance:2026-12-02");
+    // A settled read: the history comes back in one MGET (riding with no SMEMBERS), and nothing is written.
+    const before = fake.commands.length;
+    const view = await store.financeOverview(Date.parse("2026-12-02T12:00:00-05:00"), "", "1W", DEC2_EARLY);
+    const read = fake.commands.slice(before);
+    assert.equal(read.some((args) => args[0] === "SET" || args[0] === "SMEMBERS"), false);
+    const balanceReads = read.filter((args) => args[0] === "MGET" && args.slice(1).some((key) => String(key).startsWith("joehub:finance:balance:")));
+    assert.equal(balanceReads.length, 1);
+    assert.ok(balanceReads[0].length - 1 <= 1 + 6 + 31, "only the days the 1W range needs");
+    assert.deepEqual(card(view.body, "netWorth").points.map((point) => point.date), ["2026-12-01", "2026-12-02"]);
     assert.equal(card(view.body, "netWorth").source, "daily");
   } finally {
     await fake.stop();
@@ -122,6 +147,13 @@ test("SQLite keeps one finance_blobs row per day", async () => {
     await store.financeOverview(AS_OF, "", "YTD", DEC2_EARLY);
     const rows = await client.execute("SELECT key FROM finance_blobs WHERE key LIKE 'balance:%' ORDER BY key");
     assert.deepEqual(rows.rows.map((row) => String(row.key)), ["balance:2026-12-01", "balance:2026-12-02"]);
+    // Today's row follows a change; yesterday's stays as it was.
+    const dec1 = String((await client.execute("SELECT body FROM finance_blobs WHERE key = 'balance:2026-12-01'")).rows[0].body);
+    assert.equal((await store.financePatchAccount("acct-cash", { balanceCents: 12_345 }, DEC2_EARLY)).status, 200);
+    const view = await store.financeOverview(AS_OF, "", "YTD", DEC2_EARLY);
+    const dec2 = JSON.parse(String((await client.execute("SELECT body FROM finance_blobs WHERE key = 'balance:2026-12-02'")).rows[0].body));
+    assert.equal(dec2.cashCents, card(view.body, "cash").valueCents);
+    assert.equal(String((await client.execute("SELECT body FROM finance_blobs WHERE key = 'balance:2026-12-01'")).rows[0].body), dec1);
   } finally {
     await fake.stop();
   }
@@ -201,10 +233,29 @@ test("long ranges are one point per month, and nothing before the first record i
   assert.equal(early.valueCents, 0);
   assert.equal(early.change.text, "$0.00");
   assert.equal(early.change.tone, "flat");
-  // Last month not recorded: no change line at all.
-  assert.equal(flowSeries(LEDGER, "spent", "2026-10-05", "1M", CATEGORIES).change, null);
+  // Last month has no transactions (August): no change line at all.
+  assert.equal(flowSeries(LEDGER, "spent", "2026-09-30", "1M", CATEGORIES).change, null);
   // Day 31 against a 30-day month compares with the whole of last month.
   assert.equal(flowSeries(LEDGER, "spent", "2026-12-31", "1M", CATEGORIES).change.versus, "Nov 1–30");
+});
+
+test("months with no transactions are gaps, never a recorded $0", () => {
+  const ledger = [
+    { id: "g1", payee: "Sample shop", date: "2025-01-06", type: "expense", category: "shopping", amountCents: -500 },
+    { id: "g2", payee: "Sample shop", date: "2026-10-04", type: "expense", category: "shopping", amountCents: -700 },
+    { id: "g3", payee: "Sample shop", date: "2026-11-03", type: "expense", category: "shopping", amountCents: -900 },
+  ];
+  const all = flowSeries(ledger, "spent", "2026-11-20", "All", []);
+  assert.deepEqual(all.points.map((point) => [point.label, point.cents]), [["Jan 2025", 500], ["Oct", 700], ["Nov 1–20", 900]]);
+  const ytd = flowSeries(ledger, "spent", "2026-11-20", "YTD", []);
+  assert.deepEqual(ytd.points.map((point) => point.label), ["Oct", "Nov 1–20"]);
+  assert.equal(ytd.points.some((point) => point.label === "Jul"), false);
+  // October has transactions, so the change line compares with it.
+  assert.equal(ytd.change.versus, "Oct 1–20");
+  // Only an old month and this one: Dec 2026 against an empty November shows no change line.
+  const sparse = flowSeries(ledger.slice(0, 1).concat([{ id: "g4", payee: "Sample shop", date: "2026-12-02", type: "expense", category: "shopping", amountCents: -100 }]), "spent", "2026-12-05", "1M", []);
+  assert.equal(sparse.change, null);
+  assert.deepEqual(sparse.points.map((point) => point.date), ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
 });
 
 test("the five cards: values, sources, and the History starts rule", () => {

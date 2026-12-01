@@ -523,7 +523,7 @@ export function FinanceOverview() {
             {sectionHold ? (
               <MonthSkeleton />
             ) : (
-              <ul className="mt-8 border-t border-line" aria-label="This month at a glance">
+              <ul className="mt-6 border-t border-line" aria-label="This month at a glance">
                 <Row
                   name="month"
                   label="Spent this month"

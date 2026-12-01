@@ -53,7 +53,7 @@ export function OverviewSkeleton() {
   return (
     <div data-skeleton="overview" aria-busy="true" className="px-5 pb-10 lg:max-w-[600px]">
       {/* One headline card: label, number, change line, chart, then the dots and the period pills. */}
-      <div className="pt-7" data-skeleton-card="headline">
+      <div className="pt-5" data-skeleton-card="headline">
         <Line size="meta">
           <TextLine height={12} width={72} />
         </Line>
@@ -61,7 +61,7 @@ export function OverviewSkeleton() {
         <Line size="body" className="mt-2">
           <TextLine height={13} width={140} />
         </Line>
-        <Block height={148} radius={12} className="mt-2 block" />
+        <Block height={104} radius={12} className="mt-2 block" />
         <div className="mt-2 flex h-11 items-center justify-center gap-[38px]">
           {Array.from({ length: 5 }, (_, index) => (
             <Block key={index} height={6} width={6} radius={3} />
@@ -69,7 +69,7 @@ export function OverviewSkeleton() {
         </div>
         <Block height={44} radius={22} className="mt-1 block" />
       </div>
-      <ul className="mt-8 border-t border-line" data-skeleton-rows="5">
+      <ul className="mt-6 border-t border-line" data-skeleton-rows="5">
         {Array.from({ length: 5 }, (_, index) => (
           <li key={index} className="flex min-h-[64px] items-center gap-3 border-b border-line py-3">
             <span className="min-w-0 flex-1">

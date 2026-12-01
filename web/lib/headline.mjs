@@ -68,13 +68,18 @@ export function planDailyBalance(history, accounts, clock) {
   const rows = cleanHistory(history);
   const today = balanceSnapshot(accounts, clock);
   if (!today) return { history: rows, live: null, write: null };
-  if (rows.some((row) => row.date === today.date)) return { history: rows, live: today, write: null };
-  return { history: cleanHistory([...rows, today]), live: today, write: today };
+  // Today's row follows the figures: it is rewritten whenever they change, so it ends the day on the last read.
+  // Only today's own row is ever written; past days are never touched.
+  const stored = rows.find((row) => row.date === today.date);
+  if (stored && stored.netWorthCents === today.netWorthCents && stored.cashCents === today.cashCents && stored.debtCents === today.debtCents) {
+    return { history: rows, live: today, write: null };
+  }
+  return { history: cleanHistory([...rows.filter((row) => row.date !== today.date), today]), live: today, write: today };
 }
 
 /**
- * Write today's snapshot once. `history` is what the store already holds; `writeOnce` stores one row and must
- * be safe to repeat (set-if-absent). A failed write is swallowed without logging: the read never fails for it,
+ * Write today's snapshot when it is new or its figures changed. `history` is what the store already holds; `writeOnce` stores (or replaces) today's
+ * one row and must be safe to repeat. A failed write is swallowed without logging: the read never fails for it,
  * and the next read tries again. Returns the history including today's row.
  */
 export async function ensureDailyBalance(history, accounts, clock, writeOnce) {
@@ -93,13 +98,18 @@ export async function ensureDailyBalance(history, accounts, clock, writeOnce) {
 
 /**
  * Add the headline cards to an Overview result. Reading the stored history is best-effort too: if it fails,
- * the cards still show today's figures (with no chart), and the set-if-absent write cannot overwrite a stored day.
+ * the cards still show today's figures (with no chart), and the write only ever touches today's own row.
  */
 export async function withHeadline(result, { txns, now, range, categories, accounts, netWorthCents, clock = Date.now(), readHistory, writeOnce }) {
   if (!result || result.status !== 200 || !result.body) return result;
+  // The days this read needs: the range (with a month before it, for a sparse start) through today's real date.
+  const asOfDay = detroitYmd(now);
+  const clockDay = detroitYmd(clock);
+  const from = rangeStart(asOfDay, ["1W", "1M", "YTD", "1Y", "All"].includes(range) ? range : "YTD");
+  const window = { start: from ? addDays(from, -31) : "", end: clockDay > asOfDay ? clockDay : asOfDay };
   let stored = [];
   try {
-    stored = await readHistory();
+    stored = await readHistory(window);
   } catch {
     stored = [];
   }
@@ -180,16 +190,18 @@ export function balanceSeries(history, metric, today, range, live = null) {
 function dailyAmounts(txns, metric, categories) {
   const hidden = hiddenSlugSet(categories);
   const days = new Map();
+  const months = new Set();
   let first = "";
   for (const row of (Array.isArray(txns) ? txns : []).map(effective)) {
     if (!row.date || !YMD.test(row.date)) continue;
     if (!first || row.date < first) first = row.date;
+    months.add(row.date.slice(0, 7));
     let cents = 0;
     if (metric === "income") cents = row.type === "income" ? Math.abs(Number(row.amountCents) || 0) : 0;
     else if (countsInTotals(row, hidden)) cents = spendCents(row);
     if (cents) days.set(row.date, (days.get(row.date) || 0) + cents);
   }
-  return { days, first };
+  return { days, first, months };
 }
 
 function sumBetween(days, start, end) {
@@ -220,30 +232,35 @@ function monthToDate(days, date) {
  * The change line compares this month so far with last month through the same day, when last month is recorded.
  */
 export function flowSeries(txns, metric, today, range, categories) {
-  const { days, first } = dailyAmounts(txns, metric, categories);
+  const { days, first, months } = dailyAmounts(txns, metric, categories);
   const valueCents = monthToDate(days, today);
+  const current = today.slice(0, 7);
+  // A month with no recorded transactions is a gap, never a recorded $0. This month is always in: it is the number.
+  const recorded = (key) => key === current || months.has(key);
   let points = [];
   if (first && first <= today) {
     if (range === "1W" || range === "1M") {
       let day = rangeStart(today, range);
       if (day < first) day = first;
-      for (; day <= today; day = addDays(day, 1)) points.push({ date: day, cents: monthToDate(days, day), label: shortDay(day) });
+      for (; day <= today; day = addDays(day, 1)) {
+        if (recorded(day.slice(0, 7))) points.push({ date: day, cents: monthToDate(days, day), label: shortDay(day) });
+      }
     } else {
       let key = range === "All" ? first.slice(0, 7) : rangeStart(today, range).slice(0, 7);
       if (key < first.slice(0, 7)) key = first.slice(0, 7);
-      const current = today.slice(0, 7);
       for (; key <= current; key = nextMonthKey(key)) {
+        if (!recorded(key)) continue;
         const end = key === current ? today : monthEnd(key);
         points.push({ date: end, cents: sumBetween(days, `${key}-01`, end), label: monthLabel(key, today) });
       }
     }
   }
   if (points.length < 2) points = [];
-  // Last month through the same day (capped at its last day), only when the ledger reaches back that far.
-  const lastKey = previousMonthKey(today.slice(0, 7));
+  // Last month through the same day (capped at its last day), only when last month has recorded transactions.
+  const lastKey = previousMonthKey(current);
   const lastStart = `${lastKey}-01`;
   let change = null;
-  if (first && first <= lastStart) {
+  if (months.has(lastKey)) {
     const lastEnd = monthEnd(lastKey);
     const sameDay = `${lastKey}-${today.slice(8)}`;
     const through = sameDay > lastEnd ? lastEnd : sameDay;
