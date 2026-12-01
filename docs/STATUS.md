@@ -11,13 +11,14 @@ Last updated: Nov 30, 2026
 
 ## In review
 
-- PR #88, v10 brand and launch screen: Tangerine color roles defined once (green only for gains), the tile mark and wordmark, favicon, home-screen icon, and manifest, and a launch screen with the version that fades into the first screen. Joe deletes and re-adds the iPhone shortcut to get the new icon. Design reference: `docs/DESIGN_SYSTEM.md`.
+- Nothing open.
 
 ## Up next
 
-1. XL: loading and depth. Timing, matching skeletons, continuity, and layered surfaces, built on the motion tokens from Brand + LS. Goal: cohesion across the app.
-2. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
-3. FN-8 part 2, history by name, AE, FM.
+1. XL: loading and depth. Timing, matching skeletons, continuity, and layered surfaces, built on the motion tokens from Brand + LS, plus the Brand review follow-ups. Goal: cohesion across the app.
+2. FM, swipeable Overview headline (changed Dec 1): five cards (net worth, cash, debt, spent this month, income) with a scrubbable chart, built on XL's motion. Starts a daily balance snapshot, so the net worth, cash and debt charts fill in from then on.
+3. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+4. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
 
@@ -31,12 +32,13 @@ Last updated: Nov 30, 2026
 ## Waiting on Joe
 
 - Create the Turso account to unblock the cutovers (S6, S8, S12, S13, S14).
-- Open question from #86: should net worth or spent-this-month lead Overview? It's net worth for now.
 - Decide when Debts, Jobs, and Journal go live.
+- Re-add the iPhone home-screen shortcut to get the new icon, and leave "Open as Web App" off if iOS offers it.
 - Whether the home-screen shortcut should open as its own app (standalone). It stays a browser shortcut for now, because standalone on iOS has its own cookies and changes the Google sign-in redirect.
 
 ## Recently done
 
+- Dec 1: v10 brand and launch screen merged (PR #88): Tangerine color roles, tile mark and wordmark, new app icon, a launch screen with the version, and `docs/DESIGN_SYSTEM.md`. Joe chose a swipeable Overview headline (FM) to follow XL.
 - Nov 30: versioned releases merged (PR #87). v0.87 is the first release. Settings › About shows the version, what's new, and a link to the release notes.
 - Nov 30: Finance Overview calm-down merged (PR #86): net worth headline, five rows, and past weeks on Spending. v10 brand approved, plus versioned releases, launch screen, and loading/depth added to the backlog.
 - Nov 30: FN-8 part 1 merged (PR #84): rename, note, and tags on a transaction.
