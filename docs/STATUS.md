@@ -11,7 +11,7 @@ Last updated: Dec 1, 2026
 
 ## In review
 
-- FM, swipeable Overview headline (PR link in the PR list, branch `claude/optimistic-franklin-q794pm`): five cards with scrubbable charts, and the daily balance snapshot starts recording. Net worth, cash and debt charts fill in from the day it ships.
+- FM, swipeable Overview headline (PR #90): five cards with scrubbable charts, and the daily balance snapshot starts recording. Net worth, cash and debt charts fill in from the day it ships.
 
 ## Up next
 
