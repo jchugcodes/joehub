@@ -97,8 +97,9 @@ Proposed next (Nov 25)
 | Now      | FO · Calm Finance screens      | Design direction in docs/FINANCE_DESIGN.md. Overview merged Nov 30 (PR #86); then one screen per PR, Spending next |
 | Done     | RL · Versioned releases        | Merged Nov 30 (PR #87); v0.87 was the first release |
 | Done     | Brand + LS · v10 and launch    | Merged Dec 1 (PR #88) |
-| Now      | XL · Loading and depth         | Timing, matching skeletons, continuity, and depth tokens across every screen, plus the Brand review follow-ups |
-| Next     | FM · Swipeable Overview headline | Five swipeable cards (net worth, cash, debt, spent this month, income) with a scrubbable chart, plus a daily balance snapshot |
+| Done     | XL · Loading and depth         | Timing, matching skeletons, continuity, and depth tokens across every screen, plus the Brand review follow-ups |
+| Now      | FM · Swipeable Overview headline | Five swipeable cards (net worth, cash, debt, spent this month, income) with a scrubbable chart, plus a daily balance snapshot |
+| Next     | TG · Tasks and Grocery polish  | More structure and weight in the task and grocery sheets and panels; quieter destructive actions |
 | 1        | FN-8 transaction edits         | Rename, note and tags on a transaction, then exclude from variable spending and mark as recurring so it appears on Bills                                                                                                                                                                                                                                                                                                                                                                  |
 | 2        | History by name                | A spend chart and the list of transactions under that merchant or name                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 3        | AE · Group and hide accounts   | Manual groups; the student loans start pre-grouped; hiding a group takes it out of net worth and the Overview chart, with an excluded note                                                                                                                                                                                                                                                                                                                                                |
@@ -419,6 +420,16 @@ The first frame when joehub opens (from the iPhone home-screen shortcut or a bro
 It hands off smoothly to the first page instead of cutting to skeletons.
 3.
 It works in light and dark, and never shows real data.
+TG · Tasks and Grocery polish
+Added Dec 1 from Joe, from his iPhone: managing a task works well but is very plain, and Grocery is similar. Queued after FM.
+1.
+The task edit sheet and the task panel group their fields into clear sections instead of one long run of inputs.
+2.
+Commonly used actions and facts (Mark done, Save, due date, list, status) get visual weight; Delete is quieter and set apart.
+3.
+Grocery's item sheet and panel get the same treatment.
+4.
+It follows docs/DESIGN_SYSTEM.md so it reads as one app with Finance. Works at 390 and 1280, light and dark.
 XL · Loading and depth
 Added Nov 30 from Joe: joehub feels flat and the loading is dull. His reference is the sense of depth in the iPhone Duo's unfolding glass effect, without going full transparency.
 1.

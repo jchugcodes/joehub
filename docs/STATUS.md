@@ -11,13 +11,14 @@ Last updated: Dec 1, 2026
 
 ## In review
 
-- PR #89, XL loading and depth: one reveal per screen, matching skeletons with one shimmer, depth tokens (raised, floating, overlay), a glass tab bar and sheets, sheets that rise, and the Brand review follow-ups (launch screen taps, same-origin reload, anchored icon matcher, ink net worth chart). Check on the phone: switch Finance tabs, open Income − spending, add a task, reload a Finance screen, and try Reduce Motion.
+- Nothing open.
 
 ## Up next
 
 1. FM, swipeable Overview headline (changed Dec 1): five cards (net worth, cash, debt, spent this month, income) with a scrubbable chart, built on XL's reveal, depth levels, and motion tokens (PR #89). Starts a daily balance snapshot, so the net worth, cash and debt charts fill in from then on.
-2. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
-3. FN-8 part 2, history by name, AE.
+2. TG: Tasks and Grocery polish (added Dec 1): more structure and weight in the sheets and panels.
+3. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+4. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
 
@@ -38,6 +39,7 @@ Last updated: Dec 1, 2026
 
 ## Recently done
 
+- Dec 1: loading and depth merged (PR #89, v0.89): one reveal per screen, matching skeletons, quiet depth and glass, retry on failed loads, and the iPhone Due/Priority overlap fixed. Joe paced work down to save usage: no local full-suite runs, CI covers it.
 - Dec 1: v10 brand and launch screen merged (PR #88): Tangerine color roles, tile mark and wordmark, new app icon, a launch screen with the version, and `docs/DESIGN_SYSTEM.md`. Joe chose a swipeable Overview headline (FM) to follow XL.
 - Nov 30: versioned releases merged (PR #87). v0.87 is the first release. Settings › About shows the version, what's new, and a link to the release notes.
 - Nov 30: Finance Overview calm-down merged (PR #86): net worth headline, five rows, and past weeks on Spending. v10 brand approved, plus versioned releases, launch screen, and loading/depth added to the backlog.
