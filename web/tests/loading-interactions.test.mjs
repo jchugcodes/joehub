@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { SKELETON_DELAY_MS, SKELETON_MIN_MS } from "../lib/skeleton-gate.mjs";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
+import { pinAsOfScript } from "./support/as-of.mjs";
 
 // XL · Loading and depth, in a real browser: when a skeleton shows and for how long, that content
 // arrives in one reveal per load, that reduced motion only fades, and that nothing blocks taps.
@@ -27,7 +28,7 @@ const PROBE = `(() => {
       return fallback;
     }
   };
-  const xl = { skeletons: [], reveals: [], api: [], doc: performance.timeOrigin };
+  const xl = { skeletons: [], errors: [], reveals: [], api: [], doc: performance.timeOrigin };
   window.__xl = xl;
   const real = window.fetch.bind(window);
   window.fetch = async (input, init) => {
@@ -39,6 +40,7 @@ const PROBE = `(() => {
       const delay = read("delay", 0);
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
       xl.api.push({ url, started, done: performance.now() });
+      if (read("fail", false)) return new Response(JSON.stringify({ detail: "unavailable" }), { status: 503, headers: { "content-type": "application/json" } });
       return new Response(cache[url], { status: 200, headers: { "content-type": "application/json" } });
     }
     const response = await real(input, init);
@@ -56,6 +58,8 @@ const PROBE = `(() => {
         if (node.nodeType !== 1) continue;
         const bones = node.matches("[data-skeleton]") ? [node] : [...node.querySelectorAll("[data-skeleton]")];
         for (const bone of bones) xl.skeletons.push({ name: bone.getAttribute("data-skeleton"), added: now, removed: null, node: bone });
+        const errors = node.matches("[data-state='error']") ? [node] : [...node.querySelectorAll("[data-state='error']")];
+        for (const error of errors) xl.errors.push({ added: now, node: error, top: error.offsetTop });
       }
       for (const node of record.removedNodes || []) {
         if (node.nodeType !== 1) continue;
@@ -120,6 +124,8 @@ async function openPage(cdp) {
   };
   await send("Page.enable");
   await send("Runtime.enable");
+  // The ledger is November 2026: pin Finance to it so the test does not depend on today.
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: pinAsOfScript() });
   await send("Page.addScriptToEvaluateOnNewDocument", { source: PROBE });
   return {
     send,
@@ -138,6 +144,7 @@ async function switchTab(page, href) {
     window.__xl.skeletons = [];
     window.__xl.reveals = [];
     window.__xl.api = [];
+    window.__xl.errors = [];
     document.querySelector("nav[aria-label='Finance sections'] a[href='${href}']").click();
     return "yes";
   })()`);
@@ -156,7 +163,7 @@ async function probe(page, expression) {
   throw new Error("the probe never returned");
 }
 
-const record = (page) => page.evaluate(`JSON.stringify({ doc: window.__xl.doc, skeletons: window.__xl.skeletons.map(({ name, added, removed }) => ({ name, added, removed })), reveals: window.__xl.reveals, api: window.__xl.api })`).then(JSON.parse);
+const record = (page) => page.evaluate(`JSON.stringify({ doc: window.__xl.doc, errors: window.__xl.errors.map(({ added, top, node }) => ({ added, top, now: node.isConnected ? node.offsetTop : null })), skeletons: window.__xl.skeletons.map(({ name, added, removed }) => ({ name, added, removed })), reveals: window.__xl.reveals, api: window.__xl.api })`).then(JSON.parse);
 
 test("skeletons wait, then hold their minimum; content arrives in one reveal per load; reduced motion only fades", { timeout: 300000, skip }, async () => {
   const release = await acquireBrowserLock();
@@ -206,6 +213,8 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       await page.waitFor("document.querySelector('[data-reveal=\"spending\"]') ? 'yes' : ''", "spending primed", 60000);
       await switchTab(page, "/finance/bills");
       await page.waitFor("document.querySelector('[data-reveal=\"bills\"]') ? 'yes' : ''", "bills primed", 60000);
+      await switchTab(page, "/finance/accounts");
+      await page.waitFor("document.querySelector('[data-reveal=\"accounts\"]') ? 'yes' : ''", "accounts primed", 60000);
       await switchTab(page, "/finance");
       await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "back to overview");
       await settings(page, { replay: true });
@@ -259,6 +268,30 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       assert.ok(slowData - slow.skeletons[0].added > SKELETON_MIN_MS, "the skeleton was up past its minimum before the data");
       assert.ok(slow.skeletons[0].removed - slowData < 80, `content ${Math.round(slow.skeletons[0].removed - slowData)}ms after the data`);
       assert.ok(slow.reveals.filter((entry) => entry.name === "reveal-in").length >= 1);
+
+      // 3b. A load that fails while its skeleton is up: the skeleton keeps its minimum, then the error with
+      //     Retry takes its place in the same frame, never under it, and stays put. Retry loads again.
+      // Accounts keeps a 20s warm copy of its last read in memory, so it gets a fresh page instead of a tab switch.
+      for (const [href, name, fresh] of [["/finance/spending", "spending", false], ["/finance/bills", "bills", false], ["/finance/accounts", "accounts", true]]) {
+        await switchTab(page, "/finance");
+        await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", `overview before ${name} fails`);
+        await settings(page, { delay: 300, fail: true });
+        if (fresh) await page.send("Page.navigate", { url: `${base}${href}` });
+        else await switchTab(page, href);
+        await page.waitFor("document.querySelector(\"[data-state='error'] button\") ? 'yes' : ''", `${name} error`);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const failed = await record(page);
+        assert.equal(failed.skeletons.length, 1, `${name}: ${JSON.stringify(failed)}`);
+        assert.equal(failed.errors.length, 1, `${name}: ${JSON.stringify(failed)}`);
+        const [bone] = failed.skeletons;
+        const [error] = failed.errors;
+        assert.ok(bone.removed - bone.added >= SKELETON_MIN_MS - 20, `${name} skeleton up ${Math.round(bone.removed - bone.added)}ms`);
+        assert.ok(Math.abs(error.added - bone.removed) < 1, `${name}: the error replaced the skeleton in one frame (${Math.round(error.added - bone.removed)}ms)`);
+        assert.equal(error.now, error.top, `${name}: the error did not move after it appeared`);
+        await settings(page, { delay: 0, fail: false });
+        await page.evaluate("document.querySelector(\"[data-state='error'] button\").click()");
+        await page.waitFor(`document.querySelector('[data-reveal="${name}"]') && !document.querySelector("[data-state='error']") ? 'yes' : ''`, `${name} retried`);
+      }
 
       // 4. Once per load: Overview paints from its saved snapshot, then refreshes in the background.
       //    The refresh replaces the figures in place and never plays the reveal again.

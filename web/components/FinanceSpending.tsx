@@ -192,12 +192,13 @@ export function FinanceSpending() {
   const bucketIdem = useRef("");
   const confirmRef = useRef<HTMLDivElement>(null);
   const pending = !snapshot && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
-  const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(snapshot) || hold === "refresh" || hold === "empty");
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(snapshot) || hold === "refresh" || hold === "empty", failed && !snapshot);
   // Once the skeleton is up it stays its minimum (lib/skeleton-gate.mjs), even if the data is already here.
   const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
   const offline = tone === "offline";
   const panelOffline = overlayHold === "offline" || offline;
-  const showError = !offline && ((skeletonOn && hold === "error") || (failed && !snapshot));
+  // A failed load ends the skeleton first (after its minimum), so the error replaces it in place.
+  const showError = !offline && ((skeletonOn && hold === "error") || (failed && !snapshot && !(skeletonOn && phase === "skeleton")));
   const showEmptyHold = skeletonOn && hold === "empty";
 
   const loadTicket = useRef(0);
@@ -325,6 +326,8 @@ export function FinanceSpending() {
 
   function retry() {
     setFailed(false);
+    // Only a first load that failed goes back through the skeleton; a failed week keeps the screen up.
+    if (!snapshot) restart();
     setRevision((value) => value + 1);
   }
 

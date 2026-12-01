@@ -397,7 +397,8 @@ export function OverlayPanel({
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      className={`pointer-events-auto flex min-h-0 flex-col overflow-hidden shadow-overlay ${wide ? "absolute inset-0 border-l border-line bg-surface" : "glass-overlay absolute inset-y-0 right-0 w-[342px]"}`}
+      // No shadow while parked off to the side before it enters, so it never shows as a strip at the edge.
+      className={`pointer-events-auto flex min-h-0 flex-col overflow-hidden ${phase === "enter" ? "" : "shadow-overlay"} ${wide ? "absolute inset-0 border-l border-line bg-surface" : "glass-overlay absolute inset-y-0 right-0 w-[342px]"}`}
       style={{
         transform: reduced ? "none" : parked ? "translateX(100%)" : "translateX(0)",
         opacity: reduced ? (parked ? 0 : 1) : 1,

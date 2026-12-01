@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
+import { pinAsOfScript } from "./support/as-of.mjs";
 import { pressLabel } from "./support/pointer.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -108,6 +109,8 @@ test("spending empty, error, offline, context line, and uncategorized clock mark
     await send("Page.enable");
     await send("Network.enable");
     await send("Runtime.enable");
+    // The ledger is November 2026: pin Finance to it so the test does not depend on today.
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: pinAsOfScript() });
     const cooked = await send("Network.setCookie", { name: "joehub_session", value: cookie, url: `${base()}/`, httpOnly: true });
     assert.equal(cooked.result?.success, true);
 

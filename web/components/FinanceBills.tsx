@@ -118,10 +118,12 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   skeletonRef.current = skeletonOn;
   const previewLink = search.get("link") || "";
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const pendingBills = !snapshot && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
-  const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, pendingBills, Boolean(snapshot) || hold === "refresh" || hold === "empty");
+  const [failed, setFailed] = useState(false);
+  const pendingBills = !snapshot && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pendingBills, Boolean(snapshot) || hold === "refresh" || hold === "empty", failed && !snapshot);
   const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
-  const showError = skeletonOn && hold === "error";
+  // A failed first load (online) ends the skeleton and offers Retry, instead of holding the skeleton forever.
+  const showError = skeletonOn && (hold === "error" || (failed && !snapshot && phase !== "skeleton"));
   const showEmptyHold = skeletonOn && hold === "empty";
   const showBar = skeletonOn && (reloading || refreshing);
   const [wide, setWide] = useState(false);
@@ -184,15 +186,26 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     return () => media.removeEventListener("change", apply);
   }, []);
 
+  const failLoad = useCallback(() => {
+    if (!navigator.onLine) setTone("offline");
+    else setFailed(true);
+  }, []);
+
   useEffect(() => {
     let gone = false;
     void load().catch(() => {
-      if (!gone && !navigator.onLine) setTone("offline");
+      if (!gone) failLoad();
     });
     return () => {
       gone = true;
     };
-  }, [load]);
+  }, [load, failLoad]);
+
+  function retryLoad() {
+    setFailed(false);
+    restart();
+    void load().catch(failLoad);
+  }
 
   useEffect(() => {
     const refresh = async () => {
@@ -647,7 +660,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   ) : null;
 
   return (
-    <main className="finance-type min-w-0 text-ink" data-ready={snapshot && !(skeletonOn && phase === "skeleton" && hold !== "skel") ? "true" : undefined} data-bills={empty ? "empty" : "list"}>
+    <main className="finance-type min-w-0 text-ink" data-ready={showError ? "error" : snapshot && !(skeletonOn && phase === "skeleton" && hold !== "skel") ? "true" : undefined} data-bills={empty ? "empty" : "list"}>
       {shownTone === "offline" && snapshot?.updatedAt ? (
         <p role="status" data-offline="true" data-link="offline" className="mx-4 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-ink">
           <span className="block text-body font-medium">Offline</span>
@@ -706,7 +719,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       <div className={wide ? "mt-3 flex min-w-0 items-start gap-4 px-4" : ""}>
         {wide || !selected || overlayOn ? (
           <div className="min-w-0 flex-1">
-            {showError ? <LoadError onRetry={() => void load()} /> : null}
+            {showError ? <LoadError onRetry={retryLoad} /> : null}
             {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No bills.</p> : null}
             {bones && !showError && !showEmptyHold ? <BillsSkeleton /> : null}
             {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading bills…</p> : null}
@@ -846,8 +859,8 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       ) : null}
 
       {!overlayOn && confirming ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
-          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-bill-title" className="w-full max-w-sm rounded-[20px] bg-surface p-5">
+        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-bill-title" className="dialog-enter w-full max-w-sm rounded-[20px] bg-surface p-5 shadow-overlay">
             <h2 id="delete-bill-title" className="text-section font-medium">
               Delete this bill?
             </h2>

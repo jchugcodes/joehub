@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { hasNetWorthHistory, periodChange } from "../lib/finance.mjs";
 import { showMonthBudget, showNetWorthChart } from "../lib/live-pages.mjs";
-import { createSkeletonGate, readSkeletonHold } from "../lib/skeleton-gate.mjs";
+import { createSkeletonGate, readSkeletonHold, SKELETON_DELAY_MS } from "../lib/skeleton-gate.mjs";
 import { anyCents, billsDueParts, billsDueSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
@@ -101,7 +101,10 @@ const ALERT = "var(--chart-negative)";
 // The weekly-spend fallback chart is spending, not a gain, so it is ink too.
 const SPEND = "var(--ink)";
 // On a first load, the rows wait this long at most for the Bills figure, so the screen arrives together.
+// While no skeleton is up, the wait also stops short of the skeleton's delay, so a slow Bills read never
+// turns a fast load into a skeleton.
 const BILLS_GRACE_MS = 300;
+const BILLS_MARGIN_MS = 20;
 
 type PlotPoint = { x: number; y: number; v: number };
 
@@ -496,6 +499,9 @@ export function FinanceOverview() {
   const gateRef = useRef<ReturnType<typeof createSkeletonGate> | null>(null);
   const billsRead = useRef<{ at: number; day: string } | null>(null);
   const billsFirst = useRef<Promise<void> | null>(null);
+  const billsSeen = useRef(false);
+  const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gateStarted = useRef(0);
   const rangeRef = useRef<Range>("YTD");
   const asOfRef = useRef(asOf);
   const failures = useRef(0);
@@ -525,8 +531,16 @@ export function FinanceOverview() {
     // Arrive together: on a first load, give the Bills figure a moment to land with the rows.
     if (painting) {
       const bills = billsFirst.current;
-      if (!bills) gate?.resolve();
-      else void Promise.race([bills, new Promise((done) => setTimeout(done, BILLS_GRACE_MS))]).then(() => gate?.resolve());
+      const beforeSkeleton = SKELETON_DELAY_MS - BILLS_MARGIN_MS - (performance.now() - gateStarted.current);
+      const wait = gate?.phase() === "pending" ? Math.min(BILLS_GRACE_MS, beforeSkeleton) : BILLS_GRACE_MS;
+      if (!bills || wait <= 0) gate?.resolve();
+      else {
+        if (graceTimer.current) clearTimeout(graceTimer.current);
+        const grace = new Promise((done) => {
+          graceTimer.current = setTimeout(done, wait);
+        });
+        void Promise.race([bills, grace]).then(() => gate?.resolve());
+      }
     }
   }, [skeletonOn, hold]);
 
@@ -560,7 +574,11 @@ export function FinanceOverview() {
       if (!response.ok) return;
       const body = (await response.json()) as { bills?: unknown[]; today?: string };
       billsRead.current = { at: billsRead.current.at, day: body.today || "" };
-      setBillsLate(rowsShown.current);
+      // Only the first arrival decides: a background refresh must not replay the fade.
+      if (!billsSeen.current) {
+        billsSeen.current = true;
+        setBillsLate(rowsShown.current);
+      }
       setBills(billsDueSummary(body.bills || []));
     } catch {
       /* keep the last figure */
@@ -620,7 +638,10 @@ export function FinanceOverview() {
       });
       if (hold === "skel") gate.force("skeleton");
       else if (hold === "error") gate.force("error");
-      else gate.start({ cached: hadCache || hold === "refresh" || hold === "section" });
+      else {
+        gateStarted.current = performance.now();
+        gate.start({ cached: hadCache || hold === "refresh" || hold === "section" });
+      }
       if (hadCache && hold !== "refresh") setRefreshing(true);
     }
     if (!navigator.onLine) setTone("offline");
@@ -636,6 +657,7 @@ export function FinanceOverview() {
     return () => {
       unsub();
       gateRef.current?.stop();
+      if (graceTimer.current) clearTimeout(graceTimer.current);
     };
   }, [load, loadBills, skeletonOn, hold]);
 
@@ -685,6 +707,7 @@ export function FinanceOverview() {
   function retry() {
     setMessage("");
     const gate = gateRef.current;
+    gateStarted.current = performance.now();
     gate?.start();
     setPhase("pending");
     billsFirst.current = loadBills();

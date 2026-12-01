@@ -85,9 +85,9 @@
   --glass-bar: rgb(255 255 255 / 0.9);
   --glass-overlay: rgb(255 255 255 / 0.94);
   --glass-filter: saturate(1.4) blur(24px);
-  /* The scrim dims and softly blurs the page behind a sheet, so it recedes. */
+  /* The scrim dims the page behind a sheet, so it recedes. It does not blur: a second blur under a
+     glass panel would stack two backdrop filters during the slide. */
   --scrim: rgb(16 22 18 / 0.38);
-  --scrim-filter: blur(2px);
   /* Motion (lib/motion.mjs mirrors these). The launch screen uses them; XL builds on them. */
   --motion-quick: 120ms;
   --motion-base: 240ms;
@@ -244,7 +244,7 @@ html {
   box-shadow: var(--shadow-bar);
 }
 
-/* Sheets and phone panels. Muted text takes its AA value here, so it still passes over the blur. */
+/* Short sheets and phone panels. Muted text takes its AA value here, so it still passes over the blur. */
 .glass-overlay {
   --muted: var(--muted-aa);
   background: var(--glass-overlay);
@@ -254,8 +254,6 @@ html {
 
 .scrim {
   background: var(--scrim);
-  -webkit-backdrop-filter: var(--scrim-filter);
-  backdrop-filter: var(--scrim-filter);
 }
 
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -269,11 +267,6 @@ html {
   .glass-bar,
   .glass-overlay {
     background: var(--surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  .scrim {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

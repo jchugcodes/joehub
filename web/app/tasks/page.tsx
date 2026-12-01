@@ -203,9 +203,10 @@ export default function TasksPage() {
   const skeletonRef = useRef(false);
   skeletonRef.current = skeletonOn;
   const [reloading, setReloading] = useState(false);
-  const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, mode === "loading", mode === "ready" && tasks.length > 0);
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, mode === "loading", mode === "ready" && tasks.length > 0, mode === "error");
   const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
-  const showError = skeletonOn && (hold === "error" || (mode === "error" && hold !== "empty" && hold !== "skel"));
+  // A failed load ends the skeleton first (after its minimum), so the error replaces it in place.
+  const showError = skeletonOn && (hold === "error" || (mode === "error" && hold !== "empty" && hold !== "skel" && phase !== "skeleton"));
   const showEmptyHold = skeletonOn && hold === "empty";
   const blocked = bones || showError || showEmptyHold;
 
@@ -911,7 +912,7 @@ export default function TasksPage() {
       )}
       {activeQuery ? <p className="mt-2 px-5 text-meta text-muted">{tasks.length} {tasks.length === 1 ? "match" : "matches"}</p> : null}
       {bones ? <TasksSkeleton /> : null}
-      {showError ? <LoadError onRetry={() => void load()} /> : null}
+      {showError ? <LoadError onRetry={() => { setMode("loading"); restart(); void load(); }} /> : null}
       {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No tasks.</p> : null}
       {!blocked && mode === "loading" && !skeletonOn ? (
         <p className="mt-5 px-5 text-meta text-muted" role="status">
@@ -1304,8 +1305,8 @@ export default function TasksPage() {
         <ConfirmDialog title="Delete this task?" onCancel={() => setConfirmDelete(false)} onConfirm={() => void removeTask()} />
       ) : null}
       {!overlayOn && confirmDelete ? (
-        <div id="delete-dialog" className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 pb-[calc(var(--primary-nav-height,84px)+28px)]" role="alertdialog" aria-labelledby="delete-title">
-          <div className="card w-full max-w-phone p-5 shadow-2xl">
+        <div id="delete-dialog" className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 pb-[calc(var(--primary-nav-height,84px)+28px)]" role="alertdialog" aria-labelledby="delete-title">
+          <div className="card dialog-enter w-full max-w-phone p-5 shadow-overlay">
             <h2 id="delete-title" className="text-section font-medium">Delete this task?</h2>
             {formError ? <p role="alert" className="mt-2 text-meta font-medium text-warn">{formError}</p> : null}
             <button type="button" autoFocus className="mt-5 flex min-h-12 w-full items-center justify-center rounded-xl bg-warn text-body font-medium text-on-warn" onClick={() => void removeTask()}>

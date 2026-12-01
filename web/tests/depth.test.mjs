@@ -53,7 +53,7 @@ function contrast(a, b) {
 }
 
 test("the depth levels are defined once, with light shadows and a dark highlight instead of black", () => {
-  for (const name of ["shadow-raised", "shadow-floating", "shadow-bar", "shadow-overlay", "glass-bar", "glass-overlay", "glass-filter", "scrim", "scrim-filter", "reveal-rise"]) {
+  for (const name of ["shadow-raised", "shadow-floating", "shadow-bar", "shadow-overlay", "glass-bar", "glass-overlay", "glass-filter", "scrim", "reveal-rise"]) {
     assert.equal((lightBlock.match(new RegExp(`--${name}:`, "g")) || []).length, 1, `light --${name}`);
   }
   for (const name of ["shadow-raised", "shadow-floating", "shadow-bar", "shadow-overlay", "glass-bar", "glass-overlay", "scrim"]) {
@@ -93,19 +93,35 @@ test("the shared components carry the levels, so screens get depth without their
   assert.doesNotMatch(shell, /bg-tab|backdrop-blur/);
   const panel = read("components/OverlayPanel.tsx");
   assert.match(panel, /glass-overlay absolute inset-y-0 right-0 w-\[342px\]/, "the phone panel is glass");
-  assert.match(panel, /shadow-overlay \$\{wide \? "absolute inset-0 border-l border-line bg-surface"/, "the desktop panel is solid, with the overlay shadow");
-  assert.match(panel, /data-overlay="scrim"[\s\S]*className="scrim absolute inset-0"/, "the page behind a phone panel dims and blurs");
+  assert.match(panel, /\$\{phase === "enter" \? "" : "shadow-overlay"\} \$\{wide \? "absolute inset-0 border-l border-line bg-surface"/, "the desktop panel is solid, with the overlay shadow once it moves");
+  assert.match(panel, /data-overlay="scrim"[\s\S]*className="scrim absolute inset-0"/, "the page behind a phone panel dims");
   assert.match(panel, /clipPath: "inset\(0 0 0 -48px\)"/, "the desktop pin lets the shadow show and still clips the slide");
   assert.match(panel, /scrim scrim-enter fixed inset-0 z-50/, "the confirm dialog's scrim");
   assert.match(panel, /dialog-enter w-full max-w-\[280px\] rounded-\[20px\] bg-surface p-4 shadow-overlay/);
   const sheet = read("components/Sheet.tsx");
-  assert.equal((sheet.match(/glass-overlay sheet-enter/g) || []).length, 3, "every phone sheet rises in, in glass");
+  assert.equal((sheet.match(/glass-overlay sheet-enter/g) || []).length, 2, "the short phone sheets rise in, in glass");
+  assert.match(sheet, /className="sheet-enter fixed inset-x-0 z-10 [^"]*bg-surface shadow-overlay"/, "the full-height form sheet rises in, solid");
   assert.equal((sheet.match(/scrim scrim-enter absolute inset-0/g) || []).length, 2);
   assert.match(sheet, /panel-enter sticky top-2/, "the docked desktop sheet settles in");
-  for (const [file, text] of [["OverlayPanel", panel], ["Sheet", sheet]]) {
+  for (const [file, text] of [["OverlayPanel", panel], ["Sheet", sheet]]) assert.doesNotMatch(text, /shadow-2xl/, `${file} names the overlay level`);
+  // Every dialog shares the scrim and the settle-in, including the hand-rolled confirms.
+  const dialogs = {
+    "app/tasks/page.tsx": 1,
+    "app/grocery/page.tsx": 2,
+    "components/FinanceAccounts.tsx": 1,
+    "components/FinanceBills.tsx": 1,
+    "components/OverlayPanel.tsx": 1,
+  };
+  for (const [file, count] of Object.entries(dialogs)) {
+    const text = read(file);
     assert.doesNotMatch(text, /bg-black\/\d+/, `${file} uses the scrim token`);
-    assert.doesNotMatch(text, /shadow-2xl/, `${file} names the overlay level`);
+    assert.equal((text.match(/scrim scrim-enter fixed inset-0 z-50/g) || []).length, count, `${file} scrims`);
+    assert.equal((text.match(/dialog-enter /g) || []).length, count, `${file} dialogs settle in`);
   }
+  const transactions = read("components/FinanceTransactions.tsx");
+  assert.match(transactions, /scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center/);
+  assert.match(transactions, /aria-label="Reset to Ledger\?" className="sheet-enter /);
+  assert.doesNotMatch(read("components/Sheet.tsx"), /bg-black\/\d+/);
   // The add buttons float.
   assert.match(read("app/tasks/page.tsx"), /aria-label="Add a task" className="reveal fixed [^"]*shadow-floating"/);
   assert.match(read("app/grocery/page.tsx"), /className="reveal fixed bottom-\[100px\][^"]*shadow-floating/);
@@ -118,11 +134,11 @@ test("glass falls back to the solid surface without backdrop-filter or when less
   assert.match(supports, /^@supports not[^{]*\{\s*\.glass-bar,\s*\.glass-overlay \{\s*background: var\(--surface\);/);
   const reduced = css.slice(css.indexOf("@media (prefers-reduced-transparency: reduce)"));
   assert.match(reduced, /\.glass-bar,\s*\.glass-overlay \{\s*background: var\(--surface\);\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/);
-  assert.match(reduced, /\.scrim \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/);
-  // Blur stays small: one filter for the glass, a light one for the scrim, and nothing else blurs.
+  // Blur stays small: one filter, on the tab bar and the short sheets and panels only. The scrim only dims,
+  // so no two blurs ever stack while a panel slides.
   assert.equal(LIGHT["glass-filter"], "saturate(1.4) blur(24px)");
-  assert.equal(LIGHT["scrim-filter"], "blur(2px)");
-  assert.equal((css.match(/backdrop-filter: var\(/g) || []).length, 6, "glass-bar, glass-overlay, and scrim, each with the -webkit- twin");
+  assert.match(css, /\.scrim \{\s*background: var\(--scrim\);\s*\}/);
+  assert.equal((css.match(/backdrop-filter: var\(/g) || []).length, 4, "glass-bar and glass-overlay, each with the -webkit- twin");
 });
 
 test("text passes AA on the glass even with the most contrasting color filling the blur behind it", () => {

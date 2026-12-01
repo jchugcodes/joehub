@@ -246,7 +246,10 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     }
     if (hold !== "skel") {
       void load().catch(() => {
-        if (!gone && !navigator.onLine) setTone("offline");
+        if (gone) return;
+        // Online, a failed first load ends the skeleton and offers Retry instead of holding it forever.
+        if (!navigator.onLine) setTone("offline");
+        else gateRef.current?.fail();
       });
     }
     return () => {
@@ -719,8 +722,16 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     </>
   );
 
+  function retryLoad() {
+    gateRef.current?.start();
+    void load().catch(() => {
+      if (!navigator.onLine) setTone("offline");
+      else gateRef.current?.fail();
+    });
+  }
+
   return (
-    <main className="finance-type min-w-0 text-ink" data-from={fromMore ? "more" : "finance"} data-ready={snapshot || hold === "empty" ? "true" : undefined} data-accounts={empty ? "empty" : "list"}>
+    <main className="finance-type min-w-0 text-ink" data-from={fromMore ? "more" : "finance"} data-ready={snapshot || hold === "empty" ? "true" : skeletonOn && phase === "error" ? "error" : undefined} data-accounts={empty ? "empty" : "list"}>
       {wide || !selected || overlayOn ? (
         <>
           <header className="flex items-center justify-between px-5 pt-2">
@@ -763,6 +774,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             {statusBanners}
             {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading accounts…</p> : null}
             {skeletonOn && !snapshot && phase === "skeleton" && hold !== "empty" ? <AccountsSkeleton wide={wide} /> : null}
+            {skeletonOn && !snapshot && phase === "error" ? <LoadError onRetry={retryLoad} /> : null}
             {snapshot && empty && !skeletonOn ? (
               <div className="px-5 py-16 text-center">
                 <p className="text-section font-medium">No accounts yet</p>
@@ -1023,8 +1035,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       ) : null}
 
       {!overlayOn && confirming ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
-          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" className="w-full max-w-sm rounded-[20px] bg-surface p-5">
+        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" className="dialog-enter w-full max-w-sm rounded-[20px] bg-surface p-5 shadow-overlay">
             <h2 id="delete-account-title" className="text-section font-medium">
               Delete this account?
             </h2>

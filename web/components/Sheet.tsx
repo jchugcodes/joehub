@@ -182,7 +182,9 @@ export function Sheet({
           aria-modal="true"
           aria-labelledby={titleId}
           data-sheet="form"
-          className="glass-overlay sheet-enter fixed inset-x-0 z-10 mx-auto flex w-full max-w-full min-h-0 flex-col overflow-hidden rounded-t-sheetTop shadow-overlay"
+          // Full-height form sheets are solid: a blur this large, moving for the whole rise, is the costliest
+          // thing on an older iPhone, and almost nothing would show through it anyway.
+          className="sheet-enter fixed inset-x-0 z-10 mx-auto flex w-full max-w-full min-h-0 flex-col overflow-hidden rounded-t-sheetTop bg-surface shadow-overlay"
           style={{ bottom: 0, height: "100dvh", maxHeight: "100dvh" }}
         >
           <div className="shrink-0 px-1 pt-2">

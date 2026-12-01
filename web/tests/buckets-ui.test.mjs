@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
+import { pinAsOfScript } from "./support/as-of.mjs";
 import { pointerClick } from "./support/pointer.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -175,6 +176,8 @@ async function attach(cookie) {
   await send("Page.enable");
   await send("Network.enable");
   await send("Runtime.enable");
+  // The ledger is November 2026: pin Finance to it so the test does not depend on today.
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: pinAsOfScript() });
   const cooked = await send("Network.setCookie", { name: "joehub_session", value: cookie, url: `${base()}/`, httpOnly: true });
   assert.equal(cooked.result?.success, true);
   return { send, ws };
