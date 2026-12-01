@@ -192,11 +192,13 @@ export function FinanceSpending() {
   const bucketIdem = useRef("");
   const confirmRef = useRef<HTMLDivElement>(null);
   const pending = !snapshot && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
-  const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(snapshot) || hold === "refresh" || hold === "empty");
-  const bones = skeletonOn && (hold === "skel" || (phase === "skeleton" && !snapshot));
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(snapshot) || hold === "refresh" || hold === "empty", failed && !snapshot);
+  // Once the skeleton is up it stays its minimum (lib/skeleton-gate.mjs), even if the data is already here.
+  const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
   const offline = tone === "offline";
   const panelOffline = overlayHold === "offline" || offline;
-  const showError = !offline && ((skeletonOn && hold === "error") || (failed && !snapshot));
+  // A failed load ends the skeleton first (after its minimum), so the error replaces it in place.
+  const showError = !offline && ((skeletonOn && hold === "error") || (failed && !snapshot && !(skeletonOn && phase === "skeleton")));
   const showEmptyHold = skeletonOn && hold === "empty";
 
   const loadTicket = useRef(0);
@@ -324,6 +326,8 @@ export function FinanceSpending() {
 
   function retry() {
     setFailed(false);
+    // Only a first load that failed goes back through the skeleton; a failed week keeps the screen up.
+    if (!snapshot) restart();
     setRevision((value) => value + 1);
   }
 
@@ -1068,7 +1072,7 @@ export function FinanceSpending() {
           <h1 className="text-title font-medium">Finance</h1>
         </div>
         {period === "month" ? (
-          <button type="button" className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-finance-primary disabled:opacity-40" disabled={!snapshot || panelOffline} onClick={() => openBudgets()}>
+          <button type="button" className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-finance-primary transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={() => openBudgets()}>
             Edit budgets
           </button>
         ) : (
@@ -1081,7 +1085,7 @@ export function FinanceSpending() {
         <FinanceTabs />
       </div>
       <div className="px-5">
-        <button type="button" data-open-buckets="true" aria-label="Manage buckets" className="flex min-h-11 w-full items-center justify-between gap-3 text-body text-ink disabled:opacity-40" disabled={!snapshot || panelOffline} onClick={openBuckets}>
+        <button type="button" data-open-buckets="true" aria-label="Manage buckets" className="flex min-h-11 w-full items-center justify-between gap-3 text-body text-ink transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={openBuckets}>
           <span className="font-medium">Buckets</span>
           <span className="inline-flex items-center gap-1 font-medium text-finance-primary">
             Manage
@@ -1104,11 +1108,11 @@ export function FinanceSpending() {
               You are offline.
             </p>
           ) : null}
-          {bones ? <SpendingSkeleton /> : null}
+          {bones ? <SpendingSkeleton period={period} /> : null}
           {showError ? <LoadError onRetry={retry} /> : null}
           {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No spending this month.</p> : null}
           {showBody ? (
-            <>
+            <div className="reveal" data-reveal="spending">
               {period === "month" ? (
                 <section className="mx-5 mt-5 rounded-[22px] border border-line px-4 py-4" data-month-spent={spent}>
                   <div className="flex items-baseline justify-between gap-3 text-meta">
@@ -1248,7 +1252,7 @@ export function FinanceSpending() {
                   )}
                 </section>
               ) : null}
-            </>
+            </div>
           ) : null}
         </div>
         {overlayOn && wide && selectedId ? panel(true) : null}

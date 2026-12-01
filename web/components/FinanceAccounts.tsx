@@ -246,7 +246,10 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     }
     if (hold !== "skel") {
       void load().catch(() => {
-        if (!gone && !navigator.onLine) setTone("offline");
+        if (gone) return;
+        // Online, a failed first load ends the skeleton and offers Retry instead of holding it forever.
+        if (!navigator.onLine) setTone("offline");
+        else gateRef.current?.fail();
       });
     }
     return () => {
@@ -719,8 +722,16 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     </>
   );
 
+  function retryLoad() {
+    gateRef.current?.start();
+    void load().catch(() => {
+      if (!navigator.onLine) setTone("offline");
+      else gateRef.current?.fail();
+    });
+  }
+
   return (
-    <main className="finance-type min-w-0 text-ink" data-from={fromMore ? "more" : "finance"} data-ready={snapshot || hold === "empty" ? "true" : undefined} data-accounts={empty ? "empty" : "list"}>
+    <main className="finance-type min-w-0 text-ink" data-from={fromMore ? "more" : "finance"} data-ready={snapshot || hold === "empty" ? "true" : skeletonOn && phase === "error" ? "error" : undefined} data-accounts={empty ? "empty" : "list"}>
       {wide || !selected || overlayOn ? (
         <>
           <header className="flex items-center justify-between px-5 pt-2">
@@ -763,6 +774,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             {statusBanners}
             {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading accounts…</p> : null}
             {skeletonOn && !snapshot && phase === "skeleton" && hold !== "empty" ? <AccountsSkeleton wide={wide} /> : null}
+            {skeletonOn && !snapshot && phase === "error" ? <LoadError onRetry={retryLoad} /> : null}
             {snapshot && empty && !skeletonOn ? (
               <div className="px-5 py-16 text-center">
                 <p className="text-section font-medium">No accounts yet</p>
@@ -772,12 +784,12 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
               </div>
             ) : null}
             {skeletonOn && (hold === "empty" || (snapshot && empty)) ? (
-              <div className="px-5 py-16 text-center" data-state="empty">
+              <div className="reveal px-5 py-16 text-center" data-state="empty">
                 <p className="text-body">No accounts.</p>
               </div>
             ) : null}
             {snapshot && !empty && net ? (
-              <section className={`${wide ? "" : "mx-4"} ${shownTone ? "mt-3" : ""} rounded-[20px] border border-line bg-surface p-4`}>
+              <section className={`reveal ${wide ? "" : "mx-4"} ${shownTone ? "mt-3" : ""} rounded-[20px] border border-line bg-surface p-4 shadow-raised`} data-reveal="accounts">
                 <p className="text-meta text-muted">Net worth</p>
                 <p className="mt-1 font-medium tabular-nums" data-net-worth={net.netWorthCents}>
                   <span className="text-title">{wholeDollars(net.netWorthCents!)}</span>
@@ -811,12 +823,12 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                   const visible = linkStudents ? group.rows.filter((account) => account.type !== "student") : expanded ? group.rows : [];
                   const studentTotal = students.reduce((sum, account) => sum + account.balanceCents, 0);
                   return (
-                  <section key={group.name}>
+                  <section key={group.name} className="reveal">
                     <div className={`mt-5 flex items-baseline justify-between ${wide ? "" : "px-5"}`}>
                       <h2 className={`text-section font-medium ${group.name === "Hidden" ? "text-muted" : "text-ink"}`}>{group.name}</h2>
                       <p className={`text-section font-medium tabular-nums ${group.name === "Hidden" ? "text-muted" : "text-ink"}`}>{money(group.total)}</p>
                     </div>
-                    <ul className={`${wide ? "mt-2" : "mx-4 mt-2"} overflow-hidden rounded-[20px] border border-line bg-surface`}>
+                    <ul className={`${wide ? "mt-2" : "mx-4 mt-2"} overflow-hidden rounded-[20px] border border-line bg-surface shadow-raised`}>
                       {linkStudents ? (
                         <li>
                           <Link href={`/finance/debts${suffix}`} data-student-loans={students.length} className="flex min-h-14 items-center gap-3 px-4 py-2.5 text-ink">
@@ -1023,8 +1035,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       ) : null}
 
       {!overlayOn && confirming ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
-          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" className="w-full max-w-sm rounded-[20px] bg-surface p-5">
+        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" className="dialog-enter w-full max-w-sm rounded-[20px] bg-surface p-5 shadow-overlay">
             <h2 id="delete-account-title" className="text-section font-medium">
               Delete this account?
             </h2>

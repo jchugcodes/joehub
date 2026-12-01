@@ -203,9 +203,10 @@ export default function TasksPage() {
   const skeletonRef = useRef(false);
   skeletonRef.current = skeletonOn;
   const [reloading, setReloading] = useState(false);
-  const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, mode === "loading", mode === "ready" && tasks.length > 0);
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, mode === "loading", mode === "ready" && tasks.length > 0, mode === "error");
   const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
-  const showError = skeletonOn && (hold === "error" || (mode === "error" && hold !== "empty" && hold !== "skel"));
+  // A failed load ends the skeleton first (after its minimum), so the error replaces it in place.
+  const showError = skeletonOn && (hold === "error" || (mode === "error" && hold !== "empty" && hold !== "skel" && phase !== "skeleton"));
   const showEmptyHold = skeletonOn && hold === "empty";
   const blocked = bones || showError || showEmptyHold;
 
@@ -735,7 +736,7 @@ export default function TasksPage() {
         aria-current={selected ? "true" : undefined}
         data-selected={selected ? "true" : undefined}
         className="card flex min-w-0 items-start gap-1 p-2"
-        style={accent || selected ? { boxShadow: [accent ? `inset 4px 0 0 ${accent}` : "", selected ? "inset 0 0 0 1px var(--selected-row-line)" : ""].filter(Boolean).join(", "), backgroundColor: selected ? "var(--selected-row)" : accent ? `color-mix(in srgb, ${accent} 8%, transparent)` : undefined } : undefined}
+        style={accent || selected ? { boxShadow: [accent ? `inset 4px 0 0 ${accent}` : "", selected ? "inset 0 0 0 1px var(--selected-row-line)" : "", "var(--shadow-raised)"].filter(Boolean).join(", "), backgroundColor: selected ? "var(--selected-row)" : accent ? `color-mix(in srgb, ${accent} 8%, transparent)` : undefined } : undefined}
       >
         <button
           type="button"
@@ -911,7 +912,7 @@ export default function TasksPage() {
       )}
       {activeQuery ? <p className="mt-2 px-5 text-meta text-muted">{tasks.length} {tasks.length === 1 ? "match" : "matches"}</p> : null}
       {bones ? <TasksSkeleton /> : null}
-      {showError ? <LoadError onRetry={() => void load()} /> : null}
+      {showError ? <LoadError onRetry={() => { setMode("loading"); restart(); void load(); }} /> : null}
       {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No tasks.</p> : null}
       {!blocked && mode === "loading" && !skeletonOn ? (
         <p className="mt-5 px-5 text-meta text-muted" role="status">
@@ -934,7 +935,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && activeQuery && tasks.length === 0 ? (
-        <div className="px-4" data-search-empty="true">
+        <div className="reveal px-4" data-search-empty="true">
           <div className="card mt-4 p-4">
             <h2 className="text-section font-medium">No tasks match this search.</h2>
             <button
@@ -949,7 +950,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && !activeQuery && openTasks.length === 0 ? (
-        <div className="mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
+        <div className="reveal mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
           <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--table-header)] text-ink" data-empty-icon="true">
             <Icon name="check-square" size={28} />
           </span>
@@ -967,7 +968,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && (activeQuery ? tasks.length > 0 : openTasks.length > 0) ? (
-        <div className="mt-4 space-y-4">
+        <div className="reveal mt-4 space-y-4" data-reveal="tasks">
           {groups.map((section) => (
             <section key={section.key} aria-label={section.label || undefined}>
               {section.label ? (
@@ -984,7 +985,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && !activeQuery && completedTasks.length > 0 ? (
-        <section aria-label="Completed" className="mt-6" data-completed="true">
+        <section aria-label="Completed" className="reveal mt-6" data-completed="true">
           <h2 className="flex items-center justify-between px-5 text-meta font-medium">
             <span>Completed</span>
             <span className="font-medium text-muted">{completedTasks.length}</span>
@@ -993,7 +994,7 @@ export default function TasksPage() {
         </section>
       ) : null}
       {showAddBar && !offline ? (
-        <div className="mt-4 px-4">
+        <div className="reveal mt-4 px-4">
           <button
             type="button"
             className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
@@ -1005,7 +1006,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {showFab ? (
-        <button type="button" aria-label="Add a task" className="fixed bottom-24 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-lg" onClick={openAdd}>
+        <button type="button" aria-label="Add a task" className="reveal fixed bottom-24 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-floating" onClick={openAdd}>
           <Icon name="plus" size={22} />
           <span className="sr-only">Add a task</span>
         </button>
@@ -1070,40 +1071,44 @@ export default function TasksPage() {
             />
             </div>
             <div className="grid grid-cols-2 gap-3">
-            <div>
-            <label className="block text-meta font-medium" htmlFor="task-due">
-              Due
-            </label>
+            <div className="min-w-0">
+            {/* Today sits on the label line, so the date field lines up with Priority beside it. */}
+            <div className="flex h-5 items-center justify-between gap-2">
+              <label className="block text-meta font-medium" htmlFor="task-due">
+                Due
+              </label>
+              {sheet === "edit" ? (
+                <button
+                  type="button"
+                  data-due-today="true"
+                  className="-my-3 -mr-2 min-h-11 min-w-11 px-2 text-meta font-medium text-accent disabled:opacity-50"
+                  disabled={offline}
+                  onClick={() => setDraft({ ...draft, dueDate: detroitCalendarDate(Date.now()) })}
+                >
+                  Today
+                </button>
+              ) : null}
+            </div>
             <input
               id="task-due"
               type="date"
               value={draft.dueDate}
               onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
               enterKeyHint="next"
-              className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
+              className="mt-1 h-12 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
             />
-            {sheet === "edit" ? (
-              <div className="mt-1 flex justify-end">
-                <button
-                  type="button"
-                  className="min-h-11 min-w-11 px-3 text-meta font-medium text-muted disabled:opacity-50"
-                  disabled={offline}
-                  onClick={() => setDraft({ ...draft, dueDate: detroitCalendarDate(Date.now()) })}
-                >
-                  Today
-                </button>
-              </div>
-            ) : null}
             </div>
-            <div>
-            <label className="block text-meta font-medium" htmlFor="task-priority">
-              Priority
-            </label>
+            <div className="min-w-0">
+            <div className="flex h-5 items-center">
+              <label className="block text-meta font-medium" htmlFor="task-priority">
+                Priority
+              </label>
+            </div>
             <select
               id="task-priority"
               value={draft.priority}
               onChange={(event) => setDraft({ ...draft, priority: event.target.value as Draft["priority"] })}
-              className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
+              className="mt-1 h-12 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
             >
               <option value="">None</option>
               <option>High</option>
@@ -1304,8 +1309,8 @@ export default function TasksPage() {
         <ConfirmDialog title="Delete this task?" onCancel={() => setConfirmDelete(false)} onConfirm={() => void removeTask()} />
       ) : null}
       {!overlayOn && confirmDelete ? (
-        <div id="delete-dialog" className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 pb-[calc(var(--primary-nav-height,84px)+28px)]" role="alertdialog" aria-labelledby="delete-title">
-          <div className="card w-full max-w-phone p-5 shadow-2xl">
+        <div id="delete-dialog" className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 pb-[calc(var(--primary-nav-height,84px)+28px)]" role="alertdialog" aria-labelledby="delete-title">
+          <div className="card dialog-enter w-full max-w-phone p-5 shadow-overlay">
             <h2 id="delete-title" className="text-section font-medium">Delete this task?</h2>
             {formError ? <p role="alert" className="mt-2 text-meta font-medium text-warn">{formError}</p> : null}
             <button type="button" autoFocus className="mt-5 flex min-h-12 w-full items-center justify-center rounded-xl bg-warn text-body font-medium text-on-warn" onClick={() => void removeTask()}>

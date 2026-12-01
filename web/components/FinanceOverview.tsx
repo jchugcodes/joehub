@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { hasNetWorthHistory, periodChange } from "../lib/finance.mjs";
 import { showMonthBudget, showNetWorthChart } from "../lib/live-pages.mjs";
-import { createSkeletonGate, readSkeletonHold } from "../lib/skeleton-gate.mjs";
+import { createSkeletonGate, readSkeletonHold, SKELETON_DELAY_MS } from "../lib/skeleton-gate.mjs";
 import { anyCents, billsDueParts, billsDueSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
@@ -93,8 +93,18 @@ function stamp(ms: number) {
 
 const CHART_W = 390;
 const CHART_H = 148;
+// Net worth above zero is drawn in gain green. Below zero is a fact, not an alarm (docs/FINANCE_DESIGN.md),
+// so it is drawn in ink with a faint wash. Warn red stays for what needs attention: a fall, or over plan.
 const ABOVE = "var(--chart-positive)";
-const BELOW = "var(--chart-negative)";
+const BELOW = "var(--ink)";
+const ALERT = "var(--chart-negative)";
+// The weekly-spend fallback chart is spending, not a gain, so it is ink too.
+const SPEND = "var(--ink)";
+// On a first load, the rows wait this long at most for the Bills figure, so the screen arrives together.
+// While no skeleton is up, the wait also stops short of the skeleton's delay, so a slow Bills read never
+// turns a fast load into a skeleton.
+const BILLS_GRACE_MS = 300;
+const BILLS_MARGIN_MS = 20;
 
 type PlotPoint = { x: number; y: number; v: number };
 
@@ -280,7 +290,7 @@ function ChartPaths({ points }: { points: number[] }) {
       ))}
       {drawn.below.map((seg, index) => (
         <g key={`below-${index}`}>
-          <path d={areaPath(seg, y0)} fill={BELOW} opacity="0.12" />
+          <path d={areaPath(seg, y0)} fill={BELOW} opacity="0.06" />
           <path d={linePath(seg)} fill="none" stroke={BELOW} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
         </g>
       ))}
@@ -312,9 +322,9 @@ function WeeklySpendChart({
       {showChart ? (
         <div className="mt-4" data-chart={chart.range} data-kind="weekly" data-settled="true" data-points={chart.points.join(",")} data-baseline={chart.axis?.zero != null ? "true" : "false"}>
           <svg viewBox="0 0 360 120" className="h-28 w-full" role="img" aria-label="Net worth chart">
-            <path d={geometry.fill} fill="var(--chart-positive)" opacity="0.1" />
+            <path d={geometry.fill} fill={SPEND} opacity="0.06" />
             {geometry.zeroY != null ? <line x1="0" x2="360" y1={geometry.zeroY} y2={geometry.zeroY} stroke="var(--zero-line)" strokeWidth="1" /> : null}
-            <path d={geometry.line} fill="none" stroke="var(--chart-positive)" strokeWidth="2.2" />
+            <path d={geometry.line} fill="none" stroke={SPEND} strokeWidth="2.2" />
           </svg>
           {chart.axis && chart.axis.min < 0 ? (
             <p className="mt-1 flex justify-between text-meta text-muted">
@@ -347,7 +357,7 @@ function NetWorthSeriesChart({
   const frame = useChartMotion(chart.points, start, end);
   const shownEnd = showChart ? frame.end : netWorthCents;
   const change = periodChange(frame.start, frame.end);
-  const changeColor = change.tone === "down" ? BELOW : change.tone === "up" ? ABOVE : "var(--muted)";
+  const changeColor = change.tone === "down" ? ALERT : change.tone === "up" ? ABOVE : "var(--muted)";
   const settledTone = chart.changeTone || change.tone;
   return (
     <>
@@ -408,6 +418,7 @@ function Row({
   onOpen,
   open,
   name,
+  late = false,
   children,
 }: {
   label: string;
@@ -419,21 +430,24 @@ function Row({
   onOpen?: () => void;
   open?: boolean;
   name: string;
+  /** The figure and note come from a second read, after the row: they fade in without moving. */
+  late?: boolean;
   children?: ReactNode;
 }) {
+  const fade = late ? "reveal-soft" : "";
   const body = (
     <>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-3">
           <span className="min-w-0 truncate text-body text-ink">{label}</span>
           {value ? (
-            <span className="shrink-0 text-body font-medium tabular-nums text-ink" style={valueAlert ? NOTE_ALERT : undefined}>
+            <span className={`shrink-0 text-body font-medium tabular-nums text-ink ${fade}`} style={valueAlert ? NOTE_ALERT : undefined}>
               {value}
             </span>
           ) : null}
         </span>
         {note ? (
-          <span className={`mt-0.5 block text-meta ${alert ? "" : "text-muted"}`} style={alert ? NOTE_ALERT : undefined} data-row-note={alert ? "alert" : "plain"}>
+          <span className={`mt-0.5 block text-meta ${alert ? "" : "text-muted"} ${fade}`} style={alert ? NOTE_ALERT : undefined} data-row-note={alert ? "alert" : "plain"}>
             {note}
           </span>
         ) : null}
@@ -477,10 +491,17 @@ export function FinanceOverview() {
   const [message, setMessage] = useState("");
   const [panel, setPanel] = useState<Panel>("");
   const [bills, setBills] = useState<BillsDue | null>(null);
+  // True when the Bills figure lands after the rows are already on screen (then it fades in on its own).
+  const [billsLate, setBillsLate] = useState(false);
+  const rowsShown = useRef(false);
   const overviewRef = useRef<Overview | null>(null);
   const bodyRef = useRef<Overview | null>(null);
   const gateRef = useRef<ReturnType<typeof createSkeletonGate> | null>(null);
   const billsRead = useRef<{ at: number; day: string } | null>(null);
+  const billsFirst = useRef<Promise<void> | null>(null);
+  const billsSeen = useRef(false);
+  const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gateStarted = useRef(0);
   const rangeRef = useRef<Range>("YTD");
   const asOfRef = useRef(asOf);
   const failures = useRef(0);
@@ -488,6 +509,7 @@ export function FinanceOverview() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   overviewRef.current = overview;
+  rowsShown.current = Boolean(overview);
   rangeRef.current = range;
   asOfRef.current = asOf;
 
@@ -506,7 +528,20 @@ export function FinanceOverview() {
     if (skeletonOn && hold === "section") setSectionHold(true);
     if (skeletonOn && hold === "refresh") setRefreshing(true);
     else if (skeletonOn) setRefreshing(false);
-    if (painting) gate?.resolve();
+    // Arrive together: on a first load, give the Bills figure a moment to land with the rows.
+    if (painting) {
+      const bills = billsFirst.current;
+      const beforeSkeleton = SKELETON_DELAY_MS - BILLS_MARGIN_MS - (performance.now() - gateStarted.current);
+      const wait = gate?.phase() === "pending" ? Math.min(BILLS_GRACE_MS, beforeSkeleton) : BILLS_GRACE_MS;
+      if (!bills || wait <= 0) gate?.resolve();
+      else {
+        if (graceTimer.current) clearTimeout(graceTimer.current);
+        const grace = new Promise((done) => {
+          graceTimer.current = setTimeout(done, wait);
+        });
+        void Promise.race([bills, grace]).then(() => gate?.resolve());
+      }
+    }
   }, [skeletonOn, hold]);
 
   // Overview is always the current week. A `week` in the URL (old links, Caps, Spending) is ignored on purpose:
@@ -539,6 +574,11 @@ export function FinanceOverview() {
       if (!response.ok) return;
       const body = (await response.json()) as { bills?: unknown[]; today?: string };
       billsRead.current = { at: billsRead.current.at, day: body.today || "" };
+      // Only the first arrival decides: a background refresh must not replay the fade.
+      if (!billsSeen.current) {
+        billsSeen.current = true;
+        setBillsLate(rowsShown.current);
+      }
       setBills(billsDueSummary(body.bills || []));
     } catch {
       /* keep the last figure */
@@ -598,22 +638,26 @@ export function FinanceOverview() {
       });
       if (hold === "skel") gate.force("skeleton");
       else if (hold === "error") gate.force("error");
-      else gate.start({ cached: hadCache || hold === "refresh" || hold === "section" });
+      else {
+        gateStarted.current = performance.now();
+        gate.start({ cached: hadCache || hold === "refresh" || hold === "section" });
+      }
       if (hadCache && hold !== "refresh") setRefreshing(true);
     }
     if (!navigator.onLine) setTone("offline");
     if (!(skeletonOn && (hold === "skel" || hold === "error"))) {
+      billsFirst.current = loadBills();
       void load(initialRange).catch(() => {
         if (skeletonOn && hold !== "refresh") setRefreshing(false);
         if (!navigator.onLine) setTone("offline");
         else if (skeletonOn) gateRef.current?.fail();
         else setMessage("Finance is unavailable.");
       });
-      void loadBills();
     }
     return () => {
       unsub();
       gateRef.current?.stop();
+      if (graceTimer.current) clearTimeout(graceTimer.current);
     };
   }, [load, loadBills, skeletonOn, hold]);
 
@@ -663,13 +707,14 @@ export function FinanceOverview() {
   function retry() {
     setMessage("");
     const gate = gateRef.current;
+    gateStarted.current = performance.now();
     gate?.start();
     setPhase("pending");
+    billsFirst.current = loadBills();
     void load(rangeRef.current).catch(() => {
       if (!navigator.onLine) setTone("offline");
       else gateRef.current?.fail();
     });
-    void loadBills();
   }
 
   function chooseRange(next: Range) {
@@ -693,7 +738,7 @@ export function FinanceOverview() {
   const captionOn =
     overview != null && chartOn && Boolean(overview.chart.caption) && !(production && /no history imported|\(7\.5%\)/.test(overview.chart.caption));
   const changeTone = overview?.chart.changeTone || "flat";
-  const changeColor = changeTone === "down" ? BELOW : changeTone === "up" ? ABOVE : "var(--muted)";
+  const changeColor = changeTone === "down" ? ALERT : changeTone === "up" ? ABOVE : "var(--muted)";
   const planOn = overview ? showMonthBudget(production, overview.month) : false;
   const cashFlow = overview?.flow ? monthCashFlow(overview.flow) : null;
   // Income, spent and net share one format, so the three always add up as shown.
@@ -806,7 +851,7 @@ export function FinanceOverview() {
       {skeletonOn && phase === "error" && !overview ? <LoadError onRetry={retry} /> : null}
       {overview ? (
         <div className={wide && openPanel ? "flex min-w-0 items-start gap-6" : ""}>
-          <div className="min-w-0 flex-1 px-5 pb-10 lg:max-w-[600px]">
+          <div className="reveal min-w-0 flex-1 px-5 pb-10 lg:max-w-[600px]" data-reveal="overview">
             <section className="pt-7" data-headline="net-worth">
               {chartOn ? (
                 <button type="button" data-open="net-worth" aria-expanded={openPanel === "net-worth"} className="flex w-full items-end gap-3 text-left text-ink" onClick={() => setPanel("net-worth")}>
@@ -835,7 +880,7 @@ export function FinanceOverview() {
                     <span className="relative mt-2 block h-1 rounded-full bg-line" data-month-bar={overview.month.percent}>
                       <span
                         className="block h-full rounded-full"
-                        style={{ width: `${Math.max(0, Math.min(100, overview.month.percent))}%`, background: overview.month.percent > 100 ? BELOW : "var(--brand)" }}
+                        style={{ width: `${Math.max(0, Math.min(100, overview.month.percent))}%`, background: overview.month.percent > 100 ? ALERT : "var(--brand)" }}
                       />
                       <span className="absolute -top-1 h-3 w-px bg-ink" style={{ left: `${Math.min(100, Math.round((overview.month.day / overview.month.days) * 100))}%` }} />
                     </span>
@@ -864,6 +909,7 @@ export function FinanceOverview() {
                 ) : null}
                 <Row
                   name="bills"
+                  late={billsLate}
                   label="Bills"
                   value={bills && bills.dueCents ? money(bills.dueCents) : undefined}
                   note={

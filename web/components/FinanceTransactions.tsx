@@ -373,8 +373,8 @@ export function FinanceTransactions() {
         </Sheet>
       ) : null}
       {resetting ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40">
-          <div role="dialog" aria-modal="true" aria-label="Reset to Ledger?" className="w-full max-w-phone rounded-t-2xl bg-surface p-5 pb-8">
+        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center">
+          <div role="dialog" aria-modal="true" aria-label="Reset to Ledger?" className="sheet-enter w-full max-w-phone rounded-t-2xl bg-surface p-5 pb-8 shadow-overlay">
             <h2 className="text-section font-medium">Reset to Ledger?</h2>
             <div className="mt-4 flex gap-3">
               <button type="button" className="min-h-11 flex-1 rounded-xl border border-line text-body" onClick={() => setResetting(null)}>

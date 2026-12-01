@@ -18,6 +18,10 @@ function matches(tab: { href: string; label: string }, pathname: string) {
 // The selected tab is the v10 selected-nav state on every tab: accent text on a light brand-fill pill.
 const ACTIVE_TEXT = "text-accent";
 const ACTIVE_PILL = "bg-brand/[0.14]";
+// Other tabs use the AA muted text, so their labels pass on the glass bar (tests/depth.test.mjs).
+const INACTIVE_TEXT = "text-muted-aa";
+// The pill and colors cross-fade between tabs instead of jumping.
+const TAB_FADE = "transition-colors duration-quick ease-fade";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -76,19 +80,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </main>
       {signin ? null : (
       <nav ref={navRef} aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30">
-        <ul className="flex min-h-[84px] w-full min-w-0 items-stretch border-t border-tab-line bg-tab px-2 py-2 backdrop-blur">
+        {/* The floating level: a glass bar (app/globals.css), so the page reads as passing under it. */}
+        <ul className="glass-bar flex min-h-[84px] w-full min-w-0 items-stretch border-t border-tab-line px-2 py-2">
           {tabs.map((tab) => {
             const current = matches(tab, pathname);
-            const tone = current ? ACTIVE_TEXT : "text-inactive";
+            const tone = current ? ACTIVE_TEXT : INACTIVE_TEXT;
             const pill = current ? ACTIVE_PILL : "";
             return (
               <li key={tab.href} className="flex min-w-0 flex-1 basis-0">
                 <Link
                   href={tab.href}
                   aria-current={current ? "page" : undefined}
-                  className={`flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center leading-tight ${production ? `text-ui-10.5 ${current ? "font-semibold" : "font-medium"}` : financeScreen ? `finance-type text-ui-10.5 ${current ? "font-semibold" : "font-medium"}` : outfitScreen ? `${groceryScreen ? "grocery-type" : "tasks-type"} text-meta font-normal` : `text-ui-10.5 ${current ? "font-semibold" : "font-medium"}`} ${tone}`}
+                  className={`flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center leading-tight ${TAB_FADE} ${production ? `text-ui-10.5 ${current ? "font-semibold" : "font-medium"}` : financeScreen ? `finance-type text-ui-10.5 ${current ? "font-semibold" : "font-medium"}` : outfitScreen ? `${groceryScreen ? "grocery-type" : "tasks-type"} text-meta font-normal` : `text-ui-10.5 ${current ? "font-semibold" : "font-medium"}`} ${tone}`}
                 >
-                  <span className={`rounded-full px-3 py-1 ${pill} ${current ? tone : ""}`}>
+                  <span className={`rounded-full px-3 py-1 ${TAB_FADE} ${pill} ${current ? tone : ""}`}>
                     <Icon name={tab.icon} size={22} strokeWidth={current ? 2.2 : 1.8} />
                   </span>
                   <span className="w-full whitespace-normal break-words">{tab.label}</span>

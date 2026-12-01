@@ -34,7 +34,9 @@ export function shouldLeave({ sinceNavigation, sinceHydration, ready }) {
 
 /**
  * Runs in <head> before first paint. It sets the theme from the saved appearance (the same rules as
- * lib/appearance.mjs) so the launch screen and the page start in the right colors, and it skips the
- * launch screen on /signin when the page carries an error, so nothing covers the message.
+ * lib/appearance.mjs) so the launch screen and the page start in the right colors. It skips the
+ * launch screen on /signin when the page carries an error, so nothing covers the message, and on a
+ * full load that came from a joehub page (a same-origin referrer, such as Caps Save reloading
+ * Spending with window.location.assign), because the app was already open.
  */
-export const PREPAINT_SCRIPT = `(function(){var d=document.documentElement;var mode=null;try{mode=localStorage.getItem("joehub-appearance");}catch(e){}if(mode!=="light"&&mode!=="dark"&&mode!=="system")mode="system";try{var dark=mode==="dark"||(mode==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);d.classList.toggle("dark",dark);d.dataset.appearance=mode;d.dataset.theme=dark?"dark":"light";}catch(e){}try{if(location.pathname==="/signin"&&/[?&]e=/.test(location.search))d.dataset.launch="skip";}catch(e){}})();`;
+export const PREPAINT_SCRIPT = `(function(){var d=document.documentElement;var mode=null;try{mode=localStorage.getItem("joehub-appearance");}catch(e){}if(mode!=="light"&&mode!=="dark"&&mode!=="system")mode="system";try{var dark=mode==="dark"||(mode==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);d.classList.toggle("dark",dark);d.dataset.appearance=mode;d.dataset.theme=dark?"dark":"light";}catch(e){}try{if(location.pathname==="/signin"&&/[?&]e=/.test(location.search))d.dataset.launch="skip";else if(document.referrer.indexOf(location.origin+"/")===0)d.dataset.launch="skip";}catch(e){}})();`;

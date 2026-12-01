@@ -34,7 +34,7 @@ export default function SettingsPage() {
           <h1 className="text-title font-medium">Settings</h1>
         </div>
       </header>
-      <section className="px-5 pt-6" aria-labelledby="appearance-label">
+      <section className="reveal px-5 pt-6" aria-labelledby="appearance-label">
         <h2 id="appearance-label" className="text-section font-medium">
           Appearance
         </h2>
@@ -42,7 +42,7 @@ export default function SettingsPage() {
           <AppearanceControl />
         </div>
       </section>
-      <section className="px-5 pt-8" aria-labelledby="about-label">
+      <section className="reveal px-5 pt-8" aria-labelledby="about-label">
         <h2 id="about-label" className="text-section font-medium">
           About
         </h2>

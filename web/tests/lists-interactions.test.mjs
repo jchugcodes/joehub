@@ -267,14 +267,22 @@ test("list create, rename, color, and delete keep the tasks", { timeout: 180000,
     await dismissOverlay(send);
     await waitFor(send, "document.querySelector(\"[role='dialog']\") ? '' : 'closed'", "closed after delete");
     await waitFor(send, "document.querySelector(\"[aria-label='No list']\")?.innerText.includes('Carry the sample bag') ? 'yes' : ''", "moved");
+    // No list tint left: the row carries only the shared raised shadow that every card has.
     const plain = await evalPage(
       send,
       `(() => {
         const row = [...document.querySelectorAll("li")].find((el) => el.innerText.includes("Carry the sample bag"));
-        return row ? getComputedStyle(row).boxShadow : "missing";
+        const probe = document.createElement("div");
+        probe.style.boxShadow = "var(--shadow-raised)";
+        document.body.appendChild(probe);
+        const raised = getComputedStyle(probe).boxShadow;
+        probe.remove();
+        return JSON.stringify({ row: row ? getComputedStyle(row).boxShadow : "missing", raised });
       })()`,
     );
-    assert.equal(plain, "none");
+    const shadows = JSON.parse(plain);
+    assert.notEqual(shadows.raised, "none");
+    assert.equal(shadows.row, shadows.raised);
     const tasks = await fetch(`${base()}/api/tasks`, { headers: { cookie: auth.cookie } }).then((response) => response.json());
     const kept = tasks.filter((task) => task.title === "Carry the sample bag" || task.title === "Hold the sample tag");
     assert.equal(kept.length, 2);

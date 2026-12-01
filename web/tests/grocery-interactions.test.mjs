@@ -299,6 +299,9 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
     }
     await gotoGrocery(send, 390);
     await waitFor(send, "document.body.innerText.includes('Paper towels') ? 'yes' : ''", "seeded list");
+    // The list arrives with a small rise (XL). Mid-rise, a fractional transform reads a 44px box as 43.99998px,
+    // so measure the tap targets once the list has settled.
+    await waitFor(send, "document.querySelector('[data-reveal]')?.getAnimations().some((animation) => animation.playState === 'running') ? '' : 'yes'", "seeded list settled");
     const sections = await evalPage(send, "[...document.querySelectorAll('section h2 span:first-child')].map((el) => el.textContent).join('|')");
     assert.equal(sections, "Produce|Dairy|No section");
     const wrapped = await evalPage(
@@ -411,6 +414,8 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
     async function bannerCycle(width, offlineName, reconnectName, backName) {
       await gotoGrocery(send, width);
       await waitFor(send, "document.body.innerText.includes('Bananas') ? 'yes' : ''", `list ${width}`);
+      // The list arrives with a small rise (XL); measure it once it has settled.
+      await waitFor(send, "document.querySelector('[data-reveal]')?.getAnimations().some((animation) => animation.playState === 'running') ? '' : 'yes'", `list settled ${width}`);
       const rowBefore = await firstItemTop();
       await devtoolsOffline();
       await waitFor(send, "document.querySelector(\"[data-link='offline']\")?.textContent.includes('Offline') && document.querySelector(\"[data-link='offline']\")?.textContent.includes('Last updated') ? 'yes' : ''", `offline ${width}`);

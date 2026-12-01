@@ -337,12 +337,20 @@ test("manage lists overlay, colorless ring, and primary delete", { timeout: 1800
     const plain = JSON.parse(await evalPage(send, `(() => {
       const row = [...document.querySelectorAll("[aria-label='Inbox'] li")].find((el) => el.innerText.includes("File the sample note"));
       const style = row ? getComputedStyle(row) : null;
+      const probe = document.createElement("div");
+      probe.style.boxShadow = "var(--shadow-raised)";
+      document.body.appendChild(probe);
+      const raised = getComputedStyle(probe).boxShadow;
+      probe.remove();
       return JSON.stringify({
         shadow: style ? style.boxShadow : "missing",
+        raised,
         inline: row ? row.getAttribute("style") || "" : "missing",
       });
     })()`));
-    assert.equal(plain.shadow, "none");
+    // No list tint: only the raised shadow every card shares.
+    assert.notEqual(plain.raised, "none");
+    assert.equal(plain.shadow, plain.raised);
     assert.equal(plain.inline.includes("inset 4px"), false);
     assert.equal(plain.inline.includes("color-mix"), false);
 

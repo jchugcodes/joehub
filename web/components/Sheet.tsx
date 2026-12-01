@@ -84,7 +84,8 @@ export function Sheet({
         (el) => !el.hasAttribute("disabled") && el.tabIndex !== -1,
       );
     const preferred = node?.querySelector<HTMLElement>("[data-autofocus]");
-    (preferred && !preferred.hasAttribute("disabled") ? preferred : focusable()[0])?.focus();
+    // The sheet is still rising: focus without scrolling, so the page does not jump to meet it.
+    (preferred && !preferred.hasAttribute("disabled") ? preferred : focusable()[0])?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -141,7 +142,7 @@ export function Sheet({
         role="dialog"
         aria-modal="false"
         aria-labelledby={titleId}
-        className="sticky top-2 flex max-h-[calc(100dvh-7rem)] w-[420px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-ink bg-surface shadow-2xl"
+        className="panel-enter sticky top-2 flex max-h-[calc(100dvh-7rem)] w-[420px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-ink bg-surface shadow-overlay"
       >
         <div className={`flex items-center border-b border-line ${slim ? "gap-1 px-1 py-1" : "justify-between gap-3 px-4 py-3"}`}>
           {slim ? (
@@ -174,14 +175,16 @@ export function Sheet({
   if (formId || header === "slim") {
     return (
       <div className="fixed inset-0 z-40">
-        <button type="button" className="absolute inset-0 cursor-default bg-black/40" aria-label={`Close ${title}`} onClick={onClose} />
+        <button type="button" className="scrim scrim-enter absolute inset-0 cursor-default" aria-label={`Close ${title}`} onClick={onClose} />
         <div
           ref={sheetRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
           data-sheet="form"
-          className="fixed inset-x-0 z-10 mx-auto flex w-full max-w-full min-h-0 flex-col overflow-hidden rounded-t-sheetTop bg-surface shadow-2xl"
+          // Full-height form sheets are solid: a blur this large, moving for the whole rise, is the costliest
+          // thing on an older iPhone, and almost nothing would show through it anyway.
+          className="sheet-enter fixed inset-x-0 z-10 mx-auto flex w-full max-w-full min-h-0 flex-col overflow-hidden rounded-t-sheetTop bg-surface shadow-overlay"
           style={{ bottom: 0, height: "100dvh", maxHeight: "100dvh" }}
         >
           <div className="shrink-0 px-1 pt-2">
@@ -219,8 +222,8 @@ export function Sheet({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40">
-      <button type="button" className="absolute inset-0 z-0 cursor-default" aria-label={`Close ${title}`} onClick={onClose} />
+    <div className="fixed inset-0 z-40 flex items-end justify-center">
+      <button type="button" className="scrim scrim-enter absolute inset-0 z-0 cursor-default" aria-label={`Close ${title}`} onClick={onClose} />
       <div
         ref={sheetRef}
         role="dialog"
@@ -228,8 +231,8 @@ export function Sheet({
         aria-labelledby={titleId}
         className={
           frame
-            ? "relative z-10 flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-phone flex-col overflow-hidden rounded-t-sheetTop bg-surface shadow-2xl"
-            : "relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-sheetTop bg-surface p-4 pb-8 shadow-2xl"
+            ? "glass-overlay sheet-enter relative z-10 flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-phone flex-col overflow-hidden rounded-t-sheetTop shadow-overlay"
+            : "glass-overlay sheet-enter relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-sheetTop p-4 pb-8 shadow-overlay"
         }
       >
         <div className={frame ? "shrink-0 px-5 pt-3" : ""}>

@@ -123,9 +123,10 @@ export default function GroceryPage() {
   const seenRef = useRef(false);
   const skeletonRef = useRef(false);
   skeletonRef.current = skeletonOn;
-  const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, mode === "loading", mode === "ready" && items.length > 0);
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, mode === "loading", mode === "ready" && items.length > 0, mode === "error");
   const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
-  const showError = skeletonOn && (hold === "error" || (mode === "error" && hold !== "empty" && hold !== "skel"));
+  // A failed load ends the skeleton first (after its minimum), so the error replaces it in place.
+  const showError = skeletonOn && (hold === "error" || (mode === "error" && hold !== "empty" && hold !== "skel" && phase !== "skeleton"));
   const showEmptyHold = skeletonOn && hold === "empty";
   const blocked = bones || showError || showEmptyHold;
 
@@ -567,10 +568,10 @@ export default function GroceryPage() {
           </p>
         ) : null}
         {bones ? <GrocerySkeleton /> : null}
-        {showError ? <LoadError onRetry={() => void load()} /> : null}
+        {showError ? <LoadError onRetry={() => { setMode("loading"); restart(); void load(); }} /> : null}
         {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No items.</p> : null}
         {!blocked && mode === "ready" && items.length === 0 ? (
-          <div className="mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
+          <div className="reveal mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
             <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--table-header)] text-ink" data-empty-icon="true">
               <Icon name="check-square" size={28} />
             </span>
@@ -586,7 +587,7 @@ export default function GroceryPage() {
           </div>
         ) : null}
         {!blocked && mode === "ready" && items.length > 0 ? (
-          <div>
+          <div className="reveal" data-reveal="grocery">
             {groups.map((group) => (
               <section key={group.label} aria-label={group.label}>
                 <h2 className="mt-4 flex items-baseline justify-between px-5 text-section font-medium">
@@ -656,7 +657,7 @@ export default function GroceryPage() {
         <button
           type="button"
           aria-label="Add an item"
-          className="fixed bottom-[100px] right-5 z-20 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-xl disabled:opacity-50"
+          className="reveal fixed bottom-[100px] right-5 z-20 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-floating disabled:opacity-50"
           onClick={openAdd}
           disabled={addDisabled}
         >
@@ -853,8 +854,8 @@ export default function GroceryPage() {
         );
       })()}
       {confirmClear ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 pb-[calc(var(--primary-nav-height,84px)+16px)] sm:items-center sm:pb-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="grocery-clear-title" id="grocery-clear-dialog" className="w-full max-w-[360px] rounded-[20px] bg-surface p-5 shadow-2xl">
+        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 pb-[calc(var(--primary-nav-height,84px)+16px)] sm:items-center sm:pb-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="grocery-clear-title" id="grocery-clear-dialog" className="dialog-enter w-full max-w-[360px] rounded-[20px] bg-surface p-5 shadow-overlay">
             <h2 id="grocery-clear-title" className="text-section font-medium">Remove {checkedCount} checked {checkedCount === 1 ? "item" : "items"}?</h2>
             <p className="mt-2 text-body text-muted">{checkedNames}. This can't be undone.</p>
             {formError ? <p role="alert" className="mt-3 text-meta font-medium text-[var(--warn)]">{formError}</p> : null}
@@ -869,8 +870,8 @@ export default function GroceryPage() {
       ) : null}
       {overlayOn && confirmDelete ? <ConfirmDialog title="Delete this item?" onCancel={() => { setConfirmDelete(false); setFormError(""); }} onConfirm={() => void removeItem()} /> : null}
       {!overlayOn && confirmDelete ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 pb-[calc(var(--primary-nav-height,84px)+16px)] sm:items-center sm:pb-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="grocery-delete-title" id="grocery-delete-dialog" className="w-full max-w-[360px] rounded-[20px] bg-surface p-5 shadow-2xl">
+        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 pb-[calc(var(--primary-nav-height,84px)+16px)] sm:items-center sm:pb-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="grocery-delete-title" id="grocery-delete-dialog" className="dialog-enter w-full max-w-[360px] rounded-[20px] bg-surface p-5 shadow-overlay">
             <h2 id="grocery-delete-title" className="text-section font-medium">Delete this item?</h2>
             <p className="mt-2 break-words text-body">{draft.name.trim()}</p>
             <p className="mt-2 text-body text-muted">This can't be undone.</p>
