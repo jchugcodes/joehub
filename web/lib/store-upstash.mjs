@@ -1,5 +1,6 @@
 import { applyKeyPrefix } from "./keys.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
+import { withHeadline } from "./headline.mjs";
 import { accountsSnapshot, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -776,16 +777,36 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       const transactions = await listTransactions();
       return { transactions, caps, categories, planCents: plan.cents, budgetsSaved: plan.budgetsSaved === true, snapshot, accounts, goals, manualAccounts };
     },
-    async financeOverview(now, week, range) {
+    async financeOverview(now, week, range, clock = Date.now()) {
       const state = await this.financeBundle();
       const rolled = state.manualAccounts.length ? rollUpAccounts(state.manualAccounts) : null;
       const netWorthCents = rolled ? rolled.netWorthCents : state.snapshot.netWorthCents;
-      return overview(state.transactions, now, week, range, state.caps, {
+      const result = overview(state.transactions, now, week, range, state.caps, {
         planCents: state.planCents,
         snapshot: state.snapshot,
         categories: state.categories,
         budgetsSaved: state.budgetsSaved,
         netWorthCents,
+      });
+      // Daily balance snapshot (FM): one key per America/Detroit day, plus a set of the days stored.
+      // SET NX makes the write idempotent; a missing SADD is repaired by the next read's retry.
+      return withHeadline(result, {
+        txns: state.transactions,
+        now,
+        range,
+        categories: state.categories,
+        accounts: state.manualAccounts,
+        netWorthCents,
+        clock,
+        readHistory: async () => {
+          const days = await command(["SMEMBERS", k("joehub:finance:balance-days")]);
+          if (!Array.isArray(days) || !days.length) return [];
+          return (await readMany(days.map((day) => k(`joehub:finance:balance:${day}`)))).filter(Boolean);
+        },
+        writeOnce: async (row) => {
+          await command(["SET", k(`joehub:finance:balance:${row.date}`), JSON.stringify(row), "NX"]);
+          await command(["SADD", k("joehub:finance:balance-days"), row.date]);
+        },
       });
     },
     async financeCategory(now, week, category, period) {

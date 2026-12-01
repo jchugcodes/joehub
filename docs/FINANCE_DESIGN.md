@@ -19,10 +19,14 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 
 ## Screen by screen
 
-**Overview** (rebuilt first, Nov 30)
-- Top: net worth, with its change for the chosen period when real history exists.
-- Rows: Spent this month (of plan, with a thin pace bar), Income − spending (in and spent, so it adds up), This week (spent of caps, and what is over), Bills (due soon and overdue), Transactions (count this week).
-- Behind a tap: the net worth chart and its period pills (panel), and the income-vs-spending history (panel).
+**Overview** (rebuilt first, Nov 30; headline made swipeable Dec 1, FM)
+- Top: a row of five headline cards Joe swipes through (CSS scroll-snap): Net worth, Cash, Debt, Spent this month, and Income this month. Every card has the same layout: a muted label, the big number in ink, one change line, and a quiet ink line chart. Dots under the cards show the position and are tappable; on desktop there are also small previous and next buttons, and the arrow keys work. The period pills (1W, 1M, YTD, 1Y, All) sit under the dots and apply to every card. Overview reopens on the last card viewed (kept in this browser only).
+- Definitions: Cash is checking + savings + cash balances. Debt is credit cards + loans (installment and student included), shown as a positive amount owed. Net worth is assets − debt, the same roll-up as Accounts, so cash is part of assets and the three always reconcile. Hidden and closed accounts stay out of all three.
+- History: net worth, cash and debt charts come only from the daily balance snapshot that starts recording the day this ships. Until a card has two recorded days it shows the number and a muted "History starts Dec 1" instead of a line. Spent this month and income come from transactions: the value on a day is that month's total so far, daily on 1W and 1M, one point per month on YTD, 1Y and All. Nothing before the first record is drawn. In preview, the seeded net-worth curve still fills the net worth card until real days exist; production never shows it.
+- Change line: net worth, cash and debt show the change over the chosen period. Spent and income compare this month so far with last month through the same day ("vs. Oct 1–20"), shown only when last month is recorded. Color follows the good direction, not the sign: gain green when it moved the good way (net worth, cash or income up; debt or spending down), warn red only where the wrong way is genuinely bad (net worth down, debt up, spending up), and muted otherwise (less cash or income so far is often just timing).
+- Scrubbing: dragging along a chart shows that point's value in the big number and its date in place of the change line, with a thin marker; letting go returns to today. Dragging on a chart never swipes the cards.
+- Tapping a number opens its detail: Accounts for net worth, cash and debt, Spending's month for spent, and the income-vs-spending panel for income. The old net worth panel is gone; its chart lives in the card.
+- Rows (unchanged): Spent this month (of plan, with a thin pace bar), Income − spending (in and spent, so it adds up), This week (spent of caps, and what is over), Bills (due soon and overdue), Transactions (count this week).
 - Gone from the surface: the period dropdown that repeated the pills, the ten-card caps grid, the week arrows, and the recent list. Overview is always the current week and ignores a `week` in its link. Caps and past weeks live on Spending's week view, which steps back through earlier weeks with the same arrows as Transactions. There is no Transactions tab; the Transactions row is the main way in.
 
 **Spending**

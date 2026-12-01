@@ -217,17 +217,15 @@ test("motion animates only transform and opacity, and reduced motion turns it in
   assert.match(read("components/AppShell.tsx"), /const TAB_FADE = "transition-colors duration-quick ease-fade";/);
 });
 
-test("Overview draws net worth below zero, and the weekly-spend fallback, in ink rather than red or green", () => {
+test("Overview's headline charts are drawn quietly in ink, and only the change line carries gain or warn", () => {
   const overview = read("components/FinanceOverview.tsx");
-  assert.match(overview, /const ABOVE = "var\(--chart-positive\)";/);
-  assert.match(overview, /const BELOW = "var\(--ink\)";/);
-  assert.match(overview, /const SPEND = "var\(--ink\)";/);
-  assert.match(overview, /<path d=\{areaPath\(seg, y0\)\} fill=\{BELOW\} opacity="0\.06" \/>/);
-  assert.match(overview, /<path d=\{geometry\.line\} fill="none" stroke=\{SPEND\}/);
-  const weekly = overview.slice(overview.indexOf("function WeeklySpendChart"), overview.indexOf("function NetWorthSeriesChart"));
-  assert.doesNotMatch(weekly, /chart-positive|chart-negative|--gain|--warn/);
-  const paths = overview.slice(overview.indexOf("function ChartPaths"), overview.indexOf("function WeeklySpendChart"));
-  assert.doesNotMatch(paths, /chart-negative|ALERT/);
+  const headline = read("components/HeadlineCarousel.tsx");
+  assert.match(headline, /const LINE = "var\(--ink\)";/);
+  const paths = headline.slice(headline.indexOf("function ChartPaths"), headline.indexOf("function ZeroLabel"));
+  assert.match(paths, /stroke=\{LINE\}/);
+  assert.doesNotMatch(paths, /chart-positive|chart-negative|--gain|--warn|text-gain|text-warn/);
+  // The change line takes its color from the direction rule (lib/headline.mjs toneClass), never from the sign.
+  assert.match(headline, /const changeTone = view\.change \? toneClass\(view\.change\.tone\) : "text-muted";/);
   // Over plan is still the one alarm on the pace bar.
   assert.match(overview, /overview\.month\.percent > 100 \? ALERT : "var\(--brand\)"/);
 });

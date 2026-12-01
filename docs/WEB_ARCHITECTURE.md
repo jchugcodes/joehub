@@ -57,6 +57,8 @@ Hosting for this foundation is free-tier only. There is no `vercel.json`, no pro
 
 The auth plumbing is aimed at a later Vercel Hobby process plus Upstash Redis Free over the REST API. Those accounts are not opened here. The Upstash adapter speaks the REST command array (`Authorization: Bearer`, JSON body, `{ "result": ... }`) and is tested against a local fake HTTP server. Middleware and route handlers both use that store in production and preview, so a session issued on one instance is visible to another.
 
+Daily balance snapshot (FM, Dec 1, 2026): the first Finance Overview read of each America/Detroit day stores `{date, netWorthCents, cashCents, debtCents}` from the account roll-up, dated by the real clock (never an `asOf`). Upstash keeps one key per day, `joehub:finance:balance:YYYY-MM-DD` (written with `SET NX`), and the set `joehub:finance:balance-days`; the SQLite box keeps one `finance_blobs` row per day, `balance:YYYY-MM-DD` (`INSERT OR IGNORE`, no migration); the memory store keeps them for the life of the process. The write is best-effort: a failed read or write of the history is swallowed without logging and never fails the Overview read. The logic is in `web/lib/headline.mjs`. Note that `writeFinanceBundle` (the SQLite import) clears `finance_blobs`, so a cutover does not carry this history yet.
+
 Leave `api/` undeployed until live reads exist. Do not put the private SQLite file on a host disk. The web app does not open SQLite, an age key, or Notion.
 
 Costs are UNVERIFIED. This pass did not open an account or re-check vendor price pages, free-tier limits, or overages. A free allowance can become a charge. Nothing here selects a paid plan.

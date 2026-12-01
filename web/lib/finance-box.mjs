@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { SEED_BILLS, billsSnapshot, projectBills } from "./bills.mjs";
+import { withHeadline } from "./headline.mjs";
 import {
   ACCOUNTS,
   GOALS,
@@ -387,16 +388,37 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
   }
 
   return {
-    async financeOverview(now, week, range) {
+    async financeOverview(now, week, range, clock = Date.now()) {
       const current = await state();
       const rolled = current.manualAccounts.length ? rollUpAccounts(current.manualAccounts) : null;
       const netWorthCents = rolled ? rolled.netWorthCents : current.snapshot.netWorthCents;
-      return overview(current.transactions, now, week, range, current.caps, {
+      const result = overview(current.transactions, now, week, range, current.caps, {
         planCents: current.planCents,
         snapshot: current.snapshot,
         categories: current.categories,
         budgetsSaved: current.budgetsSaved,
         netWorthCents,
+      });
+      // Daily balance snapshot (FM): one finance_blobs row per America/Detroit day, keyed balance:YYYY-MM-DD.
+      return withHeadline(result, {
+        txns: current.transactions,
+        now,
+        range,
+        categories: current.categories,
+        accounts: current.manualAccounts,
+        netWorthCents,
+        clock,
+        readHistory: async () => {
+          const rows = await exec(db, "SELECT body FROM finance_blobs WHERE key LIKE 'balance:%' ORDER BY key ASC");
+          return rows.rows.map((row) => {
+            try {
+              return JSON.parse(String(row.body));
+            } catch {
+              return null;
+            }
+          });
+        },
+        writeOnce: (row) => exec(db, "INSERT OR IGNORE INTO finance_blobs (key, body) VALUES (?, ?)", [`balance:${row.date}`, JSON.stringify(row)]),
       });
     },
     async financeCategory(now, week, category, period) {
