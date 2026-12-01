@@ -21,7 +21,11 @@ export async function middleware(request: Request) {
 }
 
 // Icons and the manifest are public and skip the gate: browsers fetch the manifest without cookies,
-// and in production the gate would otherwise send them to /tasks.
+// and in production the gate would otherwise send them to /tasks. Each exclusion is anchored to an
+// exact file name (the `$`), so a path that only starts like one, such as /icon.svg.html or
+// /brand/icon-192.png/x, still goes through the gate. tests/brand.test.mjs probes crafted paths.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|manifest.webmanifest|brand/).*)"],
+  matcher: [
+    "/((?!_next/static/|_next/image$|(?:favicon\\.ico|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest)$|brand/(?:icon|maskable)-(?:192|512)\\.png$).*)",
+  ],
 };

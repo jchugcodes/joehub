@@ -711,7 +711,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
             {bones && !showError && !showEmptyHold ? <BillsSkeleton /> : null}
             {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading bills…</p> : null}
             {snapshot && !bones && !showError && !showEmptyHold && empty ? (
-              <div className="px-5 py-16 text-center">
+              <div className="reveal px-5 py-16 text-center">
                 <p className="text-section font-medium">No upcoming bills</p>
                 <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
                   Add a bill
@@ -723,9 +723,9 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
                   const rows = bills.filter((bill) => bill.group === group);
                   if (!rows.length) return null;
                   return (
-                    <section key={group}>
+                    <section key={group} className="reveal" data-reveal="bills">
                       <h2 className={`${wide ? "px-1" : "px-5"} pt-5 text-section font-medium`}>{group}</h2>
-                      <ul className={`${wide ? "" : "mx-4"} mt-2 overflow-hidden rounded-[20px] border border-line bg-surface`}>
+                      <ul className={`${wide ? "" : "mx-4"} mt-2 overflow-hidden rounded-[20px] border border-line bg-surface shadow-raised`}>
                         {rows.map((bill, index) => (
                           <li key={bill.id}>
                             {index > 0 ? <span aria-hidden="true" className="mx-4 block h-px bg-tab-line" /> : null}

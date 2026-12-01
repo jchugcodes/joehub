@@ -244,6 +244,8 @@ test("tasks add and the unfinished list work at phone and desktop widths", { tim
       await size(send, width);
       assert.equal(await press(send, "Add a task"), "yes");
       await waitFor(send, "document.activeElement?.id === 'task-title' ? 'yes' : ''", `title focused ${width}`);
+      // The sheet rises into place (XL); hit-test the title once it has landed.
+      await waitFor(send, "document.querySelector(\"[role='dialog']\")?.getAnimations({ subtree: true }).some((animation) => animation.playState === 'running') ? '' : 'yes'", `sheet landed ${width}`);
       const hit = await evalPage(
         send,
         `(() => {
@@ -283,6 +285,7 @@ test("tasks add and the unfinished list work at phone and desktop widths", { tim
     await size(send, 390, 685);
     assert.equal(await press(send, "Add a task"), "yes");
     await waitFor(send, "document.getElementById('task-title') ? 'yes' : ''", "short sheet");
+    await waitFor(send, "document.querySelector(\"[role='dialog']\")?.getAnimations({ subtree: true }).some((animation) => animation.playState === 'running') ? '' : 'yes'", "short sheet landed");
     assert.equal(await evalPage(send, buttonInView("Save")), "yes");
     assert.equal(await evalPage(send, buttonInView("Cancel")), "yes");
     assert.equal(

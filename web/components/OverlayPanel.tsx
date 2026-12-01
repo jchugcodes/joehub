@@ -108,7 +108,7 @@ function DesktopPin({ children }: { children: ReactNode }) {
       <div
         className="fixed z-40"
         data-overlay="desktop"
-        style={{ top: place.top, bottom: "calc(var(--primary-nav-height, 84px) + env(safe-area-inset-bottom))", right: place.right, width: place.width, overflow: "clip" }}
+        style={{ top: place.top, bottom: "calc(var(--primary-nav-height, 84px) + env(safe-area-inset-bottom))", right: place.right, width: place.width, clipPath: "inset(0 0 0 -48px)" }}
       >
         {children}
       </div>
@@ -138,13 +138,13 @@ export function ConfirmDialog({
   const titleId = useId();
   const detailId = useId();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 dark:bg-black/60">
+    <div className="scrim scrim-enter fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={detail ? detailId : undefined}
-        className="w-full max-w-[280px] rounded-[20px] bg-surface p-4 shadow-2xl"
+        className="dialog-enter w-full max-w-[280px] rounded-[20px] bg-surface p-4 shadow-overlay"
       >
         <h2 id={titleId} className="text-center text-section font-medium">
           {title}
@@ -397,7 +397,7 @@ export function OverlayPanel({
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      className={`pointer-events-auto flex min-h-0 flex-col overflow-hidden bg-surface ${wide ? "absolute inset-0 border-l border-line" : "absolute inset-y-0 right-0 w-[342px] shadow-2xl"}`}
+      className={`pointer-events-auto flex min-h-0 flex-col overflow-hidden shadow-overlay ${wide ? "absolute inset-0 border-l border-line bg-surface" : "glass-overlay absolute inset-y-0 right-0 w-[342px]"}`}
       style={{
         transform: reduced ? "none" : parked ? "translateX(100%)" : "translateX(0)",
         opacity: reduced ? (parked ? 0 : 1) : 1,
@@ -425,12 +425,19 @@ export function OverlayPanel({
         if (event.target === event.currentTarget) dismiss();
       }}
     >
+      <div
+        aria-hidden="true"
+        data-overlay="scrim"
+        onClick={dismiss}
+        className="scrim absolute inset-0"
+        style={{ opacity: phase === "open" ? 1 : 0, transition: phase === "enter" ? "none" : `opacity ${travel}ms ${OVERLAY_EASE}` }}
+      />
       <button
         type="button"
         aria-label="Close"
         onClick={dismiss}
-        className="pointer-events-auto absolute bottom-0 top-0 w-12 bg-black/40 dark:bg-black/60"
-        style={{ right: 342, opacity: phase === "open" ? 1 : phase === "leave" ? 0 : 0, transition: phase === "enter" ? "none" : `opacity ${travel}ms ${OVERLAY_EASE}` }}
+        className="pointer-events-auto absolute bottom-0 top-0 w-12 bg-transparent"
+        style={{ right: 342 }}
       />
       {panel}
     </div>

@@ -12,9 +12,8 @@
   --inactive: #9aa29c;
   --table-header: #eef0ec;
   --subtle-border: #c9cec8;
-  --tab-bg: rgb(255 255 255 / 0.95);
+  --tab-bg: var(--glass-bar);
   --tab-line: #e6e8e4;
-  --scrim: rgb(0 0 0 / 0.4);
   /* v10 color roles (docs/DESIGN_SYSTEM.md). Each is defined once here and redefined once for dark.
      brand: the Tangerine fill, for the primary action, the selected nav state, switches that are on,
        and the mark. Never a text color: it is 2.6:1 on white. Text on it uses on-brand (5.7:1).
@@ -70,12 +69,33 @@
   --shopping: #e9b949;
   --subscriptions: #8e7cc3;
   --skeleton: #dde1dc;
+  --skeleton-shine: rgb(255 255 255 / 0.55);
+  /* Depth (XL, docs/DESIGN_SYSTEM.md). Four levels: page (flat), raised (cards and row groups),
+     floating (the tab bar and the add button), and overlay (sheets, side panels, dialogs).
+     Light shadows are soft and layered. Dark redefines them as a faint top highlight and edge. */
+  --shadow-rgb: 22 32 26;
+  --shadow-raised: 0 1px 2px rgb(var(--shadow-rgb) / 0.04), 0 2px 8px -2px rgb(var(--shadow-rgb) / 0.06);
+  --shadow-floating: 0 1px 3px rgb(var(--shadow-rgb) / 0.08), 0 8px 24px -6px rgb(var(--shadow-rgb) / 0.2);
+  --shadow-bar: 0 -8px 24px -16px rgb(var(--shadow-rgb) / 0.22);
+  --shadow-overlay: 0 0 0 1px rgb(var(--shadow-rgb) / 0.04), 0 4px 12px rgb(var(--shadow-rgb) / 0.06), 0 16px 48px rgb(var(--shadow-rgb) / 0.16);
+  /* Glass: light translucency over a blur, on the tab bar and on sheets and phone panels only.
+     The fills are opaque enough that every text role passes AA even with ink filling the blur
+     behind them (tests/depth.test.mjs). Where backdrop-filter is missing, or the viewer asks for
+     less transparency, they fall back to the solid surface. */
+  --glass-bar: rgb(255 255 255 / 0.9);
+  --glass-overlay: rgb(255 255 255 / 0.94);
+  --glass-filter: saturate(1.4) blur(24px);
+  /* The scrim dims and softly blurs the page behind a sheet, so it recedes. */
+  --scrim: rgb(16 22 18 / 0.38);
+  --scrim-filter: blur(2px);
   /* Motion (lib/motion.mjs mirrors these). The launch screen uses them; XL builds on them. */
   --motion-quick: 120ms;
   --motion-base: 240ms;
   --motion-slow: 320ms;
   --ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-fade: cubic-bezier(0.2, 0, 0, 1);
+  /* The rise in a content reveal: content arrives a few pixels low and settles. */
+  --reveal-rise: 6px;
 }
 
 html.dark,
@@ -89,7 +109,6 @@ html.dark,
   --inactive: #8c978f;
   --table-header: #161d18;
   --subtle-border: #616b63;
-  --tab-bg: rgb(20 26 22 / 0.95);
   --tab-line: #2a332d;
   --brand-rgb: 255 176 58;
   --on-brand: #0e1310;
@@ -123,6 +142,15 @@ html.dark,
   --list-plum: #c871d0;
   --list-azure: #5190bd;
   --skeleton: #2a332d;
+  --skeleton-shine: rgb(255 255 255 / 0.05);
+  --shadow-rgb: 0 0 0;
+  --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 0.035);
+  --shadow-floating: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --shadow-bar: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-overlay: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --glass-bar: rgb(22 29 24 / 0.92);
+  --glass-overlay: rgb(22 29 24 / 0.94);
+  --scrim: rgb(0 0 0 / 0.58);
 }
 
 .tasks-type,
@@ -192,6 +220,7 @@ html {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 20px;
+  box-shadow: var(--shadow-raised);
 }
 
 .row-selected {
@@ -206,16 +235,126 @@ html {
   color: var(--ink);
 }
 
-.skeleton-bone {
-  display: block;
-  background: var(--skeleton);
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
+/* Depth (XL): the glass surfaces and the scrim. The shadows are Tailwind's shadow-raised,
+   shadow-floating, and shadow-overlay (tailwind.config.cjs), plus .card above. */
+.glass-bar {
+  background: var(--glass-bar);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--shadow-bar);
 }
 
-@keyframes skeleton-pulse {
-  0%,
-  100% { opacity: 1; }
-  50% { opacity: 0.45; }
+/* Sheets and phone panels. Muted text takes its AA value here, so it still passes over the blur. */
+.glass-overlay {
+  --muted: var(--muted-aa);
+  background: var(--glass-overlay);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+
+.scrim {
+  background: var(--scrim);
+  -webkit-backdrop-filter: var(--scrim-filter);
+  backdrop-filter: var(--scrim-filter);
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass-bar,
+  .glass-overlay {
+    background: var(--surface);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-bar,
+  .glass-overlay {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .scrim {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Loading (XL). A skeleton fades in after a short delay, then the screen's content arrives in one
+   reveal: a fade and a small rise (lib/skeleton-gate.mjs sets the delay and the minimum hold).
+   Every bone shares one shimmer: the same speed, angle, and shape, in the theme's two skeleton colors. */
+[data-skeleton] {
+  animation: fade-in var(--motion-quick) var(--ease-fade) backwards;
+}
+
+.skeleton-bone {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  background: var(--skeleton);
+}
+
+.skeleton-bone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, var(--skeleton-shine) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0% { transform: translateX(-100%); }
+  70%,
+  100% { transform: translateX(100%); }
+}
+
+/* The reveal starts a few frames in (the negative delay), so the first frame after the skeleton
+   already shows the content faintly: the skeleton dissolves into it instead of dipping to blank. */
+.reveal {
+  animation: reveal-in var(--motion-base) var(--ease-fade) -40ms backwards;
+}
+
+/* For a late figure inside content that has already arrived: no movement, only a fade. */
+.reveal-soft {
+  animation: fade-in var(--motion-base) var(--ease-fade) backwards;
+}
+
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--reveal-rise), 0);
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+/* Continuity (XL): sheets rise from the bottom edge on the phone, docked panels and dialogs
+   settle in place, and the scrim fades in behind them. Side panels slide in from OverlayPanel. */
+.sheet-enter {
+  animation: sheet-up var(--motion-slow) var(--ease-standard) backwards;
+}
+
+.panel-enter,
+.dialog-enter {
+  animation: settle-in var(--motion-base) var(--ease-fade) backwards;
+}
+
+.scrim-enter {
+  animation: fade-in var(--motion-base) var(--ease-fade) backwards;
+}
+
+@keyframes sheet-up {
+  from { transform: translate3d(0, 100%, 0); }
+}
+
+/* A rise, not a scale, so controls keep their size (and their 44px) while they arrive. */
+@keyframes settle-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
 }
 
 .refresh-bar {
@@ -241,10 +380,22 @@ html {
   to { transform: translateX(320%); }
 }
 
+/* Reduced motion: nothing moves. Reveals and sheets become short fades, and the shimmer rests. */
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-bone {
+  .skeleton-bone::after {
+    display: none;
     animation: none;
-    opacity: 0.7;
+  }
+
+  [data-skeleton],
+  .reveal,
+  .reveal-soft,
+  .sheet-enter,
+  .panel-enter,
+  .dialog-enter,
+  .scrim-enter {
+    animation-name: fade-in;
+    animation-duration: var(--motion-quick);
   }
 
   .refresh-bar > span {
@@ -256,7 +407,9 @@ html {
 
 /* Launch screen (LS): the first frame of a cold load, server-rendered at the top of <body>.
    components/LaunchScreen.tsx fades it out (data-launch="out") and removes it. If JavaScript never
-   runs, the fallback animation hides it 4s after it first paints (LAUNCH.fallbackMs in lib/launch.mjs). */
+   runs, the fallback animation hides it 4s after it first paints (LAUNCH.fallbackMs in lib/launch.mjs).
+   It takes taps while it is up, so nothing reaches the controls hidden under it. It lets them through
+   once it starts to leave, and visibility: hidden releases them at the fallback too. */
 .launch-screen {
   position: fixed;
   inset: 0;
@@ -267,7 +420,8 @@ html {
   justify-content: center;
   background: var(--page);
   color: var(--ink);
-  pointer-events: none;
+  pointer-events: auto;
+  touch-action: none;
   animation: launch-fallback var(--motion-base) var(--ease-fade) 4000ms forwards;
 }
 
@@ -296,6 +450,7 @@ html {
 
 .launch-screen[data-launch="out"] {
   opacity: 0;
+  pointer-events: none;
   animation: none;
   transition: opacity var(--motion-base) var(--ease-fade);
 }

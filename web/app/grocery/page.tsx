@@ -570,7 +570,7 @@ export default function GroceryPage() {
         {showError ? <LoadError onRetry={() => void load()} /> : null}
         {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No items.</p> : null}
         {!blocked && mode === "ready" && items.length === 0 ? (
-          <div className="mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
+          <div className="reveal mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
             <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--table-header)] text-ink" data-empty-icon="true">
               <Icon name="check-square" size={28} />
             </span>
@@ -586,7 +586,7 @@ export default function GroceryPage() {
           </div>
         ) : null}
         {!blocked && mode === "ready" && items.length > 0 ? (
-          <div>
+          <div className="reveal" data-reveal="grocery">
             {groups.map((group) => (
               <section key={group.label} aria-label={group.label}>
                 <h2 className="mt-4 flex items-baseline justify-between px-5 text-section font-medium">
@@ -656,7 +656,7 @@ export default function GroceryPage() {
         <button
           type="button"
           aria-label="Add an item"
-          className="fixed bottom-[100px] right-5 z-20 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-xl disabled:opacity-50"
+          className="reveal fixed bottom-[100px] right-5 z-20 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-floating disabled:opacity-50"
           onClick={openAdd}
           disabled={addDisabled}
         >

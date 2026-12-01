@@ -164,6 +164,13 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
       assert.equal(response.status, 200, path);
       assert.equal(response.headers.get("content-type"), type, path);
     }
+    // Crafted paths that only start like an icon or the manifest still meet the gate, which in production
+    // sends anything outside the live pages to /tasks. Only the exact file names skip it.
+    for (const path of ["/icon.svg.html", "/icon.svgx", "/favicon.icox", "/faviconXico", "/apple-icon.png.json", "/manifest.webmanifest/x", "/brand/icon-192.pngx", "/brand/other.png", "/brandx", "/_next/staticx"]) {
+      const response = await fetch(`${base}${path}`, { redirect: "manual" });
+      assert.equal(response.status, 307, path);
+      assert.equal(new URL(response.headers.get("location"), base).pathname, "/tasks", path);
+    }
 
     chrome = startChrome(chromeBin, cdp, mkdtempSync(`${tmpdir()}/chrome-launch-`));
     await waitForChrome(cdp, chrome);
@@ -198,9 +205,36 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
       assert.equal(first.covers, true);
       assert.equal(first.version, "joehub v0.91");
       assert.ok(first.at < LAUNCH.fallbackMs, `checked at ${first.at}ms`);
+      // While it is up, a tap lands on the launch screen, not on the Grocery tab hidden under it.
+      const tab = JSON.parse(await page.evaluate(`(() => {
+        const link = document.querySelector("nav[aria-label='Primary'] a[href='/grocery']");
+        const rect = link.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const top = document.elementFromPoint(x, y);
+        return JSON.stringify({ x, y, launch: Boolean(top && top.closest(".launch-screen")), events: getComputedStyle(document.querySelector(".launch-screen")).pointerEvents });
+      })()`));
+      assert.deepEqual({ launch: tab.launch, events: tab.events }, { launch: true, events: "auto" });
+      const tap = async () => {
+        await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: tab.x, y: tab.y, button: "left", clickCount: 1 });
+        await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: tab.x, y: tab.y, button: "left", clickCount: 1 });
+      };
+      await tap();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      assert.equal(await page.evaluate("location.pathname"), "/tasks", "the tap did not pass through");
       await page.waitFor("getComputedStyle(document.querySelector('.launch-screen')).visibility === 'hidden' ? 'yes' : ''", "fallback hide", LAUNCH.fallbackMs + 4000);
       const hiddenAt = await page.evaluate("performance.now()");
       assert.ok(hiddenAt >= LAUNCH.fallbackMs, `hid at ${hiddenAt}ms`);
+      // The CSS fallback releases taps along with hiding it: the same tap now reaches the tab, a plain
+      // link without JavaScript, and the full load it starts comes from a joehub page, so the next
+      // document skips the launch screen from its first frame.
+      await tap();
+      await page.waitFor("location.pathname === '/grocery' && document.readyState !== 'loading' ? 'yes' : ''", "tap after the fallback");
+      const followed = JSON.parse(await page.evaluate(`(() => {
+        const el = document.querySelector(".launch-screen");
+        return JSON.stringify({ skip: document.documentElement.dataset.launch, display: el ? getComputedStyle(el).display : "gone", referrer: document.referrer.startsWith(location.origin + "/") });
+      })()`));
+      assert.deepEqual(followed, { skip: "skip", display: "none", referrer: true });
       await page.send("Network.setBlockedURLs", { urls: [] });
       await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
 
@@ -223,6 +257,18 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
       await page.evaluate("document.querySelector(\"nav[aria-label='Primary'] a[href='/tasks']\").click()");
       await page.waitFor("location.pathname === '/tasks' && document.querySelector(\"[data-ready='true'] h1\")?.textContent === 'Tasks' ? 'yes' : ''", "back to tasks");
       assert.equal(await page.evaluate("String(window.__launch.added) + ':' + document.querySelectorAll('.launch-screen').length"), "1:0");
+
+      // A same-origin full reload (as Caps Save does with window.location.assign) skips the launch screen:
+      // it is hidden from the first frame, never fades, and is removed.
+      await page.evaluate("window.location.assign('/grocery')");
+      await page.waitFor("location.pathname === '/grocery' && window.__launch && document.readyState !== 'loading' ? 'yes' : ''", "same-origin reload");
+      const reload = JSON.parse(await page.evaluate(`(() => {
+        const el = document.querySelector(".launch-screen");
+        return JSON.stringify({ skip: document.documentElement.dataset.launch, display: el ? getComputedStyle(el).display : "gone" });
+      })()`));
+      assert.deepEqual(reload, { skip: "skip", display: reload.display === "gone" ? "gone" : "none" });
+      await page.waitFor("document.querySelector(\"[data-ready='true'] h1\")?.textContent === 'Grocery' && !document.querySelector('.launch-screen') ? 'yes' : ''", "grocery after reload");
+      assert.equal(await page.evaluate("String(window.__launch.out)"), "null", "it never faded: it was never shown");
 
       // A sign-in error is never covered: the pre-paint script skips the launch screen.
       await page.send("Page.navigate", { url: `${base}/signin?e=expired` });

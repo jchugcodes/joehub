@@ -411,6 +411,8 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
     async function bannerCycle(width, offlineName, reconnectName, backName) {
       await gotoGrocery(send, width);
       await waitFor(send, "document.body.innerText.includes('Bananas') ? 'yes' : ''", `list ${width}`);
+      // The list arrives with a small rise (XL); measure it once it has settled.
+      await waitFor(send, "document.querySelector('[data-reveal]')?.getAnimations().some((animation) => animation.playState === 'running') ? '' : 'yes'", `list settled ${width}`);
       const rowBefore = await firstItemTop();
       await devtoolsOffline();
       await waitFor(send, "document.querySelector(\"[data-link='offline']\")?.textContent.includes('Offline') && document.querySelector(\"[data-link='offline']\")?.textContent.includes('Last updated') ? 'yes' : ''", `offline ${width}`);

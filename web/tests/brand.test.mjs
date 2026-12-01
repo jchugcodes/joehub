@@ -168,12 +168,15 @@ test("the launch screen waits only for the first screen, briefly, and has a hard
 test("CSS hides the launch screen on its own, fades it on hand-off, and respects reduced motion", () => {
   const rule = css.match(/\n\.launch-screen \{([^}]*)\}/)[1];
   assert.match(rule, /position: fixed;/);
-  assert.match(rule, /pointer-events: none;/);
+  // It takes taps while it is up, so nothing reaches the controls hidden under it.
+  assert.match(rule, /pointer-events: auto;/);
+  assert.doesNotMatch(rule, /pointer-events: none;/);
   assert.match(rule, /background: var\(--page\);/);
   assert.match(rule, new RegExp(`animation: launch-fallback var\\(--motion-base\\) var\\(--ease-fade\\) ${LAUNCH.fallbackMs}ms forwards;`));
   assert.match(css, /@keyframes launch-fallback \{\s*to \{\s*opacity: 0;\s*visibility: hidden;\s*\}\s*\}/);
   const out = css.match(/\.launch-screen\[data-launch="out"\] \{([^}]*)\}/)[1];
   assert.match(out, /opacity: 0;/);
+  assert.match(out, /pointer-events: none;/, "taps go through as soon as it starts to leave");
   assert.match(out, /animation: none;/);
   assert.match(out, /transition: opacity var\(--motion-base\) var\(--ease-fade\);/);
   assert.match(css, /html\[data-launch="skip"\] \.launch-screen \{\s*display: none;/);
@@ -182,14 +185,14 @@ test("CSS hides the launch screen on its own, fades it on hand-off, and respects
   assert.match(reduced, /transform: none;/);
 });
 
-function prepaint({ saved = null, systemDark = false, path = "/tasks", search = "", storageThrows = false } = {}) {
+function prepaint({ saved = null, systemDark = false, path = "/tasks", search = "", storageThrows = false, referrer = "", origin = "https://joehub.example" } = {}) {
   const classes = new Set();
   const documentElement = { dataset: {}, classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) } };
   const context = {
-    document: { documentElement },
+    document: { documentElement, referrer },
     localStorage: { getItem: () => { if (storageThrows) throw new Error("blocked"); return saved; } },
     matchMedia: (query) => ({ matches: query.includes("dark") && systemDark }),
-    location: { pathname: path, search },
+    location: { pathname: path, search, origin },
   };
   vm.runInNewContext(PREPAINT_SCRIPT, context);
   return { dark: classes.has("dark"), ...documentElement.dataset };
@@ -203,6 +206,20 @@ test("the pre-paint script sets the theme and skips the launch screen only over 
   assert.equal(prepaint({ path: "/signin", search: "?e=expired&next=%2Fgrocery" }).launch, "skip");
   assert.equal(prepaint({ path: "/signin" }).launch, undefined);
   assert.equal(prepaint({ path: "/tasks", search: "?e=1" }).launch, undefined);
+});
+
+test("a full load from a joehub page skips the launch screen; a cold open or another site does not", () => {
+  // Caps Save reloads Spending with window.location.assign: the app was already open.
+  assert.equal(prepaint({ path: "/finance/spending", referrer: "https://joehub.example/finance/caps?week=2026-11-30" }).launch, "skip");
+  assert.equal(prepaint({ path: "/grocery", referrer: "https://joehub.example/" }).launch, "skip");
+  // The theme is still set first.
+  assert.deepEqual(prepaint({ saved: "dark", referrer: "https://joehub.example/tasks" }), { dark: true, appearance: "dark", theme: "dark", launch: "skip" });
+  // A home-screen open has no referrer; Google's redirect after sign-in is another origin.
+  assert.equal(prepaint({ path: "/tasks" }).launch, undefined);
+  assert.equal(prepaint({ path: "/tasks", referrer: "https://accounts.google.com/" }).launch, undefined);
+  // Only the exact origin counts: not a look-alike host or a different port.
+  assert.equal(prepaint({ path: "/tasks", referrer: "https://joehub.example.evil.test/" }).launch, undefined);
+  assert.equal(prepaint({ path: "/tasks", referrer: "https://joehub.example:8443/tasks" }).launch, undefined);
 });
 
 test("the root layout renders the launch screen first, with the pre-paint script in the head", () => {
@@ -253,12 +270,33 @@ test("the manifest opens in the browser, and nothing turns on iOS standalone mod
 
 test("icons and the manifest skip the sign-in gate, and pages still go through it", () => {
   const source = read("middleware.ts");
-  const pattern = source.match(/matcher: \["([^"]+)"\]/)[1];
+  // The matcher is a JS string literal: JSON.parse reads its escapes the same way.
+  const pattern = JSON.parse(source.match(/matcher: \[\s*("(?:[^"\\]|\\.)+")\s*,?\s*\]/)[1]);
   const matcher = new RegExp(`^${pattern}$`);
-  for (const path of ["/favicon.ico", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/brand/icon-192.png", "/brand/maskable-512.png"]) {
+  for (const path of ["/favicon.ico", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/brand/icon-192.png", "/brand/maskable-512.png", "/_next/static/chunks/app.js", "/_next/image"]) {
     assert.equal(matcher.test(path), false, path);
   }
   for (const path of ["/tasks", "/grocery", "/finance/bills", "/signin", "/api/tasks", "/", "/more/settings"]) {
+    assert.equal(matcher.test(path), true, path);
+  }
+  // Crafted paths that only start like a public file still go through the gate.
+  for (const path of [
+    "/icon.svg.html",
+    "/icon.svgx",
+    "/favicon.icox",
+    "/faviconXico",
+    "/apple-icon.png/../tasks",
+    "/manifest.webmanifest/x",
+    "/manifest.webmanifest.json",
+    "/brand/icon-192.pngx",
+    "/brand/icon-192.png/x",
+    "/brand/other.png",
+    "/brand/",
+    "/brandx",
+    "/_next/staticx",
+    "/_next/imagex",
+    "/finance/icon.svg",
+  ]) {
     assert.equal(matcher.test(path), true, path);
   }
 });

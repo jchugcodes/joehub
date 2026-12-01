@@ -735,7 +735,7 @@ export default function TasksPage() {
         aria-current={selected ? "true" : undefined}
         data-selected={selected ? "true" : undefined}
         className="card flex min-w-0 items-start gap-1 p-2"
-        style={accent || selected ? { boxShadow: [accent ? `inset 4px 0 0 ${accent}` : "", selected ? "inset 0 0 0 1px var(--selected-row-line)" : ""].filter(Boolean).join(", "), backgroundColor: selected ? "var(--selected-row)" : accent ? `color-mix(in srgb, ${accent} 8%, transparent)` : undefined } : undefined}
+        style={accent || selected ? { boxShadow: [accent ? `inset 4px 0 0 ${accent}` : "", selected ? "inset 0 0 0 1px var(--selected-row-line)" : "", "var(--shadow-raised)"].filter(Boolean).join(", "), backgroundColor: selected ? "var(--selected-row)" : accent ? `color-mix(in srgb, ${accent} 8%, transparent)` : undefined } : undefined}
       >
         <button
           type="button"
@@ -934,7 +934,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && activeQuery && tasks.length === 0 ? (
-        <div className="px-4" data-search-empty="true">
+        <div className="reveal px-4" data-search-empty="true">
           <div className="card mt-4 p-4">
             <h2 className="text-section font-medium">No tasks match this search.</h2>
             <button
@@ -949,7 +949,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && !activeQuery && openTasks.length === 0 ? (
-        <div className="mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
+        <div className="reveal mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
           <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--table-header)] text-ink" data-empty-icon="true">
             <Icon name="check-square" size={28} />
           </span>
@@ -967,7 +967,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && (activeQuery ? tasks.length > 0 : openTasks.length > 0) ? (
-        <div className="mt-4 space-y-4">
+        <div className="reveal mt-4 space-y-4" data-reveal="tasks">
           {groups.map((section) => (
             <section key={section.key} aria-label={section.label || undefined}>
               {section.label ? (
@@ -984,7 +984,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && !activeQuery && completedTasks.length > 0 ? (
-        <section aria-label="Completed" className="mt-6" data-completed="true">
+        <section aria-label="Completed" className="reveal mt-6" data-completed="true">
           <h2 className="flex items-center justify-between px-5 text-meta font-medium">
             <span>Completed</span>
             <span className="font-medium text-muted">{completedTasks.length}</span>
@@ -993,7 +993,7 @@ export default function TasksPage() {
         </section>
       ) : null}
       {showAddBar && !offline ? (
-        <div className="mt-4 px-4">
+        <div className="reveal mt-4 px-4">
           <button
             type="button"
             className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
@@ -1005,7 +1005,7 @@ export default function TasksPage() {
         </div>
       ) : null}
       {showFab ? (
-        <button type="button" aria-label="Add a task" className="fixed bottom-24 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-lg" onClick={openAdd}>
+        <button type="button" aria-label="Add a task" className="reveal fixed bottom-24 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-floating" onClick={openAdd}>
           <Icon name="plus" size={22} />
           <span className="sr-only">Add a task</span>
         </button>

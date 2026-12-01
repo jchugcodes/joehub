@@ -495,9 +495,9 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
   const list = bones ? (
     <GoalsSkeleton wide={wide} />
   ) : failed ? (
-    <p className="px-5 pt-16 text-center text-body">Goals didn’t load.</p>
+    <p className="reveal px-5 pt-16 text-center text-body">Goals didn’t load.</p>
   ) : empty ? (
-    <div>
+    <div className="reveal">
       {offlineBanner("list")}
       <div className="mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
         <h2 className="text-section font-medium text-ink">No goals yet</h2>
@@ -507,7 +507,7 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
       </div>
     </div>
   ) : (
-    <div>
+    <div className="reveal" data-reveal="goals">
       {offlineBanner("list")}
       {monthly != null ? <p className={wide ? "text-meta text-muted" : "px-5 text-meta text-muted"}>{money(monthly)} / mo</p> : null}
       <ul className={`space-y-2.5 ${wide ? "mt-2" : "mt-2.5 px-5"}`}>
