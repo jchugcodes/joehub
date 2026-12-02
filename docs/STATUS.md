@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 1, 2026
+Last updated: Dec 2, 2026
 
 ## Where things stand
 
@@ -11,13 +11,12 @@ Last updated: Dec 1, 2026
 
 ## In review
 
-- Nothing open.
+- TG: Tasks and Grocery polish (PR link in the PR list): grouped edit sheets, fact rows on the detail panels, a set-apart Delete row. Waiting on Joe's look at the preview.
 
 ## Up next
 
-1. TG: Tasks and Grocery polish (added Dec 1): more structure and weight in the sheets and panels.
-2. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
-3. FN-8 part 2, history by name, AE.
+1. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
 

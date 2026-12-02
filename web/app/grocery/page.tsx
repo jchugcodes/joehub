@@ -7,6 +7,7 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { Sheet } from "../../components/Sheet";
+import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { GrocerySkeleton, LoadError, RefreshBar, TextLine } from "../../components/Skeleton";
 import { useSkeletonPhase } from "../../components/SkeletonHold";
 import { readOverlayHold } from "../../lib/overlay-motion.mjs";
@@ -666,103 +667,108 @@ export default function GroceryPage() {
       ) : null}
       {(() => {
         const itemForm = (
-          <form id="grocery-form" className="space-y-5" onSubmit={save}>
-            {editingId && !wide && !overlayOn ? (
-              <button type="button" className="flex min-h-11 min-w-11 items-center text-body font-medium text-warn disabled:opacity-50" onClick={() => setConfirmDelete(true)} disabled={offline || saving}>
-                Delete
-              </button>
-            ) : null}
-            <div>
-              <label className="block text-meta font-normal text-muted" htmlFor="grocery-name">
-                Name
-              </label>
-              <input
-                id="grocery-name"
-                value={draft.name}
-                data-autofocus=""
-                aria-required="true"
-                aria-invalid={nameError ? true : undefined}
-                aria-describedby={nameError ? "grocery-name-error" : hint ? "grocery-duplicate" : undefined}
-                placeholder="What do you need?"
-                inputMode="text"
-                enterKeyHint="next"
-                onBlur={() => {
-                  if (!draft.name.trim()) setNameError("Enter a name.");
-                }}
-                onChange={(event) => {
-                  setDraft({ ...draft, name: event.target.value });
-                  if (nameError) setNameError("");
-                }}
-                className={`mt-1.5 min-h-11 w-full min-w-0 rounded-xl border-2 bg-surface px-3.5 py-3 text-base ${nameError ? "border-[var(--warn)]" : "border-ink"}`}
-                autoComplete="off"
-              />
-              {nameError ? <p id="grocery-name-error" role="alert" className="mt-1.5 text-meta font-medium text-[var(--warn)]">{nameError}</p> : null}
-              {hint ? <p id="grocery-duplicate" className="mt-1.5 text-meta text-muted">{hint} is already on the list</p> : null}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="min-w-0">
-                <label className="block text-meta font-normal text-muted" htmlFor="grocery-quantity">
-                  Quantity
+          <form id="grocery-form" className="space-y-4" onSubmit={save}>
+            <FieldGroup label="what">
+              <FieldRow>
+                <label className="block text-meta text-muted" htmlFor="grocery-name">
+                  Name
                 </label>
                 <input
-                  id="grocery-quantity"
-                  value={draft.quantity}
-                  inputMode="numeric"
+                  id="grocery-name"
+                  value={draft.name}
+                  data-autofocus=""
+                  aria-required="true"
+                  aria-invalid={nameError ? true : undefined}
+                  aria-describedby={nameError ? "grocery-name-error" : hint ? "grocery-duplicate" : undefined}
+                  placeholder="What do you need?"
+                  inputMode="text"
                   enterKeyHint="next"
-                  aria-invalid={quantityError ? true : undefined}
-                  aria-describedby={quantityError ? "grocery-quantity-error" : undefined}
-                  onChange={(event) => {
-                    setDraft({ ...draft, quantity: event.target.value });
-                    if (quantityError) setQuantityError("");
+                  onBlur={() => {
+                    if (!draft.name.trim()) setNameError("Enter a name.");
                   }}
-                  className={`mt-1 min-h-11 w-full min-w-0 rounded-xl border bg-surface px-3 py-2.5 text-base ${quantityError ? "border-[var(--warn)]" : "border-line"}`}
+                  onChange={(event) => {
+                    setDraft({ ...draft, name: event.target.value });
+                    if (nameError) setNameError("");
+                  }}
+                  className={`h-11 font-medium ${BARE_FIELD}`}
                   autoComplete="off"
                 />
-              </div>
-              <div className="min-w-0">
-                <label className="block text-meta font-normal text-muted" htmlFor="grocery-section">
+                {nameError ? <p id="grocery-name-error" role="alert" className="pb-1.5 text-meta font-medium text-warn">{nameError}</p> : null}
+                {hint ? <p id="grocery-duplicate" className="pb-1.5 text-meta text-muted">{hint} is already on the list</p> : null}
+              </FieldRow>
+              <FieldRow>
+                <label className="block text-meta text-muted" htmlFor="grocery-notes">
+                  Notes
+                </label>
+                <textarea
+                  id="grocery-notes"
+                  value={draft.notes}
+                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                  rows={2}
+                  enterKeyHint="done"
+                  placeholder="Add a note"
+                  className={`${BARE_FIELD} resize-none py-2.5`}
+                />
+              </FieldRow>
+            </FieldGroup>
+            <FieldGroup label="amount">
+              <FieldRow inline>
+                <label className={ROW_LABEL} htmlFor="grocery-quantity">
+                  <Icon name="hash" size={18} />
+                  Quantity
+                </label>
+                <div className={ROW_WELL}>
+                  <input
+                    id="grocery-quantity"
+                    value={draft.quantity}
+                    inputMode="numeric"
+                    enterKeyHint="next"
+                    placeholder="None"
+                    aria-invalid={quantityError ? true : undefined}
+                    aria-describedby={quantityError ? "grocery-quantity-error" : undefined}
+                    onChange={(event) => {
+                      setDraft({ ...draft, quantity: event.target.value });
+                      if (quantityError) setQuantityError("");
+                    }}
+                    className={`${WELL_FIELD} placeholder:text-muted ${quantityError ? "ring-1 ring-inset ring-[var(--warn)]" : ""}`}
+                    autoComplete="off"
+                  />
+                </div>
+              </FieldRow>
+              <FieldRow inline>
+                <label className={ROW_LABEL} htmlFor="grocery-section">
+                  <Icon name="aisle" size={18} />
                   Section
                 </label>
-                <select
-                  id="grocery-section"
-                  value={sections.includes(draft.section) || draft.section === "" ? draft.section : draft.section}
-                  onChange={(event) => setDraft({ ...draft, section: event.target.value })}
-                  className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-2.5 text-base"
-                >
-                  <option value="">None</option>
-                  {sections.map((section) => (
-                    <option key={section} value={section}>
-                      {section}
-                    </option>
-                  ))}
-                  {draft.section && !sections.includes(draft.section) ? <option value={draft.section}>{draft.section}</option> : null}
-                </select>
-              </div>
-            </div>
-            {quantityError ? <p id="grocery-quantity-error" role="alert" className="text-meta font-medium text-[var(--warn)]">{quantityError}</p> : null}
-            <div>
-              <label className="block text-meta font-normal text-muted" htmlFor="grocery-notes">
-                Notes
-              </label>
-              <textarea
-                id="grocery-notes"
-                value={draft.notes}
-                onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-                rows={2}
-                enterKeyHint="done"
-                className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3.5 py-3 text-base"
-              />
-            </div>
+                <div className={ROW_WELL}>
+                  <select
+                    id="grocery-section"
+                    value={draft.section}
+                    onChange={(event) => setDraft({ ...draft, section: event.target.value })}
+                    className={WELL_FIELD}
+                  >
+                    <option value="">None</option>
+                    {sections.map((section) => (
+                      <option key={section} value={section}>
+                        {section}
+                      </option>
+                    ))}
+                    {draft.section && !sections.includes(draft.section) ? <option value={draft.section}>{draft.section}</option> : null}
+                  </select>
+                </div>
+              </FieldRow>
+            </FieldGroup>
+            {quantityError ? <p id="grocery-quantity-error" role="alert" className="text-meta font-medium text-warn">{quantityError}</p> : null}
             {formError ? (
-              <p role="alert" className="text-meta font-medium text-[var(--warn)]">
+              <p role="alert" className="text-meta font-medium text-warn">
                 {formError}
               </p>
             ) : null}
+            {editingId && !wide && !overlayOn ? <DeleteRow onClick={() => setConfirmDelete(true)} disabled={offline || saving} /> : null}
           </form>
         );
         const statusColor = selectedItem?.checked ? "var(--status-done)" : "var(--status-todo)";
         const statusLabel = selectedItem?.checked ? "Checked" : "To get";
-        const detailMeta = selectedItem ? metaLine(selectedItem) : "";
         const overlayBody = overlayHold === "error" ? (
           <LoadError onRetry={() => void load()} />
         ) : overlayHold === "skel" ? (
@@ -774,27 +780,52 @@ export default function GroceryPage() {
         ) : sheet && editingId ? (
           <div className="px-5 py-4">
             {itemForm}
-            <button type="button" disabled={panelOffline} onClick={() => { if (!panelOffline) setConfirmDelete(true); }} className="mt-2 flex min-h-11 items-center text-body font-medium" style={{ color: "var(--ink)", opacity: panelOffline ? 0.4 : 1 }}>
-              Delete
-            </button>
+            <DeleteRow onClick={() => { if (!panelOffline) setConfirmDelete(true); }} disabled={panelOffline} />
           </div>
         ) : selectedItem ? (
-          <div className="px-5 py-4" data-item-detail="true">
-            <span data-status={statusLabel} className="inline-flex shrink-0 rounded-full px-2.5 py-1 text-meta font-medium" style={{ color: statusColor, backgroundColor: `color-mix(in srgb, ${statusColor} 8%, transparent)` }}>
-              {statusLabel}
-            </span>
-            {detailMeta ? <p data-item-meta="true" className="mt-2 text-meta text-muted">{detailMeta}</p> : null}
-            {overlayHold === "empty" ? <p className="mt-3 text-body text-muted" data-state="empty">No notes.</p> : selectedItem.notes ? <p className="mt-3 text-body">{selectedItem.notes}</p> : null}
+          <div className="space-y-4 px-5 py-4" data-item-detail="true">
+            <FieldGroup label="facts">
+              <FactRow icon="check-square" label="Status" fact="status">
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: statusColor }} />
+                <span data-status={statusLabel} className="font-medium">{statusLabel}</span>
+              </FactRow>
+              {selectedItem.quantity?.trim() ? (
+                <FactRow icon="hash" label="Quantity" fact="quantity">
+                  <span className="truncate">{selectedItem.quantity.trim()}</span>
+                </FactRow>
+              ) : null}
+              {selectedItem.section?.trim() ? (
+                <FactRow icon="aisle" label="Section" fact="section">
+                  <span className="truncate">{selectedItem.section.trim()}</span>
+                </FactRow>
+              ) : null}
+            </FieldGroup>
+            {overlayHold === "empty" ? (
+              <FieldGroup label="notes">
+                <p className="px-4 py-3 text-body text-muted" data-state="empty">No notes.</p>
+              </FieldGroup>
+            ) : selectedItem.notes ? (
+              <FieldGroup label="notes">
+                <div className="px-4 py-3" data-fact="notes">
+                  <p className="flex items-center gap-1.5 text-meta text-muted">
+                    <Icon name="note" size={14} />
+                    Notes
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-body text-ink">{selectedItem.notes}</p>
+                </div>
+              </FieldGroup>
+            ) : null}
             <button
               type="button"
               disabled={panelOffline}
               onClick={() => { if (!panelOffline) void toggle(selectedItem); }}
-              className="mt-5 flex h-11 w-full items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-40"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-40"
             >
+              {selectedItem.checked ? null : <Icon name="check" size={18} />}
               {selectedItem.checked ? "Uncheck" : "Check off"}
             </button>
             {panelOffline ? (
-              <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+              <p role="status" data-state="offline" className="rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
                 You are offline.
               </p>
             ) : null}
@@ -816,7 +847,7 @@ export default function GroceryPage() {
                 <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : (
-              <button type="button" disabled={panelOffline} onClick={() => { if (selectedItem && !panelOffline) openEdit(selectedItem); }} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-ink"}`}>
+              <button type="button" disabled={panelOffline} onClick={() => { if (selectedItem && !panelOffline) openEdit(selectedItem); }} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-accent"}`}>
                 Edit
               </button>
             )}

@@ -235,8 +235,9 @@ test("editing a task works at phone and desktop widths", { timeout: 300000, skip
     assert.equal(prefilled.heading, "Edit task");
     assert.ok((await evalPage(send, "document.documentElement.scrollWidth - document.documentElement.clientWidth")) <= 1);
     await shot(send, "tasks_edit_sheet_390.png");
-    // Due and Priority sit side by side at 390 without overlapping (iOS once drew the date field wider than
-    // its column), share a row and a height, and Today sits on the Due label line.
+    // TG: the fields sit in groups. Due and Priority are their own rows, each value in a right-hand well that
+    // stays inside its row (iOS once drew the date field wider than its column), with the same height; Today
+    // sits on the Due row, centered on its label. Delete is its own row, set apart below the groups.
     const fields = await evalPage(
       send,
       `(() => {
@@ -245,14 +246,29 @@ test("editing a task works at phone and desktop widths", { timeout: 300000, skip
         const priority = document.getElementById("task-priority");
         const today = document.querySelector("[data-due-today]");
         const label = document.querySelector("label[for='task-due']");
-        return JSON.stringify({ due: box(due), priority: box(priority), column: box(due.parentElement), today: box(today), label: box(label), appearance: getComputedStyle(due).webkitAppearance || getComputedStyle(due).appearance });
+        const row = due.closest(".field-row");
+        const groups = [...document.querySelectorAll("[role='dialog'] [data-field-group]")];
+        const remove = document.querySelector("[role='dialog'] [data-delete-row]");
+        const last = groups.filter((group) => !group.contains(remove)).pop();
+        return JSON.stringify({
+          due: box(due), priority: box(priority), column: box(row), today: box(today), label: box(label),
+          groups: groups.map((group) => group.getAttribute("data-field-group")),
+          sameGroup: due.closest("[data-field-group]") === priority.closest("[data-field-group]"),
+          deleteText: remove ? remove.innerText.trim() : "",
+          deleteGap: remove && last ? remove.getBoundingClientRect().top - last.getBoundingClientRect().bottom : -1,
+          appearance: getComputedStyle(due).webkitAppearance || getComputedStyle(due).appearance,
+        });
       })()`,
     );
     const geometry = JSON.parse(fields);
-    assert.ok(geometry.due.right <= geometry.priority.left - 8, JSON.stringify(geometry));
-    assert.ok(geometry.due.width <= geometry.column.width + 0.5 && geometry.due.left >= geometry.column.left - 0.5, JSON.stringify(geometry));
-    assert.ok(Math.abs(geometry.due.top - geometry.priority.top) < 1 && Math.abs(geometry.due.height - geometry.priority.height) < 1, JSON.stringify(geometry));
-    assert.ok(geometry.today.right <= geometry.due.right + 8 && geometry.today.bottom <= geometry.due.top + 12 && Math.abs((geometry.today.top + geometry.today.bottom) / 2 - (geometry.label.top + geometry.label.bottom) / 2) < 3, JSON.stringify(geometry));
+    assert.deepEqual(geometry.groups.slice(0, 3), ["what", "when", "where"], JSON.stringify(geometry));
+    assert.equal(geometry.sameGroup, true);
+    assert.ok(geometry.due.bottom <= geometry.priority.top, JSON.stringify(geometry));
+    assert.ok(geometry.due.right <= geometry.column.right + 0.5 && geometry.due.left >= geometry.column.left - 0.5, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.due.right - geometry.priority.right) < 1 && Math.abs(geometry.due.height - geometry.priority.height) < 1, JSON.stringify(geometry));
+    assert.ok(geometry.today.right <= geometry.due.left + 1 && Math.abs((geometry.today.top + geometry.today.bottom) / 2 - (geometry.label.top + geometry.label.bottom) / 2) < 3, JSON.stringify(geometry));
+    assert.equal(geometry.deleteText, "Delete");
+    assert.ok(geometry.deleteGap >= 24, JSON.stringify(geometry));
     assert.equal(geometry.appearance, "none");
     assert.equal(await press(send, "Today"), "yes");
     assert.equal(await evalPage(send, "document.getElementById('task-due').value"), detroitCalendarDate(Date.now()));

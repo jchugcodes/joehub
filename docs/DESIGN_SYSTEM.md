@@ -26,6 +26,7 @@ Defined once in `web/app/globals.css` (light, then redefined once for dark) and 
 - **Type:** Outfit on Tasks, Grocery, Finance, Settings, and sign-in; DM Sans elsewhere. Sizes are `meta` 13, `body` 15, `section` 17, and `title` 24 (rem, so they scale). Weights are 400 and 500, with 600 only for the selected tab. Hierarchy comes from size, weight, and muted color.
 - **Spacing:** the 4px scale in the Tailwind config. The phone gutter is 20px (`px-5`); tap targets are at least 44px.
 - **Surfaces:** page, then surface cards (radius 20, 1px line), then sheets (radius 28 at the top) on phone and side panels on desktop. Rows are separated by hairlines. Depth comes from the levels below, never from per-screen shadows.
+- **Field groups and fact rows** (`web/components/FieldGroup.tsx`, Dec 2 with TG): an edit sheet groups its fields into a few raised cards (`FieldGroup`, the `.card` surface) with hairlines between rows. Free text (a title, notes) is bare under a small muted label; a picked value (date, priority, status, list, quantity, section) is an inline row: icon and label on the left, the value in a quiet `bg-page` well on the right, every well the same width. A focused row takes a faint ink wash (`.field-row`). Delete is its own row at the bottom, set apart, in warn with a trash icon, and still asks first. A detail panel shows its facts the same way (`FactRow`: icon, muted label, value on the right; overdue in warn), then notes, then its one filled action (ink, such as Mark done). Created dates are small muted text under the groups.
 
 ## Depth
 
