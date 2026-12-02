@@ -11,12 +11,13 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- Calm Accounts (FO): net worth headline that reconciles (assets − debt), Assets and Debt sections whose group subtotals add up, one row style, 600px desktop column, shared skeleton hook (PR #93).
+- Nothing open.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR in the v10 style: Bills next, then Goals, Caps, Transactions (Overview and Spending done, Accounts in review).
-2. FN-8 part 2, history by name, AE.
+1. Small-fixes bundle (one PR): task Notes box size, empty Due vs "None", Spending selected-row clip on desktop, Overview panels closing on back swipe, Bills using live buckets, release workflow hardening.
+2. Finance calm-down (FO), one screen per PR: Bills next, then Goals, Caps, Transactions (Overview, Spending, Accounts done).
+3. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
 
@@ -41,6 +42,7 @@ Last updated: Dec 2, 2026
 
 ## Recently done
 
+- Dec 2: calm Accounts merged (PR #93, v0.93): net worth reconciles with groups and Overview, quiet Stale with one summary line, hide errors shown in the panel, and on desktop the header sits in the 600px column so panels never cover its actions. Open: ~150 lines of dead non-overlay code in FinanceAccounts.tsx to remove.
 - Dec 2: calm Spending merged (PR #92, v0.92): honest week total (capped vs caps, plus everything spent), one row style, Manage at the bottom. Fixed two test-timing flakes along the way (headline swipe settle, Manage row scroll). Open from review: the selected-row highlight clips on desktop; an old bucket week bookmark without period= opens Month.
 - Dec 2: Tasks and Grocery polish merged (PR #91, v0.91): grouped edit sheets, fact-row detail panels, a separate Delete, and Due/Priority stacked.
 - Dec 2: swipeable Overview headline merged (PR #90, v0.90): five cards (net worth, cash, debt, spent, income) with scrubbable charts; the daily balance snapshot started recording.
