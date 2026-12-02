@@ -11,11 +11,11 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- PR #92, FO Spending: calm Spending screen with an honest week total (capped spent of caps; total includes uncapped and uncategorized, matches Transactions).
+- Calm Accounts (FO): net worth headline that reconciles (assets − debt), Assets and Debt sections whose group subtotals add up, one row style, 600px desktop column, shared skeleton hook (PR #93).
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR in the v10 style: Spending in review, then Accounts, Bills, Goals, Caps, Transactions.
+1. Finance calm-down (FO), one screen per PR in the v10 style: Bills next, then Goals, Caps, Transactions (Overview and Spending done, Accounts in review).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -30,7 +30,7 @@ Last updated: Dec 2, 2026
 - From #87 review, release workflow hardening (small): give the concurrency group the commit SHA so three quick merges can't drop a release; `shell: bash` and `persist-credentials: false`; skip unless the commit is really that PR's merge. Versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Bills still uses a fixed category list, Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.
-- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); Goals renders on the server, so switching to it waits with the old screen up; fold Overview's and Accounts' own skeleton gates onto the shared hook. Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
+- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); Goals renders on the server, so switching to it waits with the old screen up; fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 
 ## Waiting on Joe
 
@@ -41,6 +41,7 @@ Last updated: Dec 2, 2026
 
 ## Recently done
 
+- Dec 2: calm Spending merged (PR #92, v0.92): honest week total (capped vs caps, plus everything spent), one row style, Manage at the bottom. Fixed two test-timing flakes along the way (headline swipe settle, Manage row scroll). Open from review: the selected-row highlight clips on desktop; an old bucket week bookmark without period= opens Month.
 - Dec 2: Tasks and Grocery polish merged (PR #91, v0.91): grouped edit sheets, fact-row detail panels, a separate Delete, and Due/Priority stacked.
 - Dec 2: swipeable Overview headline merged (PR #90, v0.90): five cards (net worth, cash, debt, spent, income) with scrubbable charts; the daily balance snapshot started recording.
 - Dec 1: loading and depth merged (PR #89, v0.89): one reveal per screen, matching skeletons, quiet depth and glass, retry on failed loads, and the iPhone Due/Priority overlap fixed. Joe paced work down to save usage: no local full-suite runs, CI covers it.
