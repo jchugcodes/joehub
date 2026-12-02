@@ -7,7 +7,7 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { Sheet } from "../../components/Sheet";
-import { DeleteRow, FactRow, FieldGroup, FieldRow, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
+import { DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { LoadError, RefreshBar, TasksSkeleton, TextLine } from "../../components/Skeleton";
 import { useSkeletonPhase } from "../../components/SkeletonHold";
 import { readOverlayHold } from "../../lib/overlay-motion.mjs";
@@ -1056,15 +1056,7 @@ export default function TasksPage() {
                   <label className="block text-meta text-muted" htmlFor="task-notes">
                     Notes
                   </label>
-                  <textarea
-                    id="task-notes"
-                    value={draft.notes}
-                    onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-                    rows={2}
-                    enterKeyHint="next"
-                    placeholder="Add a note"
-                    className={`${BARE_FIELD} resize-none py-2.5`}
-                  />
+                  <NotesField id="task-notes" value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} enterKeyHint="next" />
                 </FieldRow>
               ) : null}
             </FieldGroup>
@@ -1087,15 +1079,26 @@ export default function TasksPage() {
                   Today
                 </button>
               ) : null}
-              <div className={ROW_WELL}>
+              <div className={`relative ${ROW_WELL}`}>
                 <input
                   id="task-due"
                   type="date"
                   value={draft.dueDate}
                   onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
                   enterKeyHint="next"
-                  className={WELL_FIELD}
+                  className={`peer ${WELL_FIELD} ${draft.dueDate ? "" : "text-transparent focus:text-ink"}`}
                 />
+                {/* An empty date field draws a blank well (iOS) or mm/dd/yyyy (desktop); say None like the other rows.
+                    The overlay ignores taps, so the native picker still opens, and it steps aside while the field has focus. */}
+                {draft.dueDate ? null : (
+                  <span
+                    aria-hidden="true"
+                    data-due-empty=""
+                    className="pointer-events-none absolute inset-y-0 left-0 flex items-center px-3 text-base text-muted peer-focus:hidden"
+                  >
+                    None
+                  </span>
+                )}
               </div>
             </FieldRow>
             <FieldRow inline>

@@ -308,6 +308,44 @@ test("editing a task works at phone and desktop widths", { timeout: 300000, skip
 
     assert.equal(await press(send, "Edit Pack the sample crate"), "yes");
     await waitFor(send, "document.getElementById('task-title') ? 'yes' : ''", "cancel sheet");
+    // An empty Due reads "None" in muted text, like Quantity, inside its well; the native field stays tappable
+    // underneath. Notes starts at four rows and grows with its text up to a cap, then scrolls.
+    const notesBox = `(() => { const n = document.getElementById("task-notes"); return JSON.stringify({ height: n.getBoundingClientRect().height, scroll: n.scrollHeight, client: n.clientHeight }); })()`;
+    const emptyDue = JSON.parse(
+      await evalPage(
+        send,
+        `(() => {
+          const due = document.getElementById("task-due");
+          const none = due.parentElement.querySelector("[data-due-empty]");
+          const well = due.getBoundingClientRect();
+          const mark = none ? none.getBoundingClientRect() : null;
+          const hit = mark ? document.elementFromPoint(mark.left + 8, (mark.top + mark.bottom) / 2) : null;
+          return JSON.stringify({
+            due: due.value,
+            text: none ? none.textContent.trim() : "",
+            shown: !!none && getComputedStyle(none).display !== "none",
+            muted: Boolean(none && none.classList.contains("text-muted") && getComputedStyle(none).color !== getComputedStyle(document.getElementById("task-title")).color),
+            inside: !!mark && mark.left >= well.left - 0.5 && mark.right <= well.right + 0.5 && mark.top >= well.top - 0.5 && mark.bottom <= well.bottom + 0.5,
+            tapsReachField: hit === due,
+            // The native empty text (mm/dd/yyyy on desktop) is hidden under "None" while the field isn't focused.
+            nativeHidden: getComputedStyle(due).color === "rgba(0, 0, 0, 0)",
+          });
+        })()`,
+      ),
+    );
+    assert.equal(emptyDue.due, "");
+    assert.equal(emptyDue.text, "None", JSON.stringify(emptyDue));
+    assert.ok(emptyDue.shown && emptyDue.inside && emptyDue.tapsReachField && emptyDue.nativeHidden && emptyDue.muted, JSON.stringify(emptyDue));
+    const emptyNotes = JSON.parse(await evalPage(send, notesBox));
+    assert.ok(emptyNotes.height >= 100, `notes start at about four rows: ${JSON.stringify(emptyNotes)}`);
+    await evalPage(send, fill({ "task-notes": Array.from({ length: 7 }, (_, i) => `Made-up line ${i + 1}`).join("\n") }));
+    const grown = JSON.parse(await evalPage(send, notesBox));
+    assert.ok(grown.height > emptyNotes.height + 40 && grown.scroll <= grown.client + 1, `notes grow with the text: ${JSON.stringify(grown)}`);
+    await evalPage(send, fill({ "task-notes": Array.from({ length: 40 }, (_, i) => `Made-up line ${i + 1}`).join("\n") }));
+    const capped = JSON.parse(await evalPage(send, notesBox));
+    assert.ok(capped.height <= 241 && capped.scroll > capped.client, `notes stop growing at the cap: ${JSON.stringify(capped)}`);
+    await evalPage(send, fill({ "task-due": "2026-11-21" }));
+    assert.equal(await evalPage(send, "document.querySelector('[data-due-empty]') ? 'yes' : 'no'"), "no");
     assert.equal(await evalPage(send, fill({ "task-title": "Do not keep edit" })), "Do not keep edit");
     assert.equal(await press(send, "Cancel"), "yes");
     await waitFor(send, "document.getElementById('task-title') ? '' : 'closed'", "cancel closed");

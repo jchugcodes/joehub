@@ -70,7 +70,11 @@ test("accounts read the overlay flag from context and never the public env name"
   const categories = readFileSync(new URL("components/FinanceCategory.tsx", root), "utf8");
   const css = readFileSync(new URL("app/globals.css", root), "utf8");
   const layout = readFileSync(new URL("app/layout.tsx", root), "utf8");
-  assert.match(accounts, /useOverlays\(\)/);
+  // The overlay flag is always on, so Accounts has only the overlay layout: no flag branch, no old Sheet or
+  // docked aside, and its panels and confirm are the shared ones.
+  assert.doesNotMatch(accounts, /overlayOn|useOverlays\(\)|<Sheet\b|<aside className="sticky top-2 w-\[420px\]/);
+  assert.match(accounts, /<OverlayPanel/);
+  assert.match(accounts, /<ConfirmDialog/);
   assert.match(accounts, /readOverlayHold\(search, useOverlayHolds\(\)\)/);
   assert.match(accounts, /text-left text-body text-ink/);
   assert.doesNotMatch(accounts, /overlay-flag/);

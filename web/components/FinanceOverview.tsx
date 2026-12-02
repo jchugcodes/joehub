@@ -185,7 +185,8 @@ export function FinanceOverview() {
   const [updated, setUpdated] = useState("");
   const [wide, setWide] = useState(false);
   const [message, setMessage] = useState("");
-  const [panel, setPanel] = useState<Panel>("");
+  // The open panel lives in the URL (?panel=flow), like Spending and Accounts, so the iPhone back swipe closes it.
+  const panel: Panel = search.get("panel") === "flow" ? "flow" : "";
   const [bills, setBills] = useState<BillsDue | null>(null);
   // True when the Bills figure lands after the rows are already on screen (then it fades in on its own).
   const [billsLate, setBillsLate] = useState(false);
@@ -411,6 +412,17 @@ export function FinanceOverview() {
       if (!navigator.onLine) setTone("offline");
       else gateRef.current?.fail();
     });
+  }
+
+  function setPanel(next: Panel) {
+    if (next === panel) return;
+    const params = new URLSearchParams(window.location.search);
+    if (next) params.set("panel", next);
+    else params.delete("panel");
+    const query = params.toString();
+    // A shallow history entry (Next keeps useSearchParams in sync), the way the range already uses replaceState:
+    // no server round trip, so it opens at once and still works offline.
+    window.history.pushState(null, "", query ? `/finance?${query}` : "/finance");
   }
 
   function chooseRange(next: Range) {

@@ -2288,7 +2288,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   store.financeCreateBill = async (body, now = Date.now(), key = "") => {
     if (key && idem.has(`bill:${key}`)) return idem.get(`bill:${key}`);
     billSeq += 1;
-    const result = createBill(bills, manualAccounts, body, now, billSeq);
+    const result = createBill(bills, manualAccounts, body, now, billSeq, categoryRows);
     if (result.status === 201) bills = result.bills;
     const stored = { status: result.status, body: result.body };
     if (key && result.status === 201) idem.set(`bill:${key}`, stored);
@@ -2296,7 +2296,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   };
   store.financePatchBill = async (id, body, now = Date.now()) => {
     const toggling = body && typeof body.paid === "boolean" && body.name == null && body.amountCents == null && body.dueDate == null;
-    const result = toggling ? setBillPaid(bills, rows, manualAccounts, id, body.paid, now) : patchBill(bills, rows, manualAccounts, id, body, now);
+    const result = toggling ? setBillPaid(bills, rows, manualAccounts, id, body.paid, now) : patchBill(bills, rows, manualAccounts, id, body, now, categoryRows);
     if (result.bills) bills = result.bills;
     if (result.rows) rows = result.rows;
     return { status: result.status, body: result.body };

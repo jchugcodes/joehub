@@ -4,7 +4,6 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const GROUPS = ["Overdue", "This week", "Later"];
 const RECURRENCES = new Set(["monthly", "weekly", "yearly"]);
-const CATEGORIES = new Set(["dining-out", "groceries", "transport", "subscriptions", "shopping", "utilities", "health-fitness", "fun", "school", "other"]);
 const LIABILITY = new Set(["credit card", "loan", "installment", "student"]);
 const STOPWORDS = new Set(["example", "the", "pos", "debit", "card", "payment", "purchase", "ach", "visa", "mastercard"]);
 const BILL_ID = /^bill-[A-Za-z0-9._:-]{1,70}$/;
@@ -239,11 +238,25 @@ export function billsSnapshot(bills, rows, accounts, now = Date.now()) {
   };
 }
 
+/**
+ * The buckets a bill may use: the live bucket list (the same one the transaction picker reads), less removed
+ * buckets. Hidden buckets still count, as they do for transactions. Callers without a list (older unit tests)
+ * fall back to the seed names.
+ */
+function liveBuckets(categories) {
+  if (!Array.isArray(categories)) return new Map(Object.entries(CATEGORY_NAMES));
+  const live = new Map();
+  for (const item of categories) {
+    if (item && item.slug && item.slug !== "uncategorized" && item.removed !== true) live.set(item.slug, item.name || item.slug);
+  }
+  return live;
+}
+
 function fail(detail, field) {
   return { ok: false, detail, field };
 }
 
-function readBill(body, accounts, fallback = {}) {
+function readBill(body, accounts, fallback = {}, categories = null) {
   const source = body && typeof body === "object" ? body : {};
   const name = String(source.name != null ? source.name : fallback.name || "").trim();
   if (!name) return fail("Name required.", "name");
@@ -255,15 +268,24 @@ function readBill(body, accounts, fallback = {}) {
   const recurrence = String(source.recurrence != null ? source.recurrence : fallback.recurrence || "");
   if (!RECURRENCES.has(recurrence)) return fail("Choose how often it repeats.", "recurrence");
   const category = source.category !== undefined ? source.category : fallback.category;
-  if (category != null && !CATEGORIES.has(category)) return fail("Choose a category.", "category");
+  // A new choice must be a live bucket. Keeping the bill's current one is fine even if that bucket was removed
+  // since, so an edit to the amount or date doesn't fail on a category Joe didn't touch.
+  if (category != null && category !== "" && category !== fallback.category && !liveBuckets(categories).has(category)) return fail("Choose a category.", "category");
   const accountId = String(source.accountId != null ? source.accountId : fallback.accountId || "");
   const account = accounts.find((item) => item.id === accountId);
   if (!account || account.hiddenFromNetWorth || account.closed || LIABILITY.has(account.type)) return fail("Choose an account.", "accountId");
   return { ok: true, draft: { name, amountCents: amount, dueDate: due, recurrence, category: category || null, accountId } };
 }
 
-export function createBill(bills, accounts, body, now = Date.now(), seq = 1) {
-  const parsed = readBill(body, accounts);
+/** A saved bill's category label from the live bucket list, so a new or renamed bucket reads right. */
+function named(view, categories) {
+  if (!view || !view.category || !Array.isArray(categories)) return view;
+  const name = liveBuckets(categories).get(view.category);
+  return name ? { ...view, categoryName: name } : view;
+}
+
+export function createBill(bills, accounts, body, now = Date.now(), seq = 1, categories = null) {
+  const parsed = readBill(body, accounts, {}, categories);
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, bills };
   const bill = {
     id: `bill-${now}-${seq}`,
@@ -274,15 +296,15 @@ export function createBill(bills, accounts, body, now = Date.now(), seq = 1) {
     createdAt: now,
     updatedAt: now,
   };
-  return { status: 201, body: presentBill(bill, [], accounts, detroitYmd(now)), bills: [...bills, bill] };
+  return { status: 201, body: named(presentBill(bill, [], accounts, detroitYmd(now)), categories), bills: [...bills, bill] };
 }
 
-export function patchBill(bills, rows, accounts, id, body, now = Date.now()) {
+export function patchBill(bills, rows, accounts, id, body, now = Date.now(), categories = null) {
   if (!BILL_ID.test(String(id || ""))) return { status: 404, body: { detail: "That bill is not here." }, bills, rows };
   const index = bills.findIndex((bill) => bill.id === id);
   if (index < 0) return { status: 404, body: { detail: "That bill is not here." }, bills, rows };
   const current = bills[index];
-  const parsed = readBill(body, accounts, current);
+  const parsed = readBill(body, accounts, current, categories);
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, bills, rows };
   let nextRows = rows;
   if (current.paid && parsed.draft.dueDate !== current.dueDate) {
@@ -296,7 +318,7 @@ export function patchBill(bills, rows, accounts, id, body, now = Date.now()) {
   const next = { ...current, ...parsed.draft, updatedAt: now };
   const copy = bills.slice();
   copy[index] = next;
-  return { status: 200, body: presentBill(next, nextRows, accounts, detroitYmd(now)), bills: copy, rows: nextRows };
+  return { status: 200, body: named(presentBill(next, nextRows, accounts, detroitYmd(now)), categories), bills: copy, rows: nextRows };
 }
 
 export function deleteBill(bills, id) {

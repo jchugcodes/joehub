@@ -195,6 +195,38 @@ test("spending week and month: headline first, rows add up, past weeks, bucket d
       const overflow = await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'fit' : String(document.documentElement.scrollWidth)");
       assert.equal(overflow, "fit", `width ${width}`);
     }
+
+    // Desktop: the selected row's highlight sits evenly around the row's content (12px each side, no clipping):
+    // nothing above it cuts the wash off, and the name isn't cut at the left edge.
+    await pointerClick(send, evalPage, "document.querySelector('[data-rows=\"month\"] [data-bucket-row=\"groceries\"] a')");
+    await waitFor(send, settled, "groceries panel 1280");
+    const wash = JSON.parse(await waitFor(send, `(() => {
+      const link = document.querySelector('[data-bucket-row="groceries"] a[data-selected="true"]');
+      if (!link) return "";
+      const row = link.getBoundingClientRect();
+      const li = link.parentElement.getBoundingClientRect();
+      const name = link.querySelector('.truncate');
+      const text = name.getBoundingClientRect();
+      const chevron = link.lastElementChild.getBoundingClientRect();
+      let clipped = false;
+      for (let node = link.parentElement; node && node !== document.body; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        if ((style.overflowX !== "visible" || style.clipPath !== "none") && (box.left > row.left + 0.5 || box.right < row.right - 0.5)) clipped = true;
+      }
+      const edge = document.elementFromPoint(row.left + 2, (row.top + row.bottom) / 2);
+      return JSON.stringify({
+        left: text.left - row.left, right: row.right - chevron.right, liLeft: li.left - row.left, liRight: row.right - li.right,
+        clipped, edgeIsRow: Boolean(edge && link.contains(edge)), nameFits: name.scrollWidth <= name.clientWidth + 1,
+        washed: getComputedStyle(link).backgroundColor !== "rgba(0, 0, 0, 0)",
+      });
+    })()`, "selected row 1280"));
+    assert.equal(wash.washed, true, JSON.stringify(wash));
+    assert.ok(Math.abs(wash.left - 12) <= 1 && Math.abs(wash.right - 12) <= 1, `even inset: ${JSON.stringify(wash)}`);
+    assert.ok(Math.abs(wash.liLeft - 12) <= 1 && Math.abs(wash.liRight - 12) <= 1, `wash reaches past the row's hairline evenly: ${JSON.stringify(wash)}`);
+    assert.equal(wash.clipped, false, JSON.stringify(wash));
+    assert.equal(wash.edgeIsRow, true, JSON.stringify(wash));
+    assert.equal(wash.nameFits, true, JSON.stringify(wash));
     ws.close();
   } finally {
     await stopProcess(chrome);
