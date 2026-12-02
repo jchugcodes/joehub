@@ -204,6 +204,8 @@ test("bills: due this week that reconciles with its groups and Overview, a row o
     await waitFor(send, `location.pathname === '/finance/bills' && !document.querySelector("[data-overlay='panel']") ? 'yes' : ''`, "closed");
 
     // Marking it paid from the row moves it to Paid and takes it out of the totals; unmarking puts it back.
+    // Closing the panel returns to the list, which can reload; wait for the row's check before tapping it.
+    await waitFor(send, `document.querySelector('[data-paid-check="${target}"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "row check back");
     await pointerClick(send, evalPage, `document.querySelector('[data-paid-check="${target}"]')`);
     await waitFor(send, `document.querySelector('[data-group="Paid"] [data-bill-row="${target}"]') ? 'yes' : ''`, "moved to Paid");
     const paid = JSON.parse(await evalPage(send, READ));
