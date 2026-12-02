@@ -11,11 +11,11 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- Nothing open.
+- FO Spending: calm Spending screen with an honest week total (PR link below once open).
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+1. Finance calm-down (FO), one screen per PR in the v10 style: Spending in review, then Accounts, Bills, Goals, Caps, Transactions.
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -26,7 +26,7 @@ Last updated: Dec 2, 2026
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
 - Nov 29, new story (now FO): Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. The direction is in `docs/FINANCE_DESIGN.md`.
-- From #86 review, for the Spending PR: uncapped buckets count in the week total, and uncategorized spending is left out of it. Now-unused code to remove: the fromOverview drill path, IncomeSpent's card branch, and the overview API's recent/previousWeek/nextWeek. Overview's panels don't close on a back swipe yet.
+- From #86 review, still open: the overview API's unused recent/previousWeek/nextWeek fields, and Overview's panels don't close on a back swipe yet.
 - From #87 review, release workflow hardening (small): give the concurrency group the commit SHA so three quick merges can't drop a release; `shell: bash` and `persist-credentials: false`; skip unless the commit is really that PR's merge. Versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Bills still uses a fixed category list, Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.

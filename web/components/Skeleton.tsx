@@ -89,22 +89,21 @@ export function OverviewSkeleton() {
   );
 }
 
-/** One bucket row: mark, name and figure, a muted line, and the thin bar. */
+/** One bucket row: name and figure, the thin bar, and a muted line. */
 function BreakdownBone() {
   return (
-    <div className="flex min-h-11 items-center gap-3 px-1 py-3">
-      <Circle size={40} />
+    <div className="flex min-h-[64px] items-center gap-3 border-b border-line py-3">
       <span className="min-w-0 flex-1">
         <Line size="body">
           <TextLine height={13} width="42%" />
-          <TextLine height={13} width={56} />
+          <TextLine height={13} width={88} />
         </Line>
-        <Line size="meta" className="mt-0.5 justify-end">
-          <TextLine height={10} width={96} />
-        </Line>
-        <span className="mt-2 block h-1.5 overflow-hidden rounded-full">
+        <span className="mt-2 block h-1 overflow-hidden rounded-full">
           <span className="skeleton-bone block h-full w-full rounded-full" />
         </span>
+        <Line size="meta" className="mt-1.5">
+          <TextLine height={10} width={96} />
+        </Line>
       </span>
       <span aria-hidden="true" className="h-4 w-4 shrink-0" />
     </div>
@@ -130,34 +129,35 @@ function TxnBone() {
 }
 
 /** Spending in its period: the month total and transactions, or the week with its arrows. */
+/** Spending's calm layout: the headline (label, big figure, thin bar, muted line), then bucket rows, then the quiet list. */
 export function SpendingSkeleton({ period = "month" }: { period?: string }) {
   return (
-    <div data-skeleton="spending" data-period={period} aria-busy="true" className="pb-8">
+    <div data-skeleton="spending" data-period={period} aria-busy="true" className="px-5 pb-8">
       {period === "week" ? (
-        <div className="mt-3">
-          <div className="flex items-center justify-between gap-2 px-2">
-            <span aria-hidden="true" className="h-11 w-11 shrink-0" />
-            <Line size="section" className="justify-center">
-              <TextLine height={17} width={132} />
+        <div className="-mx-3 mt-3 flex items-center justify-between gap-2">
+          <span aria-hidden="true" className="h-11 w-11 shrink-0" />
+          <span className="flex flex-col items-center">
+            <Line size="body" className="justify-center">
+              <TextLine height={13} width={96} />
             </Line>
-            <span aria-hidden="true" className="h-11 w-11 shrink-0" />
-          </div>
-          <span className="mt-1 flex h-9 items-center px-5">
-            <TextLine height={24} width={168} />
+            <Line size="meta" className="justify-center">
+              <TextLine height={10} width={64} />
+            </Line>
           </span>
+          <span aria-hidden="true" className="h-11 w-11 shrink-0" />
         </div>
-      ) : (
-        <div className="mx-5 mt-5 rounded-[22px] border border-line px-4 py-4">
-          <Line size="meta">
-            <TextLine height={12} width={112} />
-            <TextLine height={12} width={64} />
-          </Line>
-          <span className="mt-1 flex h-9 items-center">
-            <TextLine height={24} width={96} />
-          </span>
-        </div>
-      )}
-      <ul className="mt-4 px-4">
+      ) : null}
+      <div className={period === "week" ? "pt-3" : "pt-6"} data-skeleton-card="headline">
+        <Line size="meta">
+          <TextLine height={12} width={period === "week" ? 120 : 160} />
+        </Line>
+        <Block height={40} width={200} className="mt-2 block" />
+        <Block height={4} radius={2} className="mt-3 block" />
+        <Line size="meta" className="mt-2">
+          <TextLine height={10} width={200} />
+        </Line>
+      </div>
+      <ul className="mt-5 border-t border-line" data-skeleton-rows="4">
         <li><BreakdownBone /></li>
         <li><BreakdownBone /></li>
         <li><BreakdownBone /></li>
@@ -165,15 +165,10 @@ export function SpendingSkeleton({ period = "month" }: { period?: string }) {
       </ul>
       {period === "week" ? null : (
         <>
-          <div className="mt-2 flex h-11 items-end gap-4 overflow-hidden px-5">
-            <TextLine height={13} width={32} className="mb-3" />
-            <TextLine height={13} width={84} className="mb-3" />
-            <TextLine height={13} width={72} className="mb-3" />
-          </div>
-          <Line size="section" className="mt-4 px-5">
-            <TextLine height={17} width={120} />
+          <Line size="meta" className="mt-8">
+            <TextLine height={12} width={88} />
           </Line>
-          <div className="px-5">
+          <div className="mt-1 border-t border-line">
             <TxnBone />
             <TxnBone />
             <TxnBone />

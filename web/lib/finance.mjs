@@ -1648,7 +1648,8 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
     };
   });
   const uncategorized = pool.filter((row) => countsAsSpend(row) && !row.category).reduce((sum, row) => sum + spendCents(row), 0);
-  if (monthMode && uncategorized) {
+  // Uncategorized spending is a row in both periods, so the rows add up to the total.
+  if (uncategorized) {
     items.push({
       slug: "uncategorized",
       name: "Uncategorized",
@@ -1664,9 +1665,10 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
   }
   const budgetCents = items.reduce((sum, item) => sum + (Number.isInteger(item.capCents) ? item.capCents : 0), 0);
   const hidden = hiddenSlugSet(categories);
-  const spentCents = monthMode
-    ? pool.filter((row) => countsInTotals(row, hidden)).reduce((sum, row) => sum + spendCents(row), 0)
-    : items.reduce((sum, item) => sum + item.spentCents, 0);
+  // Everything spent this period (uncapped buckets and uncategorized included; hidden buckets stay out of every total).
+  const spentCents = pool.filter((row) => countsInTotals(row, hidden)).reduce((sum, row) => sum + spendCents(row), 0);
+  // Only spending in buckets that have a cap or estimate is compared against the caps total.
+  const cappedSpentCents = items.reduce((sum, item) => sum + (Number.isInteger(item.capCents) && item.capCents > 0 ? item.spentCents : 0), 0);
   const estimates = monthMode && saved !== true && items.some((item) => item.estimate);
   return {
     period: monthMode ? "month" : "week",
@@ -1674,9 +1676,12 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
     label: monthMode ? MONTH_NAMES[Number(today.slice(5, 7)) - 1] : start === weekStart(today) ? "This week" : weekLabel(start, today),
     aside: monthMode ? `Day ${month.day} of ${month.days}` : daysLeft(today, start) != null ? `${daysLeft(today, start)} days left` : "",
     spentCents,
+    cappedSpentCents,
     budgetCents,
     estimates,
-    budgetLabel: monthMode ? (budgetCents ? `of ${money(budgetCents)} budgeted${estimates ? " · estimates" : ""}` : "") : `of ${money(budgetCents)} caps`,
+    budgetLabel: monthMode
+      ? budgetCents ? `of ${money(budgetCents)} budgeted${estimates ? " · estimates" : ""}` : ""
+      : `spent · ${money(cappedSpentCents)} of ${money(budgetCents)} caps`,
     ...(monthMode ? {} : { thisWeek: current, previousWeek: addDays(start, -7), nextWeek: start === current ? null : addDays(start, 7) }),
     categories: items,
   };
