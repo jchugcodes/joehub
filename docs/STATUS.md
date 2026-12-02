@@ -11,7 +11,7 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- Calm Accounts (FO): net worth headline that reconciles (assets − debt), Assets and Debt sections whose group subtotals add up, one row style, 600px desktop column, shared skeleton hook. PR link in the session report.
+- Calm Accounts (FO): net worth headline that reconciles (assets − debt), Assets and Debt sections whose group subtotals add up, one row style, 600px desktop column, shared skeleton hook (PR #93).
 
 ## Up next
 
