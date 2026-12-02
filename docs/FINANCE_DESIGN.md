@@ -15,7 +15,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 7. **Accuracy is shown by things adding up.** Prefer a total that visibly reconciles ("$2,350 in · $1,126 spent = +$1,224") over more numbers. A row's figure matches the screen it opens.
 8. **No control that does nothing.** If a row can't go anywhere, it has no chevron. Unfinished features stay hidden.
 9. **Keep the machinery.** Loading skeletons, empty and error states with retry, offline banners, dark mode, and the production gates in `web/lib/live-pages.mjs` stay as they are.
-10. **One column width on desktop.** Overview, Spending, and Accounts are a single column up to 600px wide, with panels opening to their right. Bills and the other screens still use the full width and converge on this rule as each is rebuilt.
+10. **One column width on desktop.** Overview, Spending, and Accounts are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. Bills and the other screens still use the full width and converge on this rule as each is rebuilt.
 
 ## Screen by screen
 

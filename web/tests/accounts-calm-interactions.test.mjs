@@ -246,6 +246,16 @@ test("accounts: net worth that reconciles with its groups and Overview, a row op
     );
     assert.ok(sideBySide.panelLeft >= sideBySide.listRight - 1, JSON.stringify(sideBySide));
     assert.ok(sideBySide.panelRight <= sideBySide.width + 1, JSON.stringify(sideBySide));
+    // The header's Add sits in the same column, so the open panel never covers it, even pinned to the top after a scroll.
+    const addClear = JSON.parse(
+      await evalPage(
+        send,
+        "(() => { const add = document.querySelector(\"[aria-label='Add a manual account']\").getBoundingClientRect(); const panel = document.querySelector(\"[data-overlay='panel']\").getBoundingClientRect(); return JSON.stringify({ addRight: add.right, panelLeft: panel.left }); })()",
+      ),
+    );
+    assert.ok(addClear.addRight <= addClear.panelLeft, JSON.stringify(addClear));
+    await pressLabel(send, evalPage, "Add a manual account");
+    await waitFor(send, "(() => { const panel = document.querySelector(\"[data-overlay='panel']\"); return panel && panel.innerText.includes('Add account') && document.querySelector('input') === document.activeElement ? 'yes' : ''; })()", "desktop add with a panel open");
     assert.equal(await evalPage(send, fits), "fit");
   } finally {
     if (chrome) await stopProcess(chrome);

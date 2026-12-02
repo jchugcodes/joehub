@@ -1128,7 +1128,7 @@ export function FinanceSpending() {
 
   return (
     <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-ready={snapshot && !bones ? "true" : undefined} data-spending={rows.length ? "list" : snapshot ? "empty" : "loading"} data-plan={planOn ? (month?.saved ? "plan" : "estimate") : "none"} data-layout={wide ? "panel" : "sheet"} data-period={period}>
-      <header className="flex items-end justify-between gap-3 px-5 pt-2">
+      <header className="flex items-end justify-between gap-3 px-5 pt-2 lg:max-w-[600px]">
         <div className="min-w-0">
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Finance</h1>

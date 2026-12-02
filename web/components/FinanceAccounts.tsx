@@ -809,7 +809,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-from={fromMore ? "more" : "finance"} data-ready={showList || hold === "empty" ? "true" : skeletonOn && phase === "error" ? "error" : undefined} data-accounts={empty ? "empty" : "list"} data-layout={wide ? "panel" : "sheet"}>
       {wide || !selected || overlayOn ? (
         <>
-          <header className="flex items-center justify-between px-5 pt-2">
+          <header className="flex items-center justify-between px-5 pt-2 lg:max-w-[600px]">
             <div>
               {fromMore ? (
                 <Link href="/more#accounts" className="inline-flex min-h-11 items-center pr-2 text-body">

@@ -483,7 +483,7 @@ export function FinanceOverview() {
         ) : null}
       </div>
       <div className="relative">
-        <header className="flex items-center justify-between px-5 pb-1 pt-2">
+        <header className="flex items-center justify-between px-5 pb-1 pt-2 lg:max-w-[600px]">
           <p className="text-meta text-muted"><Wordmark /></p>
           <SettingsLink />
         </header>
