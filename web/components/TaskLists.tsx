@@ -114,7 +114,9 @@ export function TaskListMenu({
   }, [composing]);
   return (
     <div>
-      <span className="block text-meta font-medium" id="task-project-label">
+      <div className="flex min-h-11 items-center gap-3">
+      <span className="flex min-w-0 shrink-0 items-center gap-2 text-body text-muted" id="task-project-label">
+        <Icon name="list" size={18} />
         List
       </span>
       <button
@@ -124,15 +126,16 @@ export function TaskListMenu({
         aria-expanded={open}
         aria-labelledby="task-project-label"
         data-value={value}
-        className="mt-1 flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 text-left text-base"
+        className="ml-auto flex min-h-[44px] w-[9.5rem] min-w-0 shrink-0 items-center justify-between gap-2 rounded-xl bg-page px-3 text-left text-base"
         onClick={onToggle}
       >
-        <span className="flex min-w-0 items-center gap-3">
-          {value ? <Swatch color={lists.find((list) => list.id === value)?.color || null} /> : null}
+        <span className="flex min-w-0 items-center gap-2">
+          {value ? <Swatch color={lists.find((list) => list.id === value)?.color || null} size={12} /> : null}
           <span className="truncate">{label}</span>
         </span>
         <span aria-hidden="true" className="text-muted">▾</span>
       </button>
+      </div>
       {open ? (
         <div className="mt-2 rounded-xl border border-line bg-surface p-1" role="listbox" aria-label="Lists">
           <button type="button" className="flex min-h-11 w-full items-center px-3 text-left text-body" onClick={() => onPick("")}>

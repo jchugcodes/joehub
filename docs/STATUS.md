@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 1, 2026
+Last updated: Dec 2, 2026
 
 ## Where things stand
 
@@ -11,16 +11,16 @@ Last updated: Dec 1, 2026
 
 ## In review
 
-- FM, swipeable Overview headline (PR #90): five cards with scrubbable charts, and the daily balance snapshot starts recording. Net worth, cash and debt charts fill in from the day it ships.
+- TG: Tasks and Grocery polish (PR #91): grouped edit sheets, fact rows on the detail panels, a set-apart Delete row. Waiting on Joe's look at the preview.
 
 ## Up next
 
-1. TG: Tasks and Grocery polish (added Dec 1): more structure and weight in the sheets and panels.
-2. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
-3. FN-8 part 2, history by name, AE.
+1. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
 
+- From FM (#90) review: on Upstash the 'day before the range' lookup only reaches 31 days back, so after 6+ weeks away a 1W card can show "History starts" despite older history; the YTD/All MGET grows one key a day; the line runs straight across unrecorded months. Possible flaky browser test: "task overlay shows the detail, marks done, and pushes edit" failed once on #90 with no Tasks changes.
 - From FM: the Turso cutover must copy the Upstash `joehub:finance:balance:*` days (and `balance-first`) into `finance_blobs`, or the balance history restarts.
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
@@ -40,6 +40,7 @@ Last updated: Dec 1, 2026
 
 ## Recently done
 
+- Dec 2: swipeable Overview headline merged (PR #90, v0.90): five cards (net worth, cash, debt, spent, income) with scrubbable charts; the daily balance snapshot started recording.
 - Dec 1: loading and depth merged (PR #89, v0.89): one reveal per screen, matching skeletons, quiet depth and glass, retry on failed loads, and the iPhone Due/Priority overlap fixed. Joe paced work down to save usage: no local full-suite runs, CI covers it.
 - Dec 1: v10 brand and launch screen merged (PR #88): Tangerine color roles, tile mark and wordmark, new app icon, a launch screen with the version, and `docs/DESIGN_SYSTEM.md`. Joe chose a swipeable Overview headline (FM) to follow XL.
 - Nov 30: versioned releases merged (PR #87). v0.87 is the first release. Settings › About shows the version, what's new, and a link to the release notes.

@@ -167,6 +167,10 @@ test("task overlay shows the detail, marks done, and pushes edit", { skip, timeo
           text: root.innerText,
           pill: root.querySelector("[data-status]")?.textContent || "",
           meta: root.querySelector("[data-task-meta]")?.textContent || "",
+          facts: Object.fromEntries([...root.querySelectorAll("[data-fact]")].map((row) => [row.getAttribute("data-fact"), (row.querySelector("[data-fact-value]") || row).innerText.replace(/\\s+/g, " ").trim()])),
+          overdue: Boolean(root.querySelector("[data-fact='due'] [data-overdue='true']")),
+          groups: root.querySelectorAll("[data-field-group]").length,
+          markAfterFacts: Boolean(mark && root.querySelector("[data-field-group='facts']") && mark.getBoundingClientRect().top >= root.querySelector("[data-field-group='facts']").getBoundingClientRect().bottom),
           created: /Created /.test(root.innerText),
           mark: mark ? Math.round(mark.getBoundingClientRect().height) : 0,
           state: panel?.getAttribute("data-state") || "",
@@ -175,7 +179,16 @@ test("task overlay shows the detail, marks done, and pushes edit", { skip, timeo
       assert.equal(detail.title, "");
       assert.deepEqual(detail.headings, [TASK]);
       assert.equal(detail.pill, "To do");
-      assert.equal(detail.meta, "Errands · Medium · Due Nov 15");
+      // The facts read as rows (TG): status, list, due (overdue in warn once past), and priority, then notes.
+      assert.equal(detail.meta, "");
+      assert.deepEqual(Object.keys(detail.facts), ["status", "list", "due", "priority", "notes"]);
+      assert.equal(detail.facts.status, "To do");
+      assert.equal(detail.facts.list, "Errands");
+      assert.equal(detail.facts.due, "Nov 15 · Overdue");
+      assert.equal(detail.overdue, true);
+      assert.equal(detail.facts.priority, "Medium");
+      assert.equal(detail.groups, 2);
+      assert.equal(detail.markAfterFacts, true);
       assert.equal(detail.created, false);
       assert.match(detail.text, /Synthetic task\. Not a real errand\./);
       assert.ok(detail.mark >= 44, `mark done height ${detail.mark}`);
@@ -220,6 +233,7 @@ test("task overlay shows the detail, marks done, and pushes edit", { skip, timeo
             headings: [...document.querySelectorAll("[role='dialog'] h2")].map((node) => node.textContent || ""),
             pill: root.querySelector("[data-status]")?.textContent || "",
             meta: root.querySelector("[data-task-meta]")?.textContent || "",
+            facts: Object.fromEntries([...root.querySelectorAll("[data-fact]")].map((row) => [row.getAttribute("data-fact"), (row.querySelector("[data-fact-value]") || row).innerText.replace(/\\s+/g, " ").trim()])),
             created: /Created /.test(root.innerText),
             bot: bot?.getAttribute("data-bot") || "",
             progress: bot?.innerText || "",
@@ -230,7 +244,8 @@ test("task overlay shows the detail, marks done, and pushes edit", { skip, timeo
         assert.equal(poster.title, "");
         assert.deepEqual(poster.headings, ["Sketch the sample poster"]);
         assert.equal(poster.pill, "Doing");
-        assert.equal(poster.meta, "Home · High");
+        assert.equal(poster.meta, "");
+        assert.deepEqual(poster.facts, { status: "Doing", list: "Home", priority: "High" });
         assert.equal(poster.created, false);
         assert.equal(poster.bot, "Cela");
         assert.match(poster.progress, /Building sample list/);

@@ -159,13 +159,19 @@ test("grocery overlay shows the detail, keeps check-off, and pushes edit", { ski
           headings: [...document.querySelectorAll("[role='dialog'] h2")].map((node) => node.textContent || ""),
           pill: root.querySelector("[data-status]")?.textContent || "",
           meta: root.querySelector("[data-item-meta]")?.textContent || "",
+          facts: Object.fromEntries([...root.querySelectorAll("[data-fact]")].map((row) => [row.getAttribute("data-fact"), (row.querySelector("[data-fact-value]") || row).innerText.replace(/\\s+/g, " ").trim()])),
           notes: root.innerText.includes("Barista style if they have it"),
         });
       })()`));
       assert.equal(detail.title, "");
       assert.deepEqual(detail.headings, [ITEM]);
       assert.equal(detail.pill, "To get");
-      assert.equal(detail.meta, "1 carton · Dairy");
+      // TG: status, quantity, and section read as fact rows, then the notes.
+      assert.equal(detail.meta, "");
+      assert.deepEqual(Object.keys(detail.facts), ["status", "quantity", "section", "notes"]);
+      assert.equal(detail.facts.status, "To get");
+      assert.equal(detail.facts.quantity, "1 carton");
+      assert.equal(detail.facts.section, "Dairy");
       assert.equal(detail.notes, true);
       assert.equal(await evalPage(page.send, "document.querySelector(\"[data-item-detail='true'] button\")?.textContent.trim()"), "Check off");
 
@@ -235,8 +241,23 @@ test("grocery overlay shows the detail, keeps check-off, and pushes edit", { ski
           size: parseFloat(getComputedStyle(input).fontSize),
           heading: document.querySelector("[role='dialog'] h2")?.textContent || "",
           sheet: panel?.getAttribute("data-sheet") || "",
+          groups: [...panel.querySelectorAll("[data-field-group]")].map((group) => group.getAttribute("data-field-group")),
+          quantity: document.getElementById("grocery-quantity")?.value || "",
+          section: document.getElementById("grocery-section")?.value || "",
+          deleteRow: panel.querySelector("[data-delete-row]")?.innerText.trim() || "",
+          deleteBelow: (() => {
+            const remove = panel.querySelector("[data-delete-row]");
+            const amount = panel.querySelector("[data-field-group='amount']");
+            return Boolean(remove && amount && remove.getBoundingClientRect().top - amount.getBoundingClientRect().bottom >= 24);
+          })(),
         });
       })()`));
+      // TG: name and notes, then quantity and section, then Delete set apart in its own row.
+      assert.deepEqual(opened.groups, ["what", "amount", ""]);
+      assert.equal(opened.quantity, "1 carton");
+      assert.equal(opened.section, "Dairy");
+      assert.equal(opened.deleteRow, "Delete");
+      assert.equal(opened.deleteBelow, true);
       assert.equal(opened.value, ITEM);
       assert.equal(opened.mode, "text");
       assert.equal(opened.hint, "next");

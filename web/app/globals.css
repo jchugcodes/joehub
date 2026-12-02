@@ -246,6 +246,12 @@ html {
   box-shadow: var(--shadow-raised);
 }
 
+/* Field groups (Tasks and Grocery sheets and panels): a raised card whose rows are split by hairlines.
+   Fields inside are bare, so a focused row takes a faint ink wash instead of its own border. */
+.field-row:focus-within {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
 .row-selected {
   background: var(--selected-row);
   box-shadow: inset 0 0 0 1px var(--selected-row-line);

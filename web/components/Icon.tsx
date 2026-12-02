@@ -25,6 +25,13 @@ const paths: Record<string, string[]> = {
   utilities: ["M13 2L4 14h7l-1 8 9-12h-7z"],
   income: ["M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"],
   sun: [],
+  flag: ["M5 21V4M5 4h11l-2 4 2 4H5"],
+  trash: ["M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"],
+  list: ["M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"],
+  status: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8v4l3 2"],
+  hash: ["M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"],
+  aisle: ["M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"],
+  note: ["M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"],
 };
 
 export function Icon({

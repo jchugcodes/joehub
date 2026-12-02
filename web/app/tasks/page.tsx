@@ -7,11 +7,12 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { Sheet } from "../../components/Sheet";
+import { DeleteRow, FactRow, FieldGroup, FieldRow, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { LoadError, RefreshBar, TasksSkeleton, TextLine } from "../../components/Skeleton";
 import { useSkeletonPhase } from "../../components/SkeletonHold";
 import { readOverlayHold } from "../../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../../lib/skeleton-gate.mjs";
-import { ManageLists, TaskListMenu, listAccent, type TaskList } from "../../components/TaskLists";
+import { ManageLists, Swatch, TaskListMenu, listAccent, type TaskList } from "../../components/TaskLists";
 import { detroitCalendarDate } from "../../lib/detroit-date.mjs";
 import { nextPaletteColor, resolveTaskList } from "../../lib/list-display.mjs";
 import { Wordmark } from "../../components/Brand";
@@ -1018,122 +1019,129 @@ export default function TasksPage() {
         </aside>
       ) : null}
       {(() => {
+        const editingTask = sheet === "edit" ? tasks.find((task) => task.id === editingId) || null : null;
+        const created = editingTask ? createdLabel(editingTask.createdAt ?? Number.NaN) : "";
         const taskForm = (
-          <form id="task-form" className="space-y-5" onSubmit={save}>
-            {sheet === "edit" && !wide && !overlayOn ? (
-              <button type="button" className="flex min-h-11 min-w-11 items-center text-body font-medium text-warn disabled:opacity-50" onClick={() => setConfirmDelete(true)} disabled={offline}>
-                Delete
-              </button>
-            ) : null}
-            {sheet === "edit" && tasks.find((task) => task.id === editingId)?.bot ? (
-              <BotLine bot={tasks.find((task) => task.id === editingId)!.bot!} />
-            ) : null}
-            <div>
-            <label className="block text-meta font-medium" htmlFor="task-title">
-              Title
-            </label>
-            <input
-              id="task-title"
-              value={draft.title}
-              data-autofocus=""
-              onChange={(event) => {
-                setDraft({ ...draft, title: event.target.value });
-                if (titleError) setTitleError("");
-              }}
-              aria-invalid={titleError ? true : undefined}
-              aria-describedby={titleError ? "task-title-error" : undefined}
-              placeholder="What needs doing?"
-              inputMode="text"
-              enterKeyHint="next"
-              className="relative z-10 mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
-              autoComplete="off"
-            />
-            {titleError ? (
-              <p id="task-title-error" role="alert" className="mt-1 text-meta font-medium text-warn">
-                {titleError}
-              </p>
-            ) : null}
-            {sheet === "edit" && createdLabel(tasks.find((task) => task.id === editingId)?.createdAt ?? Number.NaN) ? (
-              <p className="mt-2 text-meta text-muted">{createdLabel(tasks.find((task) => task.id === editingId)?.createdAt ?? Number.NaN)}</p>
-            ) : null}
-            </div>
-            {!listOpen ? (<><div>
-            <label className="block text-meta font-medium" htmlFor="task-notes">
-              Notes
-            </label>
-            <textarea
-              id="task-notes"
-              value={draft.notes}
-              onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-              rows={3}
-              enterKeyHint="next"
-              className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
-            />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-            {/* Today sits on the label line, so the date field lines up with Priority beside it. */}
-            <div className="flex h-5 items-center justify-between gap-2">
-              <label className="block text-meta font-medium" htmlFor="task-due">
+          <form id="task-form" className="space-y-4" onSubmit={save}>
+            {editingTask?.bot ? <BotLine bot={editingTask.bot} /> : null}
+            <FieldGroup label="what">
+              <FieldRow>
+                <label className="block text-meta text-muted" htmlFor="task-title">
+                  Title
+                </label>
+                <input
+                  id="task-title"
+                  value={draft.title}
+                  data-autofocus=""
+                  onChange={(event) => {
+                    setDraft({ ...draft, title: event.target.value });
+                    if (titleError) setTitleError("");
+                  }}
+                  aria-invalid={titleError ? true : undefined}
+                  aria-describedby={titleError ? "task-title-error" : undefined}
+                  placeholder="What needs doing?"
+                  inputMode="text"
+                  enterKeyHint="next"
+                  className={`relative z-10 h-11 min-h-[44px] font-medium ${BARE_FIELD}`}
+                  autoComplete="off"
+                />
+                {titleError ? (
+                  <p id="task-title-error" role="alert" className="pb-1.5 text-meta font-medium text-warn">
+                    {titleError}
+                  </p>
+                ) : null}
+              </FieldRow>
+              {!listOpen ? (
+                <FieldRow>
+                  <label className="block text-meta text-muted" htmlFor="task-notes">
+                    Notes
+                  </label>
+                  <textarea
+                    id="task-notes"
+                    value={draft.notes}
+                    onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                    rows={2}
+                    enterKeyHint="next"
+                    placeholder="Add a note"
+                    className={`${BARE_FIELD} resize-none py-2.5`}
+                  />
+                </FieldRow>
+              ) : null}
+            </FieldGroup>
+            {!listOpen ? (
+            <FieldGroup label="when">
+            {/* One row each, label on the left and the value in a well on the right. Today sits on the Due row. */}
+            <FieldRow inline>
+              <label className={ROW_LABEL} htmlFor="task-due">
+                <Icon name="calendar" size={18} />
                 Due
               </label>
               {sheet === "edit" ? (
                 <button
                   type="button"
                   data-due-today="true"
-                  className="-my-3 -mr-2 min-h-11 min-w-11 px-2 text-meta font-medium text-accent disabled:opacity-50"
+                  className="-mx-1 min-h-11 min-w-11 px-2 text-meta font-medium text-accent disabled:opacity-50"
                   disabled={offline}
                   onClick={() => setDraft({ ...draft, dueDate: detroitCalendarDate(Date.now()) })}
                 >
                   Today
                 </button>
               ) : null}
-            </div>
-            <input
-              id="task-due"
-              type="date"
-              value={draft.dueDate}
-              onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
-              enterKeyHint="next"
-              className="mt-1 h-12 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
-            />
-            </div>
-            <div className="min-w-0">
-            <div className="flex h-5 items-center">
-              <label className="block text-meta font-medium" htmlFor="task-priority">
+              <div className={ROW_WELL}>
+                <input
+                  id="task-due"
+                  type="date"
+                  value={draft.dueDate}
+                  onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
+                  enterKeyHint="next"
+                  className={WELL_FIELD}
+                />
+              </div>
+            </FieldRow>
+            <FieldRow inline>
+              <label className={ROW_LABEL} htmlFor="task-priority">
+                <Icon name="flag" size={18} />
                 Priority
               </label>
-            </div>
-            <select
-              id="task-priority"
-              value={draft.priority}
-              onChange={(event) => setDraft({ ...draft, priority: event.target.value as Draft["priority"] })}
-              className="mt-1 h-12 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
-            >
-              <option value="">None</option>
-              <option>High</option>
-              <option>Medium</option>
-              <option>Low</option>
-            </select>
-            </div>
-            </div>
-            <div>
-            <label className="block text-meta font-medium" htmlFor="task-status">
-              Status
-            </label>
-            <select
-              id="task-status"
-              value={draft.status}
-              onChange={(event) => setDraft({ ...draft, status: event.target.value as Status })}
-              className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base"
-            >
-              <option>To do</option>
-              <option>Doing</option>
-              <option>Blocked</option>
-              {sheet === "edit" ? <option>Done</option> : null}
-            </select>
-            </div>
-            </>) : null}
+              <div className={ROW_WELL}>
+                <select
+                  id="task-priority"
+                  value={draft.priority}
+                  onChange={(event) => setDraft({ ...draft, priority: event.target.value as Draft["priority"] })}
+                  className={WELL_FIELD}
+                >
+                  <option value="">None</option>
+                  <option>High</option>
+                  <option>Medium</option>
+                  <option>Low</option>
+                </select>
+              </div>
+            </FieldRow>
+            </FieldGroup>
+            ) : null}
+            <FieldGroup label="where">
+            {!listOpen ? (
+            <FieldRow inline>
+              <label className={ROW_LABEL} htmlFor="task-status">
+                <Icon name="status" size={18} />
+                Status
+              </label>
+              <div className={ROW_WELL}>
+                <select
+                  id="task-status"
+                  value={draft.status}
+                  onChange={(event) => setDraft({ ...draft, status: event.target.value as Status })}
+                  className={WELL_FIELD}
+                >
+                  <option>To do</option>
+                  <option>Doing</option>
+                  <option>Blocked</option>
+                  {sheet === "edit" ? <option>Done</option> : null}
+                </select>
+              </div>
+            </FieldRow>
+            ) : null}
+            <div className="field-row px-4 py-1.5">
             <TaskListMenu
               value={draft.project}
               label={draft.project ? resolveTaskList(draft.project, lists).label : "None"}
@@ -1159,11 +1167,15 @@ export default function TasksPage() {
                 setManageError("");
               }}
             />
+            </div>
+            </FieldGroup>
+            {created && !listOpen ? <p data-created="" className="px-4 text-meta text-muted">{created}</p> : null}
             {formError ? (
               <p role="alert" className="text-meta font-medium text-warn">
                 {formError}
               </p>
             ) : null}
+            {sheet === "edit" && !wide && !overlayOn ? <DeleteRow onClick={() => setConfirmDelete(true)} disabled={offline} /> : null}
           </form>
         );
         const overlayBody = overlayHold === "error" ? (
@@ -1178,33 +1190,74 @@ export default function TasksPage() {
         ) : sheet === "edit" ? (
           <div className="px-5 py-4">
             {taskForm}
-            <button type="button" disabled={panelOffline} onClick={() => { if (!panelOffline) setConfirmDelete(true); }} className="mt-2 flex min-h-11 items-center text-body font-medium" style={{ color: "var(--ink)", opacity: panelOffline ? 0.4 : 1 }}>
-              Delete
-            </button>
+            <DeleteRow onClick={() => { if (!panelOffline) setConfirmDelete(true); }} disabled={panelOffline} />
           </div>
-        ) : selectedTask ? (
-          <div className="px-5 py-4" data-task-detail="true">
-            <span data-status={selectedTask.status} className="inline-flex shrink-0 rounded-full px-2.5 py-1 text-meta font-medium" style={{ color: STATUS_VAR[selectedTask.status] || "var(--muted)", backgroundColor: `color-mix(in srgb, ${STATUS_VAR[selectedTask.status] || "var(--muted)"} 8%, transparent)` }}>
-              {selectedTask.status}
-            </span>
-            {taskMeta(selectedTask, lists) ? <p data-task-meta="true" className="mt-2 text-meta text-muted">{taskMeta(selectedTask, lists)}</p> : null}
-            {overlayHold === "empty" ? <p className="mt-3 text-body text-muted" data-state="empty">No notes.</p> : selectedTask.notes ? <p className="mt-3 text-body">{selectedTask.notes}</p> : null}
+        ) : selectedTask ? (() => {
+          const today = detroitToday();
+          const list = selectedTask.project ? resolveTaskList(selectedTask.project, lists) : null;
+          const listColor = selectedTask.project ? lists.find((item) => item.id === selectedTask.project)?.color ?? null : null;
+          const overdue = Boolean(selectedTask.dueDate && selectedTask.status !== "Done" && selectedTask.dueDate < today);
+          const statusColor = STATUS_VAR[selectedTask.status] || "var(--muted)";
+          return (
+          <div className="space-y-4 px-5 py-4" data-task-detail="true">
+            <FieldGroup label="facts">
+              <FactRow icon="status" label="Status" fact="status">
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: statusColor }} />
+                <span data-status={selectedTask.status} className="font-medium">{selectedTask.status}</span>
+              </FactRow>
+              {list ? (
+                <FactRow icon="list" label="List" fact="list">
+                  <Swatch color={listColor} size={12} />
+                  <span className="truncate">{list.label}</span>
+                </FactRow>
+              ) : null}
+              {selectedTask.dueDate ? (
+                <FactRow icon="calendar" label="Due" fact="due">
+                  <span data-overdue={overdue ? "true" : undefined} className={overdue ? "font-medium text-warn" : ""}>
+                    {dueLabel(selectedTask.dueDate, today).replace(/^Due /, "")}
+                    {overdue ? " · Overdue" : ""}
+                  </span>
+                </FactRow>
+              ) : null}
+              {selectedTask.priority ? (
+                <FactRow icon="flag" label="Priority" fact="priority">
+                  {selectedTask.priority}
+                </FactRow>
+              ) : null}
+            </FieldGroup>
+            {overlayHold === "empty" ? (
+              <FieldGroup label="notes">
+                <p className="px-4 py-3 text-body text-muted" data-state="empty">No notes.</p>
+              </FieldGroup>
+            ) : selectedTask.notes ? (
+              <FieldGroup label="notes">
+                <div className="px-4 py-3" data-fact="notes">
+                  <p className="flex items-center gap-1.5 text-meta text-muted">
+                    <Icon name="note" size={14} />
+                    Notes
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-body text-ink">{selectedTask.notes}</p>
+                </div>
+              </FieldGroup>
+            ) : null}
             {selectedTask.bot ? <BotLine bot={selectedTask.bot} /> : null}
             <button
               type="button"
               disabled={panelOffline}
               onClick={() => void (selectedTask.status === "Done" ? reopenTask(selectedTask) : completeTask(selectedTask))}
-              className="mt-5 flex h-11 w-full items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-40"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-40"
             >
+              {selectedTask.status === "Done" ? null : <Icon name="check" size={18} />}
               {selectedTask.status === "Done" ? "Reopen" : "Mark done"}
             </button>
             {panelOffline ? (
-              <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+              <p role="status" data-state="offline" className="rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
                 You are offline.
               </p>
             ) : null}
           </div>
-        ) : null;
+          );
+        })() : null;
         const panel = (panelWide: boolean) => (
           <OverlayPanel
             wide={panelWide}
@@ -1221,7 +1274,7 @@ export default function TasksPage() {
                 <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : (
-              <button type="button" disabled={panelOffline} onClick={() => { if (selectedTask && !panelOffline) openEdit(selectedTask); }} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-ink"}`}>
+              <button type="button" disabled={panelOffline} onClick={() => { if (selectedTask && !panelOffline) openEdit(selectedTask); }} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-accent"}`}>
                 Edit
               </button>
             )}
