@@ -223,6 +223,8 @@ test("accounts: net worth that reconciles with its groups and Overview, a row op
     // Add is the header's one action and opens the add form.
     await pressLabel(send, evalPage, "Add a manual account");
     await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Add account') && document.querySelector('input') === document.activeElement ? 'yes' : ''", "add form");
+    // The sheet slides in; tap Cancel once it has arrived, not mid-slide.
+    await waitFor(send, "(() => { const sheet = document.querySelector('[data-sheet]'); if (!sheet) return ''; const host = sheet.closest(\"[data-overlay]\") || sheet; return host.getAnimations({ subtree: true }).some((a) => a.playState === 'running') ? '' : 'yes'; })()", "add form settled");
     await pressLabel(send, evalPage, "Cancel");
     await waitFor(send, "document.querySelector('[data-sheet]') ? '' : 'yes'", "add closed");
 
