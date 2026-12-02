@@ -110,7 +110,8 @@ test("the shared components carry the levels, so screens get depth without their
     "app/grocery/page.tsx": 2,
     // Accounts' hand-rolled confirm went with its dead non-overlay layout; it uses the shared ConfirmDialog.
     "components/FinanceAccounts.tsx": 0,
-    "components/FinanceBills.tsx": 1,
+    // Bills' hand-rolled confirm went the same way (FO).
+    "components/FinanceBills.tsx": 0,
     "components/OverlayPanel.tsx": 1,
   };
   for (const [file, count] of Object.entries(dialogs)) {
@@ -186,7 +187,7 @@ test("loading: skeletons fade in, content arrives in one reveal, and every live 
     "components/FinanceSpending.tsx": /className="reveal px-5" data-reveal="spending"/,
     "components/FinanceGoals.tsx": /className="reveal" data-reveal="goals"/,
     "components/FinanceAccounts.tsx": /data-reveal="accounts"/,
-    "components/FinanceBills.tsx": /className="reveal" data-reveal="bills"/,
+    "components/FinanceBills.tsx": /className="reveal px-5" data-reveal="bills"/,
   };
   for (const [file, pattern] of Object.entries(screens)) assert.match(read(file), pattern, file);
   assert.equal((read("app/more/settings/page.tsx").match(/className="reveal /g) || []).length, 2);

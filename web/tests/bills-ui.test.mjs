@@ -150,9 +150,14 @@ test("bills list, paid toggle, add, offline, and desktop panels", { skip }, asyn
     assert.equal(cooked.result?.success, true);
 
     await open(send, "/finance/bills", 390, 1400);
-    await waitFor(send, "document.body.innerText.includes('City Water (example)') && document.body.innerText.includes('2 days overdue') && document.body.innerText.includes('This week') && document.body.innerText.includes('Later') && document.body.innerText.includes('Annual membership (example)') ? 'yes' : ''", "list");
+    await waitFor(send, "document.body.innerText.includes('City Water (example)') && document.body.innerText.includes('2 days overdue') && document.body.innerText.includes('Due this week') && document.body.innerText.includes('Later this month') && document.body.innerText.includes('Annual membership (example)') ? 'yes' : ''", "list");
     assert.equal(await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'yes' : 'no'"), "yes");
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('[role=switch]')].filter((el) => el.getAttribute('aria-checked') === 'true').length"), 1);
+    // One bill is already paid this week: its check is on and it sits under Paid, out of the totals.
+    assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-paid-check]')].filter((el) => el.getAttribute('aria-checked') === 'true').length"), 1);
+    assert.equal(await evalPage(send, "document.querySelector('[data-group=\"Paid\"] [data-bill-row=\"bill-stream\"]') ? 'yes' : 'no'"), "yes");
+    // Nov 11: City Water overdue ($48.20) plus Phone and Lawn this week ($95.00).
+    assert.equal(await evalPage(send, "document.querySelector('[data-headline=\"due\"]').getAttribute('data-due')"), "14320");
+    assert.equal(await evalPage(send, "document.querySelector('[data-reconcile]').innerText.trim()"), "$95.00 this week + $48.20 overdue · $79.99 later this month");
     await shot(send, "B01-app.png");
 
     await open(send, "/finance/bills/bill-water", 390, 1100);
@@ -225,7 +230,7 @@ test("bills list, paid toggle, add, offline, and desktop panels", { skip }, asyn
     await shot(send, "B06-app.png");
     await pressLabel(send, evalPage, "Add");
     await waitFor(send, "document.body.innerText.includes('Can’t edit offline') ? 'yes' : ''", "offline edit");
-    await evalPage(send, "document.querySelector(\"[role='switch']\")?.click(); 'yes'");
+    await evalPage(send, "document.querySelector('[data-paid-check]')?.click(); 'yes'");
     await waitFor(send, "document.body.innerText.includes('Can’t edit offline') ? 'yes' : ''", "offline paid");
     await evalPage(send, "window.__realFetch = window.fetch; window.fetch = () => new Promise(() => {}); 'yes'");
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
@@ -241,11 +246,11 @@ test("bills list, paid toggle, add, offline, and desktop panels", { skip }, asyn
     await shot(send, "B07-offline.png");
 
     await open(send, "/finance/bills", 1280, 1200);
-    await waitFor(send, "document.body.innerText.includes('Select a bill') && document.body.innerText.includes('City Water (example)') ? 'yes' : ''", "desktop list");
+    await waitFor(send, "document.body.innerText.includes('City Water (example)') && !document.querySelector('[data-overlay=panel]') ? 'yes' : ''", "desktop list");
     assert.equal(await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'yes' : 'no'"), "yes");
     await shot(send, "B09-app.png");
     await pointerClick(send, evalPage, "document.querySelector(\"a[href*='bill-water']\")");
-    await waitFor(send, `document.body.innerText.includes('Recent payments') && document.body.innerText.includes('Select a bill') ? '' : document.body.innerText.includes('Recent payments') && ${overlaySettled} ? 'yes' : ''`, "desktop detail");
+    await waitFor(send, `document.body.innerText.includes('Recent payments') && ${overlaySettled} ? 'yes' : ''`, "desktop detail");
     await shot(send, "B10-app.png");
     await pressLabel(send, evalPage, "Add");
     await waitFor(send, "document.body.innerText.includes('Add a bill') && document.querySelector('[data-autofocus]') === document.activeElement ? 'yes' : ''", "desktop add");

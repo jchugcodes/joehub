@@ -6,7 +6,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 
 ## Principles
 
-1. **Each screen answers one question.** Overview: where do I stand? Spending: where is my money going? Accounts: what do I have and owe? Bills: what do I owe soon? Goals: am I on track? Transactions: what happened?
+1. **Each screen answers one question.** Overview: where do I stand? Spending: where is my money going? Accounts: what do I have and owe? Bills: what do I have to pay, and when? Goals: am I on track? Transactions: what happened?
 2. **The number that matters comes first.** One headline figure at the top in large, plain type. Everything else is smaller.
 3. **Detail is one tap away, not on the surface.** Charts, period pickers, history, and long lists live in the existing side panels (desktop) and sheets (phone), or on the screen the row leads to.
 4. **Quiet type instead of decoration.** No bordered cards around single figures, no colored dots, no badges unless they carry meaning. Hierarchy comes from size, weight, and the muted color. Hairline dividers separate rows.
@@ -15,7 +15,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 7. **Accuracy is shown by things adding up.** Prefer a total that visibly reconciles ("$2,350 in · $1,126 spent = +$1,224") over more numbers. A row's figure matches the screen it opens.
 8. **No control that does nothing.** If a row can't go anywhere, it has no chevron. Unfinished features stay hidden.
 9. **Keep the machinery.** Loading skeletons, empty and error states with retry, offline banners, dark mode, and the production gates in `web/lib/live-pages.mjs` stay as they are.
-10. **One column width on desktop.** Overview, Spending, and Accounts are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. Bills and the other screens still use the full width and converge on this rule as each is rebuilt.
+10. **One column width on desktop.** Overview, Spending, Accounts, and Bills are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. The other screens still use the full width and converge on this rule as each is rebuilt.
 
 ## Screen by screen
 
@@ -49,10 +49,14 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Loans stay collapsed past five, and student loans still collapse into one row that opens Debts where Debts is shown.
 - Behind a tap (unchanged): the account's panel with its balance, Stale or as-of, Hide from net worth (a failed change says so in the panel), and Recent transactions (each opens its detail); Edit and Delete for manual accounts; Add.
 
-**Bills**
-- Top: what is due this week, with overdue called out in red only when there is any.
-- Rows: one list in due order. The Paid switch stays on the row because marking paid is the main job.
-- Drop the bordered cards around Overdue, This week, and Later; use plain section labels. Monthly and yearly recurring cost goes in one muted line under the headline.
+**Bills** (rebuilt Dec 2, FO)
+- Answers "what do I have to pay, and when?" The title is Finance, like the other Finance screens, with Add as the header's one action. On desktop the column is 600px wide, with a bill's panel opening to its right; there is no empty "Select a bill" panel any more.
+- Top: one headline in Overview's style: a muted "Due this week" label, the big figure (unpaid bills due this week plus anything overdue), and one muted line that reconciles it: "$95.00 this week + $48.20 overdue · $79.99 later this month". With nothing overdue the first part is a count ("2 bills this week", or "Nothing due this week").
+- The figure is `billsDueSummary` from `web/lib/overview-rows.mjs`, the same function behind Overview's Bills row, so the two screens always agree (`web/lib/bills-view.mjs`).
+- Groups, each a muted label with its subtotal over hairline rows: Overdue, Due this week, Later this month (after this week, still this month), Later, and Paid. Overdue plus Due this week is the headline; Later this month is the figure in its line. When the week runs into next month, those days are this week. Paid bills (until their due week ends, when the next one takes their place) sit under Paid, "Not counted above", so marking one paid moves it there and out of every total.
+- One kind of row: a round paid check on the left (one tap marks it paid, ink when on, like a done task), then name and amount, one muted line ("Due Nov 13 · Monthly · Subscriptions · Everyday checking", or "2 days overdue · …", or "Paid Nov 9 · due Nov 12 · …"), chevron. Overdue stays muted in the row; one warn line under the headline sums it up ("1 bill overdue since Nov 9"), and the bill's panel shows its overdue days in warn.
+- Behind a tap: the bill's panel with its amount, status, the facts (Due, Repeats, Category, Paid from), the Paid switch, and Recent payments; Edit (with Delete at the bottom, which still asks); Add. The category picker uses the live buckets.
+- Gone from the surface: the bordered cards around each group, the colored category marks, and the Paid switch on every row (the check replaces it; the switch stays in the panel).
 
 **Goals**
 - Top: the monthly total going to goals.
