@@ -4,19 +4,28 @@
  * so the totals on Overview match the screens they link to.
  */
 
-/** This week's caps, summed the way Spending's week view sums them. */
+/**
+ * This week against its caps, the way Spending's week headline sums it: only buckets with a cap count,
+ * so "spent of caps" compares like with like. Uncapped and uncategorized spending is on Spending's week view.
+ */
 export function weekCapsSummary(caps) {
   const rows = Array.isArray(caps) ? caps : [];
   let spentCents = 0;
   let capCents = 0;
+  let totalCents = 0;
   const over = [];
   for (const cap of rows) {
     if (!cap) continue;
-    spentCents += Number.isInteger(cap.spentCents) ? cap.spentCents : 0;
-    if (Number.isInteger(cap.capCents)) capCents += cap.capCents;
+    const capped = Number.isInteger(cap.capCents) && cap.capCents > 0;
+    totalCents += Number.isInteger(cap.spentCents) ? cap.spentCents : 0;
+    if (capped) {
+      spentCents += Number.isInteger(cap.spentCents) ? cap.spentCents : 0;
+      capCents += cap.capCents;
+    }
     if (cap.state === "over") over.push({ name: cap.name, status: cap.status });
   }
-  return { spentCents, capCents, over };
+  // With no caps set, the row falls back to everything spent in its buckets this week.
+  return { spentCents, capCents, totalCents, over };
 }
 
 /** The words under the week row: what is over, or how long is left. */

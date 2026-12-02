@@ -11,21 +11,22 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- TG: Tasks and Grocery polish (PR #91): grouped edit sheets, fact rows on the detail panels, a set-apart Delete row. Waiting on Joe's look at the preview.
+- PR #92, FO Spending: calm Spending screen with an honest week total (capped spent of caps; total includes uncapped and uncategorized, matches Transactions).
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
+1. Finance calm-down (FO), one screen per PR in the v10 style: Spending in review, then Accounts, Bills, Goals, Caps, Transactions.
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
 
+- From TG (#91) review, small: the task Notes box shrank to 2 fixed rows (make it taller or resizable again); an empty Due well is blank while an empty Quantity says "None"; "Created …" hides while the list picker is open. Flaky-looking: the 44px sheet check (now allows 0.5px rounding) and the headline swipe test (timed out once on #91, passes locally).
 - From FM (#90) review: on Upstash the 'day before the range' lookup only reaches 31 days back, so after 6+ weeks away a 1W card can show "History starts" despite older history; the YTD/All MGET grows one key a day; the line runs straight across unrecorded months. Possible flaky browser test: "task overlay shows the detail, marks done, and pushes edit" failed once on #90 with no Tasks changes.
 - From FM: the Turso cutover must copy the Upstash `joehub:finance:balance:*` days (and `balance-first`) into `finance_blobs`, or the balance history restarts.
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
 - Nov 29, new story (now FO): Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. The direction is in `docs/FINANCE_DESIGN.md`.
-- From #86 review, for the Spending PR: uncapped buckets count in the week total, and uncategorized spending is left out of it. Now-unused code to remove: the fromOverview drill path, IncomeSpent's card branch, and the overview API's recent/previousWeek/nextWeek. Overview's panels don't close on a back swipe yet.
+- From #86 review, still open: the overview API's unused recent/previousWeek/nextWeek fields, and Overview's panels don't close on a back swipe yet.
 - From #87 review, release workflow hardening (small): give the concurrency group the commit SHA so three quick merges can't drop a release; `shell: bash` and `persist-credentials: false`; skip unless the commit is really that PR's merge. Versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Bills still uses a fixed category list, Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.
@@ -40,6 +41,7 @@ Last updated: Dec 2, 2026
 
 ## Recently done
 
+- Dec 2: Tasks and Grocery polish merged (PR #91, v0.91): grouped edit sheets, fact-row detail panels, a separate Delete, and Due/Priority stacked.
 - Dec 2: swipeable Overview headline merged (PR #90, v0.90): five cards (net worth, cash, debt, spent, income) with scrubbable charts; the daily balance snapshot started recording.
 - Dec 1: loading and depth merged (PR #89, v0.89): one reveal per screen, matching skeletons, quiet depth and glass, retry on failed loads, and the iPhone Due/Priority overlap fixed. Joe paced work down to save usage: no local full-suite runs, CI covers it.
 - Dec 1: v10 brand and launch screen merged (PR #88): Tangerine color roles, tile mark and wordmark, new app icon, a launch screen with the version, and `docs/DESIGN_SYSTEM.md`. Joe chose a swipeable Overview headline (FM) to follow XL.

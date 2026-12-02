@@ -555,7 +555,7 @@ test("overview ignores a week link, bills refresh on a later refresh, and spendi
     await waitFor(send, "document.querySelector('[data-week=\"2026-11-09\"]') && document.body.innerText.includes('This week') ? 'yes' : ''", "spending this week");
     assert.equal(await evalPage(send, "document.querySelector(\"[aria-label='Next week, unavailable']\")?.disabled ? 'yes' : 'no'"), "yes");
     await pressLabel(send, evalPage, "Previous week");
-    await waitFor(send, "document.querySelector('[data-week=\"2026-11-02\"]') && document.body.innerText.includes('Nov 2–8') && document.body.innerText.includes('$562.20') && document.body.innerText.includes('$76 over') ? 'yes' : ''", "previous week");
+    await waitFor(send, "document.querySelector('[data-week=\"2026-11-02\"]') && document.body.innerText.includes('Nov 2–8') && document.querySelector('[data-week-capped=\"51400\"][data-week-total=\"74057\"]') && document.body.innerText.includes('$740.57 spent in all') && document.body.innerText.includes('$76 over') ? 'yes' : ''", "previous week");
     assert.match(String(await evalPage(send, "location.search")), /week=2026-11-02/);
     await pressLabel(send, evalPage, "Next week");
     await waitFor(send, "document.querySelector('[data-week=\"2026-11-09\"]') && document.body.innerText.includes('This week') ? 'yes' : ''", "back to this week");

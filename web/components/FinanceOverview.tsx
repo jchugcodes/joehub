@@ -447,7 +447,7 @@ export function FinanceOverview() {
   const panelBody =
     openPanel === "flow" && overview?.flow ? (
       <div className="px-5 py-5" data-panel="flow">
-        <IncomeSpent flow={overview.flow} bare />
+        <IncomeSpent flow={overview.flow} />
       </div>
     ) : null;
 
@@ -560,7 +560,7 @@ export function FinanceOverview() {
                   <Row
                     name="week"
                     label={overview.label}
-                    value={week.capCents ? `${money(week.spentCents)} of ${money(week.capCents)}` : money(week.spentCents)}
+                    value={week.capCents ? `${money(week.spentCents)} of ${money(week.capCents)}` : `${money(week.totalCents)} spent`}
                     note={weekCapsNote(week, overview.daysLeft)}
                     alert={week.over.length > 0}
                     href={withClock("/finance/spending?period=week")}

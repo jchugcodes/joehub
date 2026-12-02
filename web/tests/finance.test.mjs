@@ -126,9 +126,13 @@ test("Detroit weeks, caps, month, and chart ranges come from the seed", () => {
   assert.equal(november.body.rows[4].payee, "Cafe Norte (example)");
   assert.equal(november.body.rows.at(-1).payee, "Riverside Cafe");
   const weekCategories = categoriesSnapshot(SEED_TRANSACTIONS, Date.parse("2026-11-11T13:30:00.000Z"), "week");
-  assert.equal(weekCategories.spentCents, 37603);
+  // The week total counts everything spent (uncapped buckets and the $9.40 uncategorized row included);
+  // only capped buckets count against the caps (FO, Dec 2).
+  assert.equal(weekCategories.spentCents, 38543);
+  assert.equal(weekCategories.cappedSpentCents, 31193);
+  assert.equal(weekCategories.budgetLabel, "spent · $311.93 of $390 caps");
   assert.equal(weekCategories.aside, "5 days left");
-  assert.equal(weekCategories.categories.some((cap) => cap.slug === "uncategorized"), false);
+  assert.equal(weekCategories.categories.find((cap) => cap.slug === "uncategorized")?.spentCents, 940);
   const all = chartFor(SEED_TRANSACTIONS, "2026-11-10", "All");
   assert.equal(all.kind, "net-worth");
   assert.equal(all.points[0], 2240000);

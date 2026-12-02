@@ -214,6 +214,8 @@ test("bucket sheets hide, rename, add, and remove on the spending tab", { timeou
 
     await fit(send, 390, 844);
     const openBuckets = "document.querySelector('[data-open-buckets]')";
+    // Buckets · Manage is a row at the bottom of Spending now, so scroll to it the way a person would.
+    await waitFor(send, `(() => { const el = ${openBuckets}; if (!el || el.disabled) return ''; el.scrollIntoView({ block: 'center' }); return 'yes'; })()`, "buckets row");
     await onScreen(send, openBuckets, "buckets");
     await pointerClick(send, evalPage, openBuckets);
     await waitFor(send, "document.querySelector('[data-buckets=\"list\"]') && document.querySelector(\"[data-overlay='panel'][data-state='open']\") ? 'yes' : ''", "bucket list");

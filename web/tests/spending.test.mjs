@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { SEED_CATEGORIES, categoriesSnapshot, countsAsSpend, installMemoryFinance, SEED_TRANSACTIONS, spendCents } from "../lib/finance.mjs";
+import { SEED_CATEGORIES, categoriesSnapshot, countsAsSpend, installMemoryFinance, SEED_TRANSACTIONS, spendCents, transactionsForWeek } from "../lib/finance.mjs";
+import { weekSplit, weekTotalLine } from "../lib/spending-week.mjs";
 import { financeTabs, isGatedPath } from "../lib/live-pages.mjs";
 import { OVER_FILL, categoryBar } from "../lib/spending-bars.mjs";
 import { spendingPath } from "../lib/spending-href.mjs";
@@ -32,7 +33,8 @@ test("the spending page reads this month from the finance APIs and edits through
   assert.doesNotMatch(ui, /\/api\/finance\/overview/);
   assert.match(ui, /\/api\/finance\/spending\/month/);
   assert.match(ui, /period === "week" \? "week" : "month"/);
-  assert.match(ui, /spentCents > 0/);
+  // Every row that carries spending is listed (a refund can leave a row below zero), so the rows add up to the headline.
+  assert.match(ui, /spentCents !== 0/);
   assert.match(ui, /SpendingSkeleton/);
   assert.match(ui, /data-state="empty"/);
   assert.match(ui, /data-state="offline"/);
@@ -143,7 +145,9 @@ test("an over row uses the negative token for its meta and a fill that is not a 
     if (!category.color) continue;
     assert.notEqual(over.color.toLowerCase(), String(category.color).toLowerCase());
   }
-  assert.equal(under.color.toLowerCase(), String(dining.color).toLowerCase());
+  // Since FO (Dec 2) bars are quiet: muted ink under a cap, never a bucket color; only over is loud.
+  assert.equal(under.color, "var(--muted)");
+  assert.equal(colors.has(under.color.toLowerCase()), false);
   const ui = readFileSync(new URL("components/FinanceSpending.tsx", root), "utf8");
   assert.match(ui, /data-row-meta=\{bar\.over \? "over" : "under"\}/);
   assert.match(ui, /style=\{bar\.over \? \{ color: "var\(--chart-negative\)" \} : undefined\}/);
@@ -273,4 +277,58 @@ test("the Spending week view can step back to a past week, never forward past th
   const viaStore = await store.financeCategories(now, "week", "2026-11-02");
   assert.equal(viaStore.weekStart, "2026-11-02");
   assert.equal(viaStore.spentCents, past.spentCents);
+});
+
+test("the week headline compares capped spending with caps, and the total reconciles with Transactions", () => {
+  const now = Date.parse("2026-11-20T12:00:00-05:00");
+  for (const week of ["2026-11-09", "2026-11-02"]) {
+    const snapshot = categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, week);
+    const capped = snapshot.categories.filter((item) => Number.isInteger(item.capCents) && item.capCents > 0);
+    const outside = snapshot.categories.filter((item) => !(Number.isInteger(item.capCents) && item.capCents > 0));
+    // Spent of caps: only buckets with a cap, against the sum of those caps.
+    assert.equal(snapshot.cappedSpentCents, capped.reduce((sum, item) => sum + item.spentCents, 0), week);
+    assert.equal(snapshot.budgetCents, capped.reduce((sum, item) => sum + item.capCents, 0), week);
+    // The total holds uncapped buckets and uncategorized spending too, and the rows add up to it.
+    assert.ok(outside.some((item) => item.slug === "utilities" && item.spentCents > 0), week);
+    assert.ok(outside.some((item) => item.slug === "uncategorized" && item.spentCents > 0), week);
+    assert.equal(snapshot.spentCents, snapshot.categories.reduce((sum, item) => sum + item.spentCents, 0), week);
+    // The same week on Transactions: every expense and refund, so transfers and income stay out.
+    const listed = transactionsForWeek(SEED_TRANSACTIONS, now, week).body.rows;
+    if (week === "2026-11-09") assert.ok(listed.some((row) => row.type === "transfer" || row.type === "income"), week);
+    assert.equal(snapshot.spentCents, listed.reduce((sum, row) => sum + spendCents(row), 0), week);
+    const split = weekSplit(snapshot);
+    assert.equal(split.totalCents, split.cappedSpentCents + split.outside.reduce((sum, item) => sum + item.spentCents, 0), week);
+    assert.equal(split.capsCents, snapshot.budgetCents, week);
+  }
+  const current = weekSplit(categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, "2026-11-09"));
+  assert.equal(current.cappedSpentCents, 31_193);
+  assert.equal(current.capsCents, 39_000);
+  assert.equal(current.totalCents, 38_543);
+  assert.equal(current.outsideCents, 7_350);
+  assert.equal(current.over, false);
+  assert.deepEqual(current.outside.map((item) => item.slug), ["utilities", "uncategorized"]);
+  assert.equal(current.capped.length, 5);
+  assert.equal(weekTotalLine(current), "$385.43 spent in all · $73.50 outside caps");
+  const past = weekSplit(categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, "2026-11-02"));
+  assert.equal(past.cappedSpentCents, 51_400);
+  assert.equal(past.totalCents, 74_057);
+  assert.equal(past.over, true);
+  // A week with no spending outside caps says so; a week with no caps has no line.
+  assert.equal(weekTotalLine({ capsCents: 100, totalCents: 50, cappedSpentCents: 50, outsideCents: 0 }), "Nothing spent outside caps");
+  assert.equal(weekTotalLine({ capsCents: 0, totalCents: 50, cappedSpentCents: 0, outsideCents: 50 }), "");
+});
+
+test("a hidden bucket stays out of the week total, the caps, and the rows", () => {
+  const now = Date.parse("2026-11-20T12:00:00-05:00");
+  const categories = SEED_CATEGORIES.map((item) => (item.slug === "dining-out" ? { ...item, hidden: true } : item));
+  const shown = categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, undefined, false, "2026-11-09");
+  const hidden = categoriesSnapshot(SEED_TRANSACTIONS, now, "week", undefined, categories, false, "2026-11-09");
+  const dining = shown.categories.find((item) => item.slug === "dining-out");
+  assert.equal(hidden.categories.some((item) => item.slug === "dining-out"), false);
+  assert.equal(hidden.spentCents, shown.spentCents - dining.spentCents);
+  assert.equal(hidden.cappedSpentCents, shown.cappedSpentCents - dining.spentCents);
+  assert.equal(hidden.budgetCents, shown.budgetCents - dining.capCents);
+  assert.equal(hidden.spentCents, hidden.categories.reduce((sum, item) => sum + item.spentCents, 0));
+  const listed = transactionsForWeek(SEED_TRANSACTIONS, now, "2026-11-09", "", categories).body.rows;
+  assert.equal(hidden.spentCents, listed.filter((row) => row.category !== "dining-out").reduce((sum, row) => sum + spendCents(row), 0));
 });

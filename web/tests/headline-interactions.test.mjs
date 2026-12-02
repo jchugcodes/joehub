@@ -162,6 +162,8 @@ test("the Overview headline swipes, remembers its card, and scrubs without swipi
     for (const x of [280, 220, 160, 100, 60]) await touch(send, "touchMove", x, numberY);
     await touch(send, "touchEnd", 60, numberY);
     await waitFor(send, "document.querySelector(\"[data-headline='cash']\") ? 'yes' : ''", "swiped to cash");
+    // Let the swipe's snap finish on Cash before the next tap, so a still-moving snap can't carry the dot tap back.
+    await waitFor(send, `(() => { const s = ${SCROLLER}; if (!s || Math.abs(s.scrollLeft - s.clientWidth) >= 2) { window.__snapAt = null; return ''; } const at = s.scrollLeft; if (window.__snapAt !== at) { window.__snapAt = at; return ''; } return 'yes'; })()`, "settled on cash");
 
     // A dot goes straight to its card.
     await pointerClick(send, evalPage, "document.querySelector('[data-dot=\"spent\"]')");

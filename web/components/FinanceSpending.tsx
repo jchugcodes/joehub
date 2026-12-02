@@ -5,11 +5,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, hiddenBucketsLabel, isRealYmd, money, removeBucketDetail, spendCents, weekLabel, weekStart } from "../lib/finance.mjs";
 import { showMonthBudget } from "../lib/live-pages.mjs";
-import { categoryBar } from "../lib/spending-bars.mjs";
+import { categoryBar, OVER_FILL } from "../lib/spending-bars.mjs";
+import { weekSplit, weekTotalLine } from "../lib/spending-week.mjs";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { CategoryMark } from "./CategoryMark";
-import { Detail as CategoryDrill, type CategoryDetail } from "./FinanceCategory";
+import { type CategoryDetail } from "./FinanceCategory";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
 import { useOverlayHolds, useOverlays, useProductionNav, useSkeletonHolds, useSkeletons } from "./LivePages";
@@ -38,8 +39,13 @@ type CategoryRow = {
 };
 
 type Snapshot = {
+  period?: string;
   label: string;
+  /** Everything spent this period: uncapped buckets and uncategorized included, hidden buckets left out. */
   spentCents: number;
+  /** Spending in buckets that have a cap or estimate: the part compared against budgetCents. */
+  cappedSpentCents?: number;
+  budgetCents?: number;
   weekStart?: string;
   thisWeek?: string;
   previousWeek?: string | null;
@@ -144,12 +150,10 @@ export function FinanceSpending() {
   const search = useSearchParams();
   const asOf = search.get("asOf") || "";
   const selectedId = search.get("txn") || "";
-  const requested = search.get("category") || "";
   const cat = search.get("cat") || "";
   const explicitPeriod = search.get("period");
   const weekParam = search.get("week") || "";
-  const period = explicitPeriod === "week" || explicitPeriod === "month" ? explicitPeriod : cat && weekParam ? "week" : "month";
-  const fromOverview = Boolean(cat) && explicitPeriod == null && Boolean(weekParam);
+  const period = explicitPeriod === "week" ? "week" : "month";
   const production = useProductionNav();
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
@@ -232,9 +236,13 @@ export function FinanceSpending() {
       const body = (await response.json()) as Snapshot & { month?: Month | null; transactions?: Txn[] };
       if (ticket !== loadTicket.current) return;
       setSnapshot({
+        period: "month",
         label: body.label,
         spentCents: body.spentCents,
+        cappedSpentCents: body.cappedSpentCents,
+        budgetCents: body.budgetCents,
         weekStart: body.weekStart,
+        aside: body.aside,
         budgetLabel: body.budgetLabel,
         categories: body.categories,
       });
@@ -311,7 +319,6 @@ export function FinanceSpending() {
   }, []);
 
   useEffect(() => {
-    if (fromOverview) return;
     if (skeletonOn && (hold === "skel" || hold === "error")) return;
     let gone = false;
     void load(`${asOf}|${revision}`).catch(() => {
@@ -322,7 +329,7 @@ export function FinanceSpending() {
     return () => {
       gone = true;
     };
-  }, [load, asOf, revision, skeletonOn, hold, fromOverview]);
+  }, [load, asOf, revision, skeletonOn, hold]);
 
   function retry() {
     setFailed(false);
@@ -360,7 +367,7 @@ export function FinanceSpending() {
     if (!weekId) return;
     const params = new URLSearchParams();
     if (asOf) params.set("asOf", asOf);
-    params.set("period", fromOverview || period === "week" ? "week" : "month");
+    params.set("period", period === "week" ? "week" : "month");
     let gone = false;
     void fetch(`/api/finance/weeks/${weekId}/categories/${encodeURIComponent(cat)}?${params.toString()}`, { cache: "no-store" })
       .then(async (response) => {
@@ -377,7 +384,7 @@ export function FinanceSpending() {
     return () => {
       gone = true;
     };
-  }, [cat, period, fromOverview, asOf, weekParam, snapshot?.weekStart, drillTick]);
+  }, [cat, period, asOf, weekParam, snapshot?.weekStart, drillTick]);
 
   useEffect(() => {
     if (!budgetsOpen || !overlayOn || !cat || period !== "month") return;
@@ -391,17 +398,14 @@ export function FinanceSpending() {
     router.push(hrefFor(search, patch), { scroll: false });
   }
 
-  const rows = (snapshot?.categories || [])
-    .filter((item) => item.spentCents > 0)
-    .sort((left, right) => right.spentCents - left.spentCents || (left.name < right.name ? -1 : 1));
+  const bySpend = (left: CategoryRow, right: CategoryRow) => right.spentCents - left.spentCents || (left.name < right.name ? -1 : 1);
+  // Rows that carry spending. Their figures add up to the headline total (hidden buckets are out of both).
+  const rows = (snapshot?.categories || []).filter((item) => item.spentCents !== 0).sort(bySpend);
   const spent = snapshot?.spentCents ?? 0;
   const listSpent = txns.reduce((sum, row) => sum + spendCents(row), 0);
   const planOn = showMonthBudget(production, month);
   const showBody = !bones && !showError && !showEmptyHold && Boolean(snapshot);
-  const active = rows.some((item) => item.slug === requested) ? requested : "";
-  const visible = txns.filter((row) => !active || (active === "uncategorized" ? !row.category : row.category === active));
   const selected = txns.find((row) => row.id === selectedId) || null;
-  const activeName = rows.find((item) => item.slug === active)?.name || "";
   const nextType = transfer ? "transfer" : selected?.type === "refund" ? "refund" : "expense";
   const nextCategory = transfer ? null : draftCategory || null;
   const nextPayee = draftPayee.trim().replace(/\s+/g, " ");
@@ -1031,13 +1035,6 @@ export function FinanceSpending() {
   if (weekParam) capsQuery.set("week", weekParam);
   capsQuery.set("from", "spending");
   const capsHref = `/finance/caps?${capsQuery.toString()}`;
-  const overviewBack = (() => {
-    const back = new URLSearchParams();
-    if (asOf) back.set("asOf", asOf);
-    if (weekParam) back.set("week", weekParam);
-    return `/finance?${back.toString()}`;
-  })();
-  const breakdown = period === "week" ? budgetRows : rows;
   // Week arrows work from the week in the URL, not the last week that loaded, so they never go dead mid-step.
   const thisWeek = snapshot?.thisWeek || (snapshot?.nextWeek === null && snapshot?.weekStart ? snapshot.weekStart : "");
   const urlWeek = isRealYmd(weekParam) ? weekStart(weekParam) : "";
@@ -1045,7 +1042,10 @@ export function FinanceSpending() {
   const previousWeek = shownWeek ? addDays(shownWeek, -7) : "";
   const nextWeek = shownWeek && thisWeek && shownWeek < thisWeek ? addDays(shownWeek, 7) : "";
   const weekFailed = period === "week" && failed && !offline;
-  const weekPending = period === "week" && !weekFailed && Boolean(shownWeek) && snapshot?.weekStart !== shownWeek;
+  // After a Week/Month switch the old period stays up, dimmed, until the new one lands (as a week step does).
+  const periodPending = Boolean(snapshot?.period) && snapshot?.period !== period;
+  const weekPending = period === "week" && !weekFailed && ((Boolean(shownWeek) && snapshot?.weekStart !== shownWeek) || periodPending);
+  const viewPending = weekPending || periodPending;
   const weekRange = (start: string) => (!start ? snapshot?.label || "" : start === thisWeek ? "This week" : weekLabel(start, thisWeek));
   function stepWeek(target: string) {
     setFailed(false);
@@ -1056,27 +1056,89 @@ export function FinanceSpending() {
     });
   }
 
-  if (fromOverview) {
+  const split = weekSplit(snapshot);
+  const weekHasCaps = split.capsCents > 0;
+  const headSpent = period === "week" && weekHasCaps ? split.cappedSpentCents : spent;
+  const headOf = period === "week" ? (weekHasCaps ? `of ${money(split.capsCents)} caps` : "") : planOn && month?.planCents != null ? `of ${money(month.planCents)} ${month.saved ? "plan" : "estimate"}` : "";
+  const headPercent = period === "week" ? (weekHasCaps ? Math.round((split.cappedSpentCents / split.capsCents) * 100) : null) : planOn && month?.percent != null ? month.percent : null;
+  const headOver = headPercent != null && headPercent > 100;
+  const headNote =
+    period === "week"
+      ? weekHasCaps ? weekTotalLine(split) : ""
+      : [headPercent != null ? `${headPercent}% used` : "", snapshot?.aside || ""].filter(Boolean).join(" · ");
+  const txnQuery = new URLSearchParams();
+  if (asOf) txnQuery.set("asOf", asOf);
+  if (snapshot?.weekStart) txnQuery.set("week", snapshot.weekStart);
+  const transactionsHref = `/finance/transactions?${txnQuery.toString()}`;
+
+  const bucketRow = (item: CategoryRow) => {
+    const bar = categoryBar(item, spent);
+    const capped = Boolean(item.capCents);
+    const note =
+      item.percent != null
+        ? `${item.percent}% · ${item.status}`
+        : item.slug === "uncategorized"
+          ? "Not in a bucket yet"
+          : period === "week"
+            ? "No cap"
+            : item.status || "";
+    const selectedRow = item.slug === cat;
     return (
-      <main className="finance-type min-w-0 text-ink" data-ready={drill ? "true" : undefined}>
-        <CategoryDrill category={drill} message={drillMessage} wide={false} backHref={overviewBack} backLabel="Back to overview" period="week" asOf={asOf} />
-      </main>
+      <li key={item.slug} data-bucket-row={item.slug} className="border-b border-line">
+        <Link
+          data-selected={selectedRow ? "true" : undefined}
+          href={hrefFor(search, (next) => { next.set("cat", item.slug); next.set("period", period); next.delete("txn"); })}
+          className={`flex min-h-[64px] items-center gap-3 py-3 text-ink hover:text-ink focus:text-ink ${selectedRow ? "row-selected -mx-3 rounded-xl px-3" : ""}`}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-body text-ink">{item.name}</span>
+              <span className="shrink-0 text-right text-body font-medium tabular-nums">
+                {money(item.spentCents)}
+                {capped ? <span className="font-normal text-muted"> of {money(item.capCents || 0)}{item.estimate ? " est." : ""}</span> : null}
+              </span>
+            </span>
+            <span className="mt-2 block h-1 overflow-hidden rounded-full bg-line">
+              <span data-bar={bar.mode} data-over={bar.over ? "true" : "false"} className="block h-full rounded-full" style={{ width: `${bar.width}%`, background: bar.color }} />
+            </span>
+            {note ? (
+              <span className={`mt-1.5 block text-meta ${bar.over ? "" : "text-muted"}`} data-row-meta={bar.over ? "over" : "under"} style={bar.over ? { color: "var(--chart-negative)" } : undefined}>
+                {note}
+              </span>
+            ) : null}
+          </span>
+          <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+        </Link>
+      </li>
     );
-  }
+  };
+
+  const manageRow = (
+    <li className="border-b border-line">
+      <button type="button" data-open-buckets="true" aria-label="Manage buckets" className="flex min-h-[64px] w-full items-center gap-3 py-3 text-left text-ink transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={openBuckets}>
+        <span className="min-w-0 flex-1">
+          <span className="block text-body text-ink">Buckets</span>
+          <span className="mt-0.5 block text-meta text-muted">Add, rename, hide, or remove</span>
+        </span>
+        <span className="shrink-0 text-body font-medium text-accent">Manage</span>
+        <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+      </button>
+    </li>
+  );
 
   return (
-    <main className="finance-type min-w-0 text-ink" data-ready={snapshot && !bones ? "true" : undefined} data-spending={rows.length ? "list" : snapshot ? "empty" : "loading"} data-plan={planOn ? (month?.saved ? "plan" : "estimate") : "none"} data-layout={wide ? "panel" : "sheet"} data-period={period}>
+    <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-ready={snapshot && !bones ? "true" : undefined} data-spending={rows.length ? "list" : snapshot ? "empty" : "loading"} data-plan={planOn ? (month?.saved ? "plan" : "estimate") : "none"} data-layout={wide ? "panel" : "sheet"} data-period={period}>
       <header className="flex items-end justify-between gap-3 px-5 pt-2">
         <div className="min-w-0">
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Finance</h1>
         </div>
         {period === "month" ? (
-          <button type="button" className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-finance-primary transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={() => openBudgets()}>
+          <button type="button" className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-accent transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={() => openBudgets()}>
             Edit budgets
           </button>
         ) : (
-          <Link href={capsHref} className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-finance-primary">
+          <Link href={capsHref} className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-accent">
             Edit caps
           </Link>
         )}
@@ -1084,24 +1146,15 @@ export function FinanceSpending() {
       <div className="mt-3">
         <FinanceTabs />
       </div>
-      <div className="px-5">
-        <button type="button" data-open-buckets="true" aria-label="Manage buckets" className="flex min-h-11 w-full items-center justify-between gap-3 text-body text-ink transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={openBuckets}>
-          <span className="font-medium">Buckets</span>
-          <span className="inline-flex items-center gap-1 font-medium text-finance-primary">
-            Manage
-            <Icon name="chevron" size={16} className="shrink-0" />
-          </span>
-        </button>
-      </div>
-      <div data-period-track="true" className="mx-4 mt-1 grid h-11 grid-cols-2 rounded-full border border-line bg-surface p-1" role="group" aria-label="Budget period">
-        {(["week", "month"] as const).map((item) => (
-          <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-ink text-page" : "text-ink"}`} onClick={() => go((next) => next.set("period", item))}>
-            {item === "week" ? "Week" : "Month"}
-          </button>
-        ))}
-      </div>
-      <div className={wide && overlayOn && (selectedId || cat || budgetsOpen || bucketsOpen) ? "flex min-w-0 items-start" : "min-w-0"}>
-        <div className="min-w-0 flex-1">
+      <div className={wide && overlayOn && (selectedId || cat || budgetsOpen || bucketsOpen) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+        <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
+          <div data-period-track="true" className="mx-5 mt-4 grid h-11 grid-cols-2 rounded-full border border-line bg-surface p-1" role="group" aria-label="Budget period">
+            {(["week", "month"] as const).map((item) => (
+              <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-ink text-page" : "text-ink"}`} onClick={() => go((next) => next.set("period", item))}>
+                {item === "week" ? "Week" : "Month"}
+              </button>
+            ))}
+          </div>
           {skeletonOn && refreshing && snapshot ? <RefreshBar /> : null}
           {offline ? (
             <p role="status" data-state="offline" className="mx-5 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
@@ -1112,146 +1165,144 @@ export function FinanceSpending() {
           {showError ? <LoadError onRetry={retry} /> : null}
           {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No spending this month.</p> : null}
           {showBody ? (
-            <div className="reveal" data-reveal="spending">
-              {period === "month" ? (
-                <section className="mx-5 mt-5 rounded-[22px] border border-line px-4 py-4" data-month-spent={spent}>
-                  <div className="flex items-baseline justify-between gap-3 text-meta">
-                    <p className="font-medium text-ink">Spent this month</p>
-                    {month?.label ? <p className="text-muted">{month.label}</p> : null}
+            <div className="reveal px-5" data-reveal="spending">
+              <div
+                data-week={period === "week" ? (weekFailed ? "" : snapshot?.weekStart || "") : undefined}
+                data-week-wanted={period === "week" ? shownWeek : undefined}
+                aria-busy={viewPending || undefined}
+              >
+              {period === "week" ? (
+                <div className="mt-3 flex items-center justify-between gap-2 -mx-3" data-week-nav="true">
+                  <button type="button" aria-label="Previous week" disabled={!previousWeek} className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40" onClick={() => previousWeek && stepWeek(previousWeek)}>
+                    <Icon name="back" size={18} />
+                  </button>
+                  <div className="min-w-0 text-center">
+                    <h2 className="text-body font-medium">{weekFailed || weekPending ? weekRange(shownWeek) : snapshot?.label}</h2>
+                    {!weekFailed && !weekPending && snapshot?.aside ? <p className="text-meta text-muted">{snapshot.aside}</p> : null}
                   </div>
-                  <p className="mt-1 font-medium text-ink">
-                    <span className="text-title">{money(spent)}</span>
-                    {planOn && month?.planCents != null ? <span className="text-body font-normal text-muted"> of {money(month.planCents)} {month.saved ? "plan" : "estimate"}</span> : null}
-                  </p>
-                  {planOn && month?.percent != null ? <p className="mt-2 text-meta text-muted">{month.percent}% used</p> : null}
-                  {hiddenLabel ? (
-                    <button type="button" data-hidden-buckets={buckets.filter((item) => item.hidden).length} className="mt-1 inline-flex min-h-11 items-center text-meta text-muted" onClick={openBuckets}>
-                      {hiddenLabel}
-                    </button>
-                  ) : null}
-                </section>
+                  <button type="button" aria-label={nextWeek ? "Next week" : "Next week, unavailable"} disabled={!nextWeek} className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40" onClick={() => nextWeek && stepWeek(nextWeek)}>
+                    <Icon name="chevron" size={18} />
+                  </button>
+                </div>
+              ) : null}
+              {weekFailed ? (
+                <LoadError onRetry={retry} />
               ) : (
-                <div className="mt-3" data-week={weekFailed ? "" : snapshot?.weekStart || ""} data-week-wanted={shownWeek} aria-busy={weekPending || undefined}>
-                  <div className="flex items-center justify-between gap-2 px-2">
-                    <button
-                      type="button"
-                      aria-label="Previous week"
-                      disabled={!previousWeek}
-                      className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40"
-                      onClick={() => previousWeek && stepWeek(previousWeek)}
-                    >
-                      <Icon name="back" size={18} />
-                    </button>
-                    <div className="min-w-0 text-center">
-                      <h2 className="text-section font-medium">{weekFailed || weekPending ? weekRange(shownWeek) : snapshot?.label}</h2>
-                      {!weekFailed && !weekPending && snapshot?.aside ? <p className="text-meta text-muted">{snapshot.aside}</p> : null}
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={nextWeek ? "Next week" : "Next week, unavailable"}
-                      disabled={!nextWeek}
-                      className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40"
-                      onClick={() => nextWeek && stepWeek(nextWeek)}
-                    >
-                      <Icon name="chevron" size={18} />
-                    </button>
-                  </div>
-                  {weekFailed ? null : (
-                    <p className={`mt-1 px-5 text-title font-medium ${weekPending ? "opacity-50" : ""}`}>
-                      {money(spent)} {snapshot?.budgetLabel ? <span className="text-body font-normal text-muted">{snapshot.budgetLabel}</span> : null}
+                <div className={viewPending ? "opacity-50" : undefined}>
+                  <section
+                    className={period === "week" ? "pt-3" : "pt-6"}
+                    data-headline-spending={period}
+                    data-month-spent={period === "month" ? spent : undefined}
+                    data-week-total={period === "week" ? split.totalCents : undefined}
+                    data-week-capped={period === "week" ? split.cappedSpentCents : undefined}
+                    data-week-caps={period === "week" ? split.capsCents : undefined}
+                  >
+                    <p className="text-meta text-muted">
+                      {period === "week" ? (weekHasCaps ? "Spent against caps" : "Spent this week") : `Spent this month${month?.label ? ` · ${month.label}` : ""}`}
                     </p>
+                    <p className="mt-2 leading-none tabular-nums text-ink">
+                      <span className="text-ui-40 font-normal tracking-tight">{money(headSpent)}</span>
+                      {headOf ? <span className="text-body text-muted"> {headOf}</span> : null}
+                    </p>
+                    {headPercent != null ? (
+                      <span className="mt-3 block h-1 overflow-hidden rounded-full bg-line" data-head-bar={headOver ? "over" : "under"}>
+                        <span className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, headPercent))}%`, background: headOver ? OVER_FILL : "var(--muted)" }} />
+                      </span>
+                    ) : null}
+                    {headNote ? (
+                      <p className="mt-2 text-meta text-muted" data-head-note="true">
+                        {headNote}
+                      </p>
+                    ) : null}
+                    {period === "month" && hiddenLabel ? (
+                      <button type="button" data-hidden-buckets={buckets.filter((item) => item.hidden).length} className="inline-flex min-h-11 items-center text-meta text-muted" onClick={openBuckets}>
+                        {hiddenLabel}
+                      </button>
+                    ) : null}
+                  </section>
+                  {period === "week" ? (
+                    <>
+                      {split.capped.length ? (
+                        <ul className="mt-5 border-t border-line" aria-label="Capped buckets" data-rows="capped">
+                          {split.capped.map(bucketRow)}
+                        </ul>
+                      ) : null}
+                      {split.outside.length ? (
+                        <>
+                          <h3 className="mt-6 flex items-baseline justify-between gap-3 text-meta text-muted">
+                            <span>Outside caps</span>
+                            <span className="tabular-nums">{money(split.outsideCents)}</span>
+                          </h3>
+                          <ul className="mt-1 border-t border-line" aria-label="Outside caps" data-rows="outside">
+                            {split.outside.map(bucketRow)}
+                          </ul>
+                        </>
+                      ) : null}
+                      {!split.capped.length && !split.outside.length ? <p className="py-16 text-center text-body" data-state="empty">No spending this week.</p> : null}
+                      <ul className="mt-6 border-t border-line">
+                        <li className="border-b border-line">
+                          <Link href={transactionsHref} data-week-transactions="true" className="flex min-h-[64px] items-center gap-3 py-3 text-ink hover:text-ink focus:text-ink">
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-body text-ink">Transactions</span>
+                              <span className="mt-0.5 block text-meta text-muted">Every row for {snapshot?.label === "This week" ? "this week" : snapshot?.label}</span>
+                            </span>
+                            <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+                          </Link>
+                        </li>
+                        {manageRow}
+                      </ul>
+                    </>
+                  ) : (
+                    <>
+                      {rows.length ? (
+                        <ul className="mt-5 border-t border-line" aria-label="Buckets this month" data-rows="month">
+                          {rows.map(bucketRow)}
+                        </ul>
+                      ) : (
+                        <p className="py-16 text-center text-body" data-state="empty">No spending this month.</p>
+                      )}
+                      <ul className={rows.length ? "" : "border-t border-line"}>{manageRow}</ul>
+                      {rows.length ? (
+                        <section className="mt-8" data-list-spent={listSpent}>
+                          <h2 className="flex items-baseline justify-between gap-3 text-meta text-muted">
+                            <span>Transactions</span>
+                            <span className="tabular-nums">{txns.length}</span>
+                          </h2>
+                          {txns.length ? (
+                            <ul className="mt-1 border-t border-line">
+                              {txns.map((row) => (
+                                <li key={row.id}>
+                                  <button
+                                    type="button"
+                                    data-txn={row.id}
+                                    aria-current={overlayOn && row.id === selectedId ? "true" : undefined}
+                                    className={`flex min-h-11 w-full items-center gap-3 border-b border-line py-2.5 text-left text-ink hover:text-ink focus:text-ink ${overlayOn && row.id === selectedId ? "row-selected" : ""}`}
+                                    onClick={() => go((next) => next.set("txn", row.id))}
+                                  >
+                                    <CategoryMark category={row.uncategorized ? "uncategorized" : row.category} type={row.type} />
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block truncate text-body">{row.payee}</span>
+                                      <span className="block text-meta text-muted">
+                                        {row.meta}
+                                        {row.corrected ? <span className="ml-1.5 text-meta font-medium text-accent">Corrected</span> : null}
+                                        {row.uncategorized && !row.meta.includes("Uncategorized") ? <span className="ml-1.5 text-meta">· Uncategorized</span> : null}
+                                      </span>
+                                    </span>
+                                    <span className={`shrink-0 text-body font-medium tabular-nums ${row.amountCents > 0 ? "text-gain" : ""}`}>{txnMoney(row.amountCents)}</span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="py-16 text-center text-body" data-state="empty">No transactions this month.</p>
+                          )}
+                        </section>
+                      ) : null}
+                    </>
                   )}
                 </div>
               )}
-              {weekFailed ? (
-                <LoadError onRetry={retry} />
-              ) : breakdown.length ? (
-                <ul className={`mt-4 px-4 ${weekPending ? "opacity-50" : ""}`}>
-                  {breakdown.map((item) => {
-                    const bar = categoryBar(item, spent);
-                    return (
-                      <li key={item.slug} data-selected={item.slug === cat ? "true" : undefined} className={item.slug === cat ? "row-selected rounded-2xl" : ""}>
-                        <Link href={hrefFor(search, (next) => { next.set("cat", item.slug); next.set("period", period); next.delete("txn"); })} className="flex min-h-11 items-center gap-3 px-1 py-3">
-                          <CategoryMark category={item.slug} />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-baseline justify-between gap-3">
-                              <span className="min-w-0 truncate text-body font-medium">{item.name}</span>
-                              <span className="shrink-0 text-right text-body font-medium">
-                                {money(item.spentCents)}
-                                {item.capCents ? <span className="font-normal text-muted"> of {money(item.capCents)}{item.estimate ? " estimate" : ""}</span> : null}
-                              </span>
-                            </span>
-                            {item.percent != null ? (
-                              <span className={`mt-0.5 block text-right text-meta ${bar.over ? "" : "text-muted"}`} data-row-meta={bar.over ? "over" : "under"} style={bar.over ? { color: "var(--chart-negative)" } : undefined}>
-                                {item.percent}% · {item.status}
-                              </span>
-                            ) : item.status ? (
-                              <span className="mt-0.5 block text-right text-meta text-muted">{item.status}</span>
-                            ) : null}
-                            <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-line">
-                              <span data-bar={bar.mode} data-over={bar.over ? "true" : "false"} className="block h-full rounded-full" style={{ width: `${bar.width}%`, background: bar.color }} />
-                            </span>
-                          </span>
-                          <Icon name="chevron" size={16} className="shrink-0 text-muted" />
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="px-5 py-16 text-center text-body" data-state="empty">No spending this month.</p>
-              )}
-              {period === "month" && rows.length ? (
-                <section className="mt-2" data-list-spent={listSpent} data-filter={active || "all"}>
-                  <div className="finance-tab-row w-full min-w-0 overflow-x-auto" role="group" aria-label="Category">
-                    <div className="flex w-max min-w-full gap-4 px-5">
-                      {[{ slug: "", name: "All" }, ...rows].map((item) => {
-                        const pressed = (item.slug || "") === active;
-                        return (
-                          <button
-                            key={item.slug || "all"}
-                            type="button"
-                            aria-pressed={pressed}
-                            className={`min-h-11 min-w-11 shrink-0 border-b-[2.5px] px-1 text-body text-ink ${pressed ? "border-brand font-semibold" : "border-transparent font-medium"}`}
-                            onClick={() => go((next) => (item.slug ? next.set("category", item.slug) : next.delete("category")))}
-                          >
-                            {item.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <h2 className="mt-4 px-5 text-section font-medium">Transactions</h2>
-                  {visible.length ? (
-                    <ul className="px-5">
-                      {visible.map((row) => (
-                        <li key={row.id}>
-                          <button
-                            type="button"
-                            data-txn={row.id}
-                            aria-current={overlayOn && row.id === selectedId ? "true" : undefined}
-                            className={`flex min-h-11 w-full items-center gap-3 border-b border-line py-2.5 text-left text-ink hover:text-ink focus:text-ink ${overlayOn && row.id === selectedId ? "row-selected" : ""}`}
-                            onClick={() => go((next) => next.set("txn", row.id))}
-                          >
-                            <CategoryMark category={row.uncategorized ? "uncategorized" : row.category} type={row.type} />
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-body font-medium">{row.payee}</span>
-                              <span className="block text-meta text-muted">
-                                {row.meta}
-                                {row.corrected ? <span className="ml-1 rounded bg-accent/10 px-1.5 py-0.5 text-meta font-medium text-accent">Corrected</span> : null}
-                                {row.uncategorized && !row.meta.includes("Uncategorized") ? <span className="ml-1 rounded bg-table-header px-1.5 py-0.5 text-meta font-medium text-muted">Uncategorized</span> : null}
-                              </span>
-                            </span>
-                            <span className={`text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{txnMoney(row.amountCents)}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="px-5 py-16 text-center text-body" data-state="empty">No {activeName} this month.</p>
-                  )}
-                </section>
-              ) : null}
+              </div>
             </div>
           ) : null}
         </div>

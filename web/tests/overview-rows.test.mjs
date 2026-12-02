@@ -5,7 +5,7 @@ import { anyCents, billsDueNote, billsDueParts, billsDueSummary, billsStale, BIL
 
 const NOW = Date.parse("2026-11-10T15:00:00-05:00");
 
-test("week row sums every bucket and names what is over", () => {
+test("week row sums capped buckets against their caps and names what is over", () => {
   const caps = [
     { name: "Groceries", spentCents: 10_800, capCents: 12_000, state: "near", status: "$12 left" },
     { name: "Dining Out", spentCents: 9_200, capCents: 8_000, state: "over", status: "$12 over" },
@@ -13,8 +13,14 @@ test("week row sums every bucket and names what is over", () => {
     { name: "Fun", spentCents: 0, capCents: null, state: "none", status: "No estimate" },
   ];
   const summary = weekCapsSummary(caps);
-  assert.equal(summary.spentCents, 26_410);
+  // Bills & Utilities has no cap, so its $64.10 is not counted against the caps.
+  assert.equal(summary.spentCents, 20_000);
   assert.equal(summary.capCents, 20_000);
+  // The fallback total counts every bucket, capped or not.
+  assert.equal(summary.totalCents, 26_410);
+  const noCaps = weekCapsSummary([caps[2], caps[3]]);
+  assert.equal(noCaps.capCents, 0);
+  assert.equal(noCaps.totalCents, 6_410);
   assert.deepEqual(summary.over, [{ name: "Dining Out", status: "$12 over" }]);
   assert.equal(weekCapsNote(summary, 6), "Dining Out $12 over");
   const twoOver = weekCapsSummary([...caps, { name: "Shopping", spentCents: 9_000, capCents: 7_500, state: "over", status: "$15 over" }]);
@@ -22,15 +28,16 @@ test("week row sums every bucket and names what is over", () => {
   assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), 6), "6 days left");
   assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), 1), "1 day left");
   assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), null), "");
-  assert.deepEqual(weekCapsSummary(undefined), { spentCents: 0, capCents: 0, over: [] });
+  assert.deepEqual(weekCapsSummary(undefined), { spentCents: 0, capCents: 0, totalCents: 0, over: [] });
 });
 
 test("week row matches the Spending week view it links to", () => {
   const body = overview(SEED_TRANSACTIONS, NOW, "", "YTD").body;
   const spending = categoriesSnapshot(SEED_TRANSACTIONS, NOW, "week");
   const summary = weekCapsSummary(body.caps);
-  assert.equal(summary.spentCents, spending.spentCents);
+  assert.equal(summary.spentCents, spending.cappedSpentCents);
   assert.equal(summary.capCents, spending.budgetCents);
+  assert.ok(summary.spentCents < spending.spentCents, "the week total also holds uncapped and uncategorized spending");
 });
 
 test("cash flow is income minus spending for the current month, and it adds up", () => {

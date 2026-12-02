@@ -1,4 +1,8 @@
-/** Bar for one spending row. A cap or estimate fills against that amount. Otherwise the bar is that row's share of the period, and it is never marked over. */
+/**
+ * Bar for one spending row. A cap or estimate fills against that amount. Otherwise the bar is that row's share of the period, and it is never marked over.
+ * Since FO (Dec 2), fills are quiet: muted ink against a cap, the lighter inactive tone for a share, and warn only when over.
+ * Bucket colors stay a data palette for the marks; they no longer color the bars.
+ */
 
 // --chart-negative is the warn role (true red). The over fill is a darker step of it, so a full bar reads as one block of attention, stays distinct from the warn text beside it, and never matches a category color.
 export const OVER_FILL = "color-mix(in srgb, var(--chart-negative) 80%, black)";
@@ -13,7 +17,7 @@ export function categoryBar(item, periodSpent) {
       mode: "estimate",
       width: Math.min(100, Math.max(0, percent)),
       over,
-      color: over ? OVER_FILL : item.color || "var(--muted)",
+      color: over ? OVER_FILL : "var(--muted)",
     };
   }
   const spent = Number.isInteger(periodSpent) && periodSpent > 0 ? periodSpent : 0;
@@ -23,6 +27,6 @@ export function categoryBar(item, periodSpent) {
     mode: "share",
     width: share,
     over: false,
-    color: (item && item.color) || "var(--muted)",
+    color: "var(--inactive)",
   };
 }

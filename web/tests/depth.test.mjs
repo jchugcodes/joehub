@@ -181,7 +181,7 @@ test("loading: skeletons fade in, content arrives in one reveal, and every live 
     "app/tasks/page.tsx": /className="reveal mt-4 space-y-4" data-reveal="tasks"/,
     "app/grocery/page.tsx": /className="reveal" data-reveal="grocery"/,
     "components/FinanceOverview.tsx": /className="reveal min-w-0 flex-1 px-5 pb-10 lg:max-w-\[600px\]" data-reveal="overview"/,
-    "components/FinanceSpending.tsx": /className="reveal" data-reveal="spending"/,
+    "components/FinanceSpending.tsx": /className="reveal px-5" data-reveal="spending"/,
     "components/FinanceGoals.tsx": /className="reveal" data-reveal="goals"/,
     "components/FinanceAccounts.tsx": /data-reveal="accounts"/,
     "components/FinanceBills.tsx": /className="reveal" data-reveal="bills"/,
