@@ -97,6 +97,8 @@ test("late in the day in Detroit still counts as that day", () => {
 
 test("nothing due, an empty list, and a bill with no amount", () => {
   assert.equal(billsDueLine(billsView([], "2026-11-11"), money), "Nothing due this week");
+  // Overdue with nothing else due this week drops the zero week part.
+  assert.equal(billsDueLine({ due: { overdueCents: 4_820, weekCents: 0, soon: 1 }, laterMonthCents: 0 }, money), "$48.20 overdue");
   assert.deepEqual(billsView(undefined, "2026-11-11").sections, []);
   const view = billsView([{ id: "bill-x", group: "This week", dueDate: "2026-11-12", amountCents: null, paid: false }], "2026-11-11");
   assert.equal(view.due.dueCents, 0);
@@ -106,7 +108,7 @@ test("nothing due, an empty list, and a bill with no amount", () => {
 test("each row's muted line: due or overdue, cadence, bucket, account", () => {
   const { snapshot } = screen(MID_MONTH, "2026-11-11T17:00:00Z");
   const find = (id) => snapshot.bills.find((item) => item.id === id);
-  assert.equal(billLine(find("bill-yesterday"), snapshot.today, "Utilities"), "1 day overdue · Monthly · Utilities · Example checking");
+  assert.equal(billLine(find("bill-yesterday"), snapshot.today, "Utilities"), "1 day overdue · Monthly · Utilities");
   assert.equal(billLine(find("bill-today"), snapshot.today, "Uncategorized"), "Due Nov 11 · Monthly · Example checking");
   assert.equal(billLine(find("bill-paid-early"), snapshot.today, ""), "Paid Nov 11 · due Nov 20 · Monthly · Example checking");
   assert.equal(billLine({ ...find("bill-next-month"), dueDate: "2027-01-15", recurrence: "yearly" }, snapshot.today, ""), "Due Jan 15, 2027 · Yearly · Example checking");

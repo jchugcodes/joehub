@@ -79,7 +79,7 @@ function cadence(recurrence) {
 
 /**
  * A row's one muted line: when it is due (or paid), how often it repeats, the bucket, and the account it is
- * paid from. Overdue stays muted here as "N days overdue"; one warn line under the headline sums it up.
+ * paid from when there is no bucket. Overdue stays muted here as "N days overdue"; one warn line under the headline sums it up.
  */
 export function billLine(bill, today, categoryName) {
   const parts = [];
@@ -87,8 +87,9 @@ export function billLine(bill, today, categoryName) {
   else if (bill.group === "Overdue" && bill.overdueDays > 0) parts.push(bill.overdueDays === 1 ? "1 day overdue" : `${bill.overdueDays} days overdue`);
   else parts.push(`Due ${billDay(bill.dueDate, today)}`);
   parts.push(cadence(bill.recurrence));
+  // The bucket, or the account when there is no bucket, so the line fits on a phone. The panel shows both.
   if (categoryName && categoryName !== "Uncategorized") parts.push(categoryName);
-  if (bill.accountName) parts.push(bill.accountName);
+  else if (bill.accountName) parts.push(bill.accountName);
   return parts.join(" · ");
 }
 
@@ -96,7 +97,8 @@ export function billLine(bill, today, categoryName) {
 export function billsDueLine(view, money) {
   const { due } = view;
   const parts = [];
-  if (due.overdueCents) parts.push(`${money(due.weekCents)} this week + ${money(due.overdueCents)} overdue`);
+  if (due.overdueCents && due.weekCents) parts.push(`${money(due.weekCents)} this week + ${money(due.overdueCents)} overdue`);
+  else if (due.overdueCents) parts.push(`${money(due.overdueCents)} overdue`);
   else if (!due.soon) parts.push("Nothing due this week");
   else parts.push(due.soon === 1 ? "1 bill this week" : `${due.soon} bills this week`);
   if (view.laterMonthCents) parts.push(`${money(view.laterMonthCents)} later this month`);
