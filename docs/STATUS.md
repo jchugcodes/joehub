@@ -11,7 +11,7 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- FO Spending: calm Spending screen with an honest week total (PR link below once open).
+- PR #92, FO Spending: calm Spending screen with an honest week total (capped spent of caps; total includes uncapped and uncategorized, matches Transactions).
 
 ## Up next
 
