@@ -11,7 +11,7 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- PR #92, FO Spending: calm Spending screen with an honest week total (capped spent of caps; total includes uncapped and uncategorized, matches Transactions).
+- Nothing open.
 
 ## Up next
 
@@ -41,6 +41,7 @@ Last updated: Dec 2, 2026
 
 ## Recently done
 
+- Dec 2: calm Spending merged (PR #92, v0.92): honest week total (capped vs caps, plus everything spent), one row style, Manage at the bottom. Fixed two test-timing flakes along the way (headline swipe settle, Manage row scroll). Open from review: the selected-row highlight clips on desktop; an old bucket week bookmark without period= opens Month.
 - Dec 2: Tasks and Grocery polish merged (PR #91, v0.91): grouped edit sheets, fact-row detail panels, a separate Delete, and Due/Priority stacked.
 - Dec 2: swipeable Overview headline merged (PR #90, v0.90): five cards (net worth, cash, debt, spent, income) with scrubbable charts; the daily balance snapshot started recording.
 - Dec 1: loading and depth merged (PR #89, v0.89): one reveal per screen, matching skeletons, quiet depth and glass, retry on failed loads, and the iPhone Due/Priority overlap fixed. Joe paced work down to save usage: no local full-suite runs, CI covers it.
