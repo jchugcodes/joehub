@@ -11,7 +11,7 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- TG: Tasks and Grocery polish (PR link in the PR list): grouped edit sheets, fact rows on the detail panels, a set-apart Delete row. Waiting on Joe's look at the preview.
+- TG: Tasks and Grocery polish (PR #91): grouped edit sheets, fact rows on the detail panels, a set-apart Delete row. Waiting on Joe's look at the preview.
 
 ## Up next
 
