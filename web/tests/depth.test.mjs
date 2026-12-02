@@ -108,7 +108,8 @@ test("the shared components carry the levels, so screens get depth without their
   const dialogs = {
     "app/tasks/page.tsx": 1,
     "app/grocery/page.tsx": 2,
-    "components/FinanceAccounts.tsx": 1,
+    // Accounts' hand-rolled confirm went with its dead non-overlay layout; it uses the shared ConfirmDialog.
+    "components/FinanceAccounts.tsx": 0,
     "components/FinanceBills.tsx": 1,
     "components/OverlayPanel.tsx": 1,
   };
@@ -118,6 +119,7 @@ test("the shared components carry the levels, so screens get depth without their
     assert.equal((text.match(/scrim scrim-enter fixed inset-0 z-50/g) || []).length, count, `${file} scrims`);
     assert.equal((text.match(/dialog-enter /g) || []).length, count, `${file} dialogs settle in`);
   }
+  assert.match(read("components/FinanceAccounts.tsx"), /<ConfirmDialog title="Delete this account\?"/);
   const transactions = read("components/FinanceTransactions.tsx");
   assert.match(transactions, /scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center/);
   assert.match(transactions, /aria-label="Reset to Ledger\?" className="sheet-enter /);

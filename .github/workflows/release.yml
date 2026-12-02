@@ -4,8 +4,9 @@ name: release
 # v0.<pull request number> and publishes a GitHub release with the commit's
 # plain-words message as the notes. The app reads the same number from the same
 # commit at build time (web/lib/version.mjs), so Settings and the release agree.
-# A direct push with no pull request number is skipped. A tag that already
-# exists is left alone, so a re-run does nothing.
+# A direct push with no pull request number is skipped, and so is a commit
+# GitHub doesn't list as that pull request's merge (a message that only quotes a
+# number). A tag that already exists is left alone, so a re-run does nothing.
 
 "on":
   push:
@@ -14,8 +15,10 @@ name: release
 permissions:
   contents: read
 
+# One group per commit: a shared group keeps only the newest pending run, so
+# three quick merges could drop a release.
 concurrency:
-  group: release
+  group: release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -25,11 +28,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Read the version from the commit
         id: info
+        shell: bash
         run: git log -1 --format=%B "$GITHUB_SHA" | node web/scripts/release-info.mjs "$RUNNER_TEMP/notes.md" >> "$GITHUB_OUTPUT"
       - name: Publish the release
         env:
@@ -37,9 +43,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.info.outputs.tag }}
           TITLE: ${{ steps.info.outputs.title }}
+        shell: bash
         run: |
           if [ -z "$TAG" ]; then
             echo "No pull request number in this commit. Skipping the release."
+            exit 0
+          fi
+          PR="${TAG#v0.}"
+          PULLS="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].number')"
+          if ! printf '%s\n' "$PULLS" | grep -qxF -- "$PR"; then
+            echo "GitHub doesn't list pull request #$PR for this commit. Skipping the release."
             exit 0
           fi
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then

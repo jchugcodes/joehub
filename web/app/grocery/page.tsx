@@ -7,7 +7,7 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { Sheet } from "../../components/Sheet";
-import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
+import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { GrocerySkeleton, LoadError, RefreshBar, TextLine } from "../../components/Skeleton";
 import { useSkeletonPhase } from "../../components/SkeletonHold";
 import { readOverlayHold } from "../../lib/overlay-motion.mjs";
@@ -700,15 +700,7 @@ export default function GroceryPage() {
                 <label className="block text-meta text-muted" htmlFor="grocery-notes">
                   Notes
                 </label>
-                <textarea
-                  id="grocery-notes"
-                  value={draft.notes}
-                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-                  rows={2}
-                  enterKeyHint="done"
-                  placeholder="Add a note"
-                  className={`${BARE_FIELD} resize-none py-2.5`}
-                />
+                <NotesField id="grocery-notes" value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} enterKeyHint="done" />
               </FieldRow>
             </FieldGroup>
             <FieldGroup label="amount">

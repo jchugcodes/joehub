@@ -163,7 +163,8 @@ test("new page skeletons stay behind the flag, honor xd holds, and overview has 
     "components/FinanceBills.tsx": ["useSkeletons", "useSkeletonHolds", "BillsSkeleton"],
     "components/FinanceOverview.tsx": ["useSkeletons", "useSkeletonHolds", "OverviewSkeleton"],
     "components/FinanceSpending.tsx": ["useSkeletons", "useSkeletonHolds", "SpendingSkeleton"],
-    "components/FinanceAccounts.tsx": ["useSkeletons", "useSkeletonHolds", "AccountsSkeleton"],
+    // Accounts dropped its always-true skeleton flag along with the dead non-skeleton layout.
+    "components/FinanceAccounts.tsx": ["useSkeletonPhase\\(true,", "useSkeletonHolds", "AccountsSkeleton"],
     "components/FinanceGoals.tsx": ["useSkeletons", "useSkeletonHolds", "GoalsSkeleton"],
     "components/JobsScreen.tsx": ["useSkeletons", "useSkeletonHolds", "JobsSkeleton"],
     "components/JournalFeed.tsx": ["useSkeletons", "useSkeletonHolds", "JournalSkeleton"],

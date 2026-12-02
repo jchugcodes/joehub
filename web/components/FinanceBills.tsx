@@ -40,7 +40,8 @@ const REPEATS = [
   { id: "weekly", name: "Weekly" },
   { id: "yearly", name: "Yearly" },
 ] as const;
-const CATEGORIES = [
+// Used only until the live bucket list loads (or if it can't), like the transaction picker.
+const FALLBACK_BUCKETS: Bucket[] = [
   { slug: "dining-out", name: "Dining Out" },
   { slug: "groceries", name: "Groceries" },
   { slug: "transport", name: "Transport" },
@@ -51,8 +52,10 @@ const CATEGORIES = [
   { slug: "fun", name: "Fun" },
   { slug: "school", name: "School" },
   { slug: "other", name: "Other" },
-  { slug: "", name: "Uncategorized" },
 ];
+const UNCATEGORIZED: Bucket = { slug: "", name: "Uncategorized" };
+
+type Bucket = { slug: string; name: string };
 
 function money(cents: number | null | undefined) {
   return billMoney(cents);
@@ -138,6 +141,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const [due, setDue] = useState("");
   const [recurrence, setRecurrence] = useState<(typeof REPEATS)[number]["id"]>("monthly");
   const [category, setCategory] = useState("utilities");
+  const [buckets, setBuckets] = useState<Bucket[]>(FALLBACK_BUCKETS);
   const [accountId, setAccountId] = useState("acct-checking");
   const idem = useRef("");
   const savingRef = useRef(false);
@@ -177,6 +181,21 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     if (link instanceof HTMLElement) link.focus();
     sessionStorage.removeItem("joehub.bills.return");
   }, [overlayOn, selectedId]);
+
+  // The category picker uses the live bucket list, the same one the transaction picker reads.
+  useEffect(() => {
+    let gone = false;
+    void fetch(`/api/finance/buckets${suffix}`, { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<{ buckets?: Bucket[] }>) : null))
+      .then((body) => {
+        const list = Array.isArray(body?.buckets) ? body.buckets.map((item) => ({ slug: item.slug, name: item.name })) : [];
+        if (!gone && list.length) setBuckets(list);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [suffix]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -287,6 +306,14 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const canSave = name.trim().length > 0 && amountOk && !saving && !blocked;
   const panelOffline = overlayOn && (overlayHold === "offline" || blocked);
 
+  // A bill whose bucket was removed since keeps showing it while being edited, so the choice is visible.
+  const keptBucket = category && !buckets.some((item) => item.slug === category) && selected?.category === category ? [{ slug: category, name: selected.categoryName }] : [];
+  const pickerBuckets = [...buckets, ...keptBucket, UNCATEGORIZED];
+
+  function categoryLabel(bill: Bill) {
+    return (bill.category && buckets.find((item) => item.slug === bill.category)?.name) || bill.categoryName;
+  }
+
   function clockQuery(path: string) {
     if (!asOf) return path;
     return `${path}${path.includes("?") ? "&" : "?"}asOf=${encodeURIComponent(asOf)}`;
@@ -302,7 +329,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     setAmount("");
     setDue("");
     setRecurrence("monthly");
-    setCategory("utilities");
+    setCategory(buckets.some((item) => item.slug === "utilities") ? "utilities" : "");
     setAccountId(accounts[0]?.id || "acct-checking");
     setError("");
     setConfirming(false);
@@ -512,7 +539,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       </div>
       <p className="mb-2 text-body">Category</p>
       <div className="mb-4 flex flex-wrap gap-2">
-        {CATEGORIES.map((item) => (
+        {pickerBuckets.map((item) => (
           <button
             key={item.name}
             type="button"
@@ -551,7 +578,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       <p className={`text-title font-medium tabular-nums ${selected.group === "Overdue" ? "text-finance-dining" : ""}`}>{money(selected.amountCents)}</p>
       <p className={`mt-1 text-meta ${selected.group === "Overdue" ? "text-finance-dining" : "text-muted"}`}>{selected.dueLabel}</p>
       <p className="mt-1 text-meta text-muted">
-        {selected.categoryName} · {selected.accountName}
+        {categoryLabel(selected)} · {selected.accountName}
       </p>
       <div className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line bg-surface px-4">
         <span className="text-body font-medium">Paid</span>
@@ -620,7 +647,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       <p className={`text-title font-medium tabular-nums ${selected.group === "Overdue" ? "text-finance-dining" : ""}`}>{money(selected.amountCents)}</p>
       <p className={`mt-1 text-meta ${selected.group === "Overdue" ? "text-finance-dining" : "text-muted"}`}>{selected.dueLabel}</p>
       <p className="mt-1 text-meta text-muted">
-        {selected.categoryName} · {selected.accountName}
+        {categoryLabel(selected)} · {selected.accountName}
       </p>
       <div className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line px-4">
         <span className="text-body font-medium">Paid</span>

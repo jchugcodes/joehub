@@ -1,8 +1,45 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Icon } from "./Icon";
 
 /** Bare control inside a field row: no border or fill of its own, the row carries the structure. */
 export const BARE_FIELD = "block w-full min-w-0 border-0 bg-transparent p-0 text-base text-ink outline-none placeholder:text-muted";
+
+/** Free-text notes: four rows to start, growing with the text up to about ten lines, then it scrolls. */
+export function NotesField({
+  id,
+  value,
+  onChange,
+  enterKeyHint,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  enterKeyHint?: "next" | "done";
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    // A hidden sheet measures 0; leave it at its four rows until it can be measured.
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      rows={4}
+      enterKeyHint={enterKeyHint}
+      placeholder="Add a note"
+      data-notes-field=""
+      className={`${BARE_FIELD} max-h-60 resize-none overflow-y-auto py-2.5`}
+    />
+  );
+}
 
 /** A picked value (date, priority, status, list, section): a quiet filled well, so it reads as tappable
  *  without a border. Native pickers keep their own behavior; the iOS date fix lives in globals.css. */

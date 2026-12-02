@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATEGORY_NAMES, SEED_BILLS, billGroup, billMoney, billsSnapshot, createBill, deleteBill, importLedgerTransaction, linkOrInsertImportedTxn, projectBills, rollBill, setBillPaid } from "../lib/bills.mjs";
+import { CATEGORY_NAMES, SEED_BILLS, billGroup, billMoney, billsSnapshot, createBill, deleteBill, patchBill, importLedgerTransaction, linkOrInsertImportedTxn, projectBills, rollBill, setBillPaid } from "../lib/bills.mjs";
 import { SEED_ACCOUNTS, SEED_TRANSACTIONS, installMemoryFinance, patchTransaction } from "../lib/finance.mjs";
 import { createUpstashStore } from "../lib/store-upstash.mjs";
 import { startFakeUpstash } from "./support/fakes.mjs";
@@ -208,5 +208,59 @@ test("planned bills and blank amounts stay out of the upcoming list", () => {
     const saved = createBill(SEED_BILLS, SEED_ACCOUNTS, { name: `${category} bill`, amountCents: 100, dueDate: "2026-11-21", recurrence: "weekly", category, accountId: "acct-checking" }, NOW, 2);
     assert.equal(saved.status, 201, category);
     assert.equal(saved.body.categoryName, CATEGORY_NAMES[category]);
+  }
+});
+
+// FN-7 follow-up: bills pick from the live bucket list, like transactions. A removed bucket is refused.
+test("bill categories follow the live buckets: a live bucket is accepted and a removed one is refused", async () => {
+  const draft = { name: "Vet plan (example)", amountCents: 1800, dueDate: "2026-11-21", recurrence: "monthly", accountId: "acct-checking" };
+  const live = [
+    { slug: "utilities", name: "Bills & Utilities" },
+    { slug: "pets-example", name: "Pets (example)", hidden: true },
+    { slug: "fun", name: "Fun", removed: true },
+  ];
+  const added = createBill(SEED_BILLS, SEED_ACCOUNTS, { ...draft, category: "pets-example" }, NOW, 1, live);
+  assert.equal(added.status, 201);
+  assert.equal(added.body.category, "pets-example");
+  assert.equal(added.body.categoryName, "Pets (example)", "a new bucket shows its own name, not Uncategorized");
+  const removed = createBill(SEED_BILLS, SEED_ACCOUNTS, { ...draft, category: "fun" }, NOW, 2, live);
+  assert.equal(removed.status, 400);
+  assert.deepEqual(removed.body, { detail: "Choose a category.", field: "category" });
+  assert.equal(removed.bills, SEED_BILLS);
+  // Not in the list at all (the old fixed list had it) is refused too.
+  assert.equal(createBill(SEED_BILLS, SEED_ACCOUNTS, { ...draft, category: "school" }, NOW, 3, live).status, 400);
+  assert.equal(createBill(SEED_BILLS, SEED_ACCOUNTS, { ...draft, category: null }, NOW, 4, live).status, 201);
+  // Moving an existing bill into a removed bucket is refused; a live one is fine.
+  const bills = added.bills;
+  const id = added.body.id;
+  assert.equal(patchBill(bills, [], SEED_ACCOUNTS, id, { category: "fun" }, NOW, live).status, 400);
+  const moved = patchBill(bills, [], SEED_ACCOUNTS, id, { category: "utilities" }, NOW, live);
+  assert.equal(moved.status, 200);
+  assert.equal(moved.body.categoryName, "Bills & Utilities");
+
+  // Through the stores: add a bucket, use it, remove it, then try it again.
+  const memory = installMemoryFinance({});
+  const fake = await startFakeUpstash();
+  try {
+    const upstash = createUpstashStore({ url: fake.url, token: fake.token, env: { VERCEL_ENV: "preview" } });
+    for (const [label, store] of [["memory", memory], ["upstash", upstash]]) {
+      await store.financeBills(NOW);
+      const bucket = await store.financeCreateCategory({ name: "Pets (example)" });
+      assert.equal(bucket.status, 201, `${label}: ${JSON.stringify(bucket.body)}`);
+      const slug = bucket.body.bucket.slug;
+      assert.equal(slug, "pets-example", label);
+      const kept = await store.financeCreateBill({ ...draft, category: slug }, NOW);
+      assert.equal(kept.status, 201, `${label}: ${JSON.stringify(kept.body)}`);
+      assert.equal(kept.body.categoryName, "Pets (example)", label);
+      assert.equal((await store.financeDeleteCategory(slug)).status, 200, label);
+      const refused = await store.financeCreateBill({ ...draft, name: "Second vet plan (example)", category: slug }, NOW);
+      assert.equal(refused.status, 400, label);
+      assert.equal(refused.body.field, "category", label);
+      assert.equal((await store.financePatchBill("bill-phone", { category: slug }, NOW)).status, 400, label);
+      // A bill already in the removed bucket can still have its amount edited without picking a new one.
+      assert.equal((await store.financePatchBill(kept.body.id, { amountCents: 1900 }, NOW)).status, 200, label);
+    }
+  } finally {
+    await fake.stop();
   }
 });

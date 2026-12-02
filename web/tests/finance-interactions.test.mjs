@@ -184,6 +184,12 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
         await pointerClick(send, evalPage, "document.querySelector('[data-flow-card=\"2026-11\"]')");
         await pressLabel(send, evalPage, "Close");
         await waitFor(send, "!document.querySelector('[data-flow]') ? 'yes' : ''", `flow closed ${width}`);
+        // The open panel lives in the URL, so history back (the iPhone back swipe) closes it and stays on Overview.
+        await pointerClick(send, evalPage, "document.querySelector('[data-row=\"flow\"] button')");
+        await waitFor(send, panelSettled, "flow panel reopened");
+        assert.match(String(await evalPage(send, "location.search")), /(^\?|&)panel=flow(&|$)/);
+        await evalPage(send, "history.back(); 'yes'");
+        await waitFor(send, "!document.querySelector('[data-flow]') && !document.querySelector(\"[data-overlay='panel']\") && location.pathname === '/finance' && !location.search.includes('panel=') && document.querySelector('[data-row=\"flow\"]') ? 'yes' : ''", "flow closed on back");
       }
       const weekHref = String(await evalPage(send, "document.querySelector('[data-row=\"week\"] a')?.getAttribute('href') || ''"));
       assert.match(weekHref, /^\/finance\/spending\?period=week&asOf=/);

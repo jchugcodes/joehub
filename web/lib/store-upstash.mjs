@@ -267,6 +267,12 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     await command(["SET", flagKey, "1", "NX"]);
   }
 
+  /** The live bucket list (removed buckets marked), without the rest of the finance bundle. */
+  async function liveCategories() {
+    const [storedCaps, storedCategories] = await readMany([k("joehub:finance:caps"), k("joehub:finance:categories")]);
+    return normalizeCategories(storedCategories, storedCategories ? null : storedCaps);
+  }
+
   async function listBills() {
     const ids = (await command(["ZRANGEBYSCORE", k("joehub:finance:bills:index"), "0", "9007199254740991"])) || [];
     const bills = [];
@@ -976,8 +982,9 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       }
       const accounts = await listManualAccounts();
       const existing = await listBills();
+      const categories = await liveCategories();
       const seq = existing.filter((bill) => String(bill.id).startsWith("bill-") && String(bill.id).includes("-")).length + 1;
-      const result = createBill(existing, accounts, body, now, seq);
+      const result = createBill(existing, accounts, body, now, seq, categories);
       if (result.status === 201) await writeBills(existing, result.bills);
       const stored = { status: result.status, body: result.body };
       if (key && result.status === 201) await command(["SET", k(`joehub:finance:bill:idem:${key}`), JSON.stringify(stored), "EX", "86400"]);
@@ -989,7 +996,8 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       const existing = await listBills();
       const rows = await this.financeRows();
       const toggling = body && typeof body.paid === "boolean" && body.name == null && body.amountCents == null && body.dueDate == null;
-      const result = toggling ? setBillPaid(existing, rows, accounts, id, body.paid, now) : patchBill(existing, rows, accounts, id, body, now);
+      const categories = toggling ? null : await liveCategories();
+      const result = toggling ? setBillPaid(existing, rows, accounts, id, body.paid, now) : patchBill(existing, rows, accounts, id, body, now, categories);
       if (result.bills) await writeBills(existing, result.bills);
       if (result.rows) await writeRows(rows, result.rows);
       return { status: result.status, body: result.body };

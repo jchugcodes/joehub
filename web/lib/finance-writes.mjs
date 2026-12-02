@@ -215,7 +215,7 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         const prior = await readIdem(db, idem, Date.now());
         if (prior) return prior;
         const seq = raw.bills.filter((bill) => String(bill.id).startsWith("bill-") && String(bill.id).includes("-")).length + 1;
-        const result = createBill(raw.bills, raw.accounts, body, now, seq);
+        const result = createBill(raw.bills, raw.accounts, body, now, seq, viewOf(raw).categories);
         if (result.status === 201) {
           raw.bills = result.bills;
           await writeFinanceBundle(db, raw);
@@ -231,7 +231,7 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         const toggling = body && typeof body.paid === "boolean" && body.name == null && body.amountCents == null && body.dueDate == null;
         const result = toggling
           ? setBillPaid(raw.bills, raw.transactions, raw.accounts, id, body.paid, now)
-          : patchBill(raw.bills, raw.transactions, raw.accounts, id, body, now);
+          : patchBill(raw.bills, raw.transactions, raw.accounts, id, body, now, viewOf(raw).categories);
         const billsChanged = Boolean(result.bills && result.bills !== raw.bills);
         const rowsChanged = Boolean(result.rows && result.rows !== raw.transactions);
         if (billsChanged) raw.bills = result.bills;
