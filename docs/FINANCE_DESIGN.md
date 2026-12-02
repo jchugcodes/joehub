@@ -15,7 +15,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 7. **Accuracy is shown by things adding up.** Prefer a total that visibly reconciles ("$2,350 in · $1,126 spent = +$1,224") over more numbers. A row's figure matches the screen it opens.
 8. **No control that does nothing.** If a row can't go anywhere, it has no chevron. Unfinished features stay hidden.
 9. **Keep the machinery.** Loading skeletons, empty and error states with retry, offline banners, dark mode, and the production gates in `web/lib/live-pages.mjs` stay as they are.
-10. **One column width on desktop.** For now, Overview is a single column up to 600px wide, with panels opening to its right, while Spending, Bills, and the other screens still use the full width. They converge on the Overview column rule as each screen is rebuilt in later PRs.
+10. **One column width on desktop.** Overview, Spending, and Accounts are a single column up to 600px wide, with panels opening to their right. Bills and the other screens still use the full width and converge on this rule as each is rebuilt.
 
 ## Screen by screen
 
@@ -39,10 +39,15 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Gone from the surface: the bordered card around the month total, the bucket filter chips over the month's transactions (a bucket's own transactions are its panel), the colored circle marks on bucket rows, and the Buckets · Manage line at the top (now a row at the bottom). A Week/Month switch keeps the old view up, dimmed, until the new one lands.
 - Overview's This week row uses the same sum: capped spending of the caps total.
 
-**Accounts**
-- Top: net worth, shown as assets − liabilities = net worth, so it reconciles.
-- Rows: groups with their totals, then accounts. Drop the bordered card around each group; group totals should visibly sum to the top figure.
-- Keep "Stale" and "est." but muted, not tinted chips. Loans stay collapsed.
+**Accounts** (rebuilt Dec 2, FO)
+- Answers "what do I have and what do I owe?" The title is Finance, like Overview and Spending (Accounts when opened from More), with Add as the header's one action. On desktop the column is 600px wide, like Overview, with an account's panel opening to its right; there is no empty "Select an account" panel any more.
+- Top: one headline in Overview's style: a muted "Net worth" label, the big figure in ink (negative included), and one muted line that reconciles it: "$26,472.36 assets − $155,664.00 debt".
+- The figures are `balanceTotals` from `web/lib/headline.mjs`, the same function behind Overview's Net worth, Cash and Debt cards, so the two screens always agree (`web/lib/accounts-view.mjs`). Hidden and closed accounts count nowhere.
+- Then two sections, Assets and Debt, each a heading with its total. Under each, the groups (Checking, Savings, Brokerage, Other; then Credit cards, Loans) are a muted label with the subtotal over hairline rows. Rows add up to their group, groups to their section, and the sections to the headline. Checking plus Savings is Overview's Cash.
+- One kind of row: name and balance, one muted line (institution, Ledger or Manual, est., and "as of" for loans and stale balances), chevron. "Stale" is the one colored word in that line (warn, no chip). The colored account icons are gone.
+- Hidden accounts come last under a muted Hidden heading ("Not counted in net worth"). "Balances as of …", which used to sit in the headline card, is a muted line at the bottom.
+- Loans stay collapsed past five, and student loans still collapse into one row that opens Debts where Debts is shown.
+- Behind a tap (unchanged): the account's panel with its balance, Stale or as-of, Hide from net worth, and Recent transactions (each opens its detail); Edit and Delete for manual accounts; Add.
 
 **Bills**
 - Top: what is due this week, with overdue called out in red only when there is any.

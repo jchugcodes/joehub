@@ -432,64 +432,60 @@ export function GoalsSkeleton({ wide = false }: { wide?: boolean }) {
 }
 
 /** One account row: the glyph, the name over its source line, and the balance. */
-function AccountBone({ first = false }: { first?: boolean }) {
+/** One account row: name and balance, a muted line, and room for the chevron. */
+function AccountBone() {
+  return (
+    <li className="flex min-h-[64px] items-center gap-3 border-b border-line py-3">
+      <span className="min-w-0 flex-1">
+        <Line size="body">
+          <TextLine height={13} width="48%" />
+          <TextLine height={13} width={80} />
+        </Line>
+        <Line size="meta" className="mt-0.5">
+          <TextLine height={10} width="40%" />
+        </Line>
+      </span>
+      <span aria-hidden="true" className="h-4 w-4 shrink-0" />
+    </li>
+  );
+}
+
+/** A muted group label with its subtotal, over its rows. */
+function AccountGroupBone({ rows }: { rows: number }) {
   return (
     <>
-      {first ? null : <span aria-hidden="true" className="mx-4 block h-px bg-tab-line" />}
-      <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
-        <Circle size={40} />
-        <span className="min-w-0 flex-1">
-          <Line size="body">
-            <TextLine height={13} width="52%" />
-          </Line>
-          <Line size="meta" className="mt-0.5">
-            <TextLine height={10} width="36%" />
-          </Line>
-        </span>
-        <TextLine height={13} width={72} />
-      </div>
+      <Line size="meta" className="mt-5">
+        <TextLine height={10} width={64} />
+        <TextLine height={10} width={64} />
+      </Line>
+      <ul className="mt-1 border-t border-line">
+        {Array.from({ length: rows }, (_, index) => (
+          <AccountBone key={index} />
+        ))}
+      </ul>
     </>
   );
 }
 
-/** Net worth with assets and liabilities, then a group heading with its total over a card of accounts. */
-export function AccountsSkeleton({ wide = false }: { wide?: boolean }) {
-  const inset = wide ? "" : "mx-4";
+/** Accounts' calm layout: the net worth headline and its assets − debt line, then a side heading over its groups of rows. */
+export function AccountsSkeleton() {
   return (
-    <div data-skeleton="accounts" aria-busy="true">
-      <Card className={`${inset} p-4`}>
+    <div data-skeleton="accounts" aria-busy="true" className="px-5 pb-10">
+      <div className="pt-6" data-skeleton-card="headline">
         <Line size="meta">
           <TextLine height={12} width={72} />
         </Line>
-        <span className="mt-1 flex h-9 items-center">
-          <TextLine height={24} width={180} />
-        </span>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          {[48, 64].map((width) => (
-            <span key={width}>
-              <Line size="meta">
-                <TextLine height={10} width={width} />
-              </Line>
-              <Line size="section" className="mt-1">
-                <TextLine height={17} width={88} />
-              </Line>
-            </span>
-          ))}
-        </div>
-        <Line size="meta" className="mt-3">
-          <TextLine height={10} width={156} />
+        <Block height={40} width={220} className="mt-2 block" />
+        <Line size="meta" className="mt-2">
+          <TextLine height={10} width={200} />
         </Line>
-      </Card>
-      <Line size="section" className={`mt-5 ${wide ? "" : "px-5"}`}>
-        <TextLine height={17} width={88} />
+      </div>
+      <Line size="section" className="mt-8">
+        <TextLine height={17} width={64} />
         <TextLine height={17} width={96} />
       </Line>
-      <Card className={`${inset} mt-2 overflow-hidden`}>
-        <AccountBone first />
-        <AccountBone />
-        <AccountBone />
-        <AccountBone />
-      </Card>
+      <AccountGroupBone rows={1} />
+      <AccountGroupBone rows={2} />
     </div>
   );
 }

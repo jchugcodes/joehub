@@ -303,11 +303,12 @@ test("accounts list, ledger, manual edit, offline, and desktop panels", { skip }
     await shot(send, "A08-offline.png");
 
     await open(send, "/finance/accounts", 1280, 1400);
-    await waitFor(send, "document.body.innerText.includes('Select an account') && document.body.innerText.includes('Brokerage') ? 'yes' : ''", "desktop list");
+    // Overview's column: no empty placeholder panel until an account is chosen.
+    await waitFor(send, "document.querySelector('[data-reveal=\"accounts\"]') && document.body.innerText.includes('Brokerage') && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "desktop list");
     assert.equal(await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'yes' : 'no'"), "yes");
     await shot(send, "A10-app.png");
     await pointerClick(send, evalPage, "document.querySelector(\"a[href*='acct-checking']\")");
-    await waitFor(send, "document.body.innerText.includes('Payroll (example)') && document.body.innerText.includes('Select an account') ? '' : document.body.innerText.includes('Payroll (example)') ? 'yes' : ''", "desktop detail");
+    await waitFor(send, "document.querySelector(\"[data-overlay='panel']\")?.innerText.includes('Payroll (example)') ? 'yes' : ''", "desktop detail");
     await shot(send, "A11-app.png");
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await waitFor(send, "document.documentElement.scrollHeight > window.innerHeight + 200 ? 'yes' : ''", "page can scroll");

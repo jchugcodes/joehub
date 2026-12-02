@@ -11,11 +11,11 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- Nothing open.
+- Calm Accounts (FO): net worth headline that reconciles (assets − debt), Assets and Debt sections whose group subtotals add up, one row style, 600px desktop column, shared skeleton hook. PR link in the session report.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR in the v10 style: Accounts next, then Bills, Goals, Caps, Transactions (Overview and Spending done).
+1. Finance calm-down (FO), one screen per PR in the v10 style: Bills next, then Goals, Caps, Transactions (Overview and Spending done, Accounts in review).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -30,7 +30,7 @@ Last updated: Dec 2, 2026
 - From #87 review, release workflow hardening (small): give the concurrency group the commit SHA so three quick merges can't drop a release; `shell: bash` and `persist-credentials: false`; skip unless the commit is really that PR's merge. Versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Bills still uses a fixed category list, Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.
-- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); Goals renders on the server, so switching to it waits with the old screen up; fold Overview's and Accounts' own skeleton gates onto the shared hook. Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
+- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); Goals renders on the server, so switching to it waits with the old screen up; fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 
 ## Waiting on Joe
 

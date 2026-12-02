@@ -5,14 +5,17 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CategoryMark } from "./CategoryMark";
 import { FinanceTabs } from "./FinanceTabs";
+import { Icon } from "./Icon";
 import { useOverlayHolds, useOverlays, useProductionNav, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
+import { useSkeletonPhase } from "./SkeletonHold";
 import { AccountsSkeleton, LoadError, TextLine } from "./Skeleton";
 import { Sheet } from "./Sheet";
 import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/account-warm.mjs";
+import { accountsView } from "../lib/accounts-view.mjs";
 import { FINANCE_TABS } from "../lib/live-pages.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
-import { createSkeletonGate, readSkeletonHold } from "../lib/skeleton-gate.mjs";
+import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { Wordmark } from "./Brand";
 
 type Account = {
@@ -51,17 +54,7 @@ const TYPE_LABEL: Record<string, string> = {
   investment: "Brokerage",
 };
 const LOAN_TYPES = new Set(["loan", "installment", "student"]);
-const INVESTED_TYPES = new Set(["brokerage", "investment", "retirement", "crypto"]);
-const GROUPED_TYPES = new Set(["checking", "savings", "cash", "credit card", "loan", "installment", "student", "brokerage", "investment", "retirement", "crypto"]);
 const COLLAPSE_AT = 5;
-const DISPLAY_GROUPS: Array<[string, (account: Account) => boolean]> = [
-  ["Checking", (account) => account.type === "checking"],
-  ["Savings", (account) => account.type === "savings" || account.type === "cash"],
-  ["Credit cards", (account) => account.type === "credit card"],
-  ["Loans", (account) => LOAN_TYPES.has(account.type)],
-  ["Brokerage", (account) => INVESTED_TYPES.has(account.type)],
-  ["Other", (account) => account.type === "other" || !GROUPED_TYPES.has(account.type)],
-];
 
 function money(cents: number) {
   const abs = Math.abs(cents);
@@ -103,28 +96,24 @@ function centsFromInput(value: string) {
 }
 
 function sourceLine(account: Account) {
-  if (account.source === "ledger") return account.institution ? `Ledger · ${account.institution}` : "Ledger";
-  return "Manual";
+  const source = account.source === "ledger" ? "Ledger" : "Manual";
+  return account.institution ? `${account.institution} · ${source}` : source;
 }
 
-function AccountGlyph({ type }: { type: string }) {
-  const loan = LOAN_TYPES.has(type);
-  const invested = type === "brokerage" || type === "investment" || type === "retirement" || type === "crypto";
-  const tone = type === "credit card" ? "var(--cat-dining)" : loan ? "var(--cat-loan)" : invested ? "var(--jobs)" : "var(--cat-income)";
-  const common = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: tone, strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+/** A row's one muted line: institution, Ledger or Manual, est., and the as-of date when it matters. Stale is the only colored word. */
+function RowNote({ account }: { account: Account }) {
+  const parts = [account.institution || "", account.source === "ledger" ? "Ledger" : "Manual"];
+  if (account.estimate) parts.push("est.");
+  if (account.balanceAsOf && (account.stale || LOAN_TYPES.has(account.type))) parts.push(`as of ${asOfDate(account.balanceAsOf)}`);
   return (
-    <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full" style={{ background: `color-mix(in srgb, ${tone} 12%, transparent)` }}>
-      {type === "credit card" ? (
-        <svg {...common}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M6 15h4" /></svg>
-      ) : loan ? (
-        <svg {...common}><path d="M3 21V8l9-5 9 5v13M9 21v-8h6v8" /></svg>
-      ) : invested ? (
-        <svg {...common}><path d="M3 17l6-6 4 4 8-8M15 7h6v6" /></svg>
-      ) : type === "checking" ? (
-        <svg {...common}><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M16 13h2M3 10h18M6 6V4h11v2" /></svg>
-      ) : (
-        <svg {...common}><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
-      )}
+    <span className="mt-0.5 block text-meta text-muted">
+      {account.stale ? (
+        <>
+          <span className="text-warn" data-stale="true">Stale</span>
+          {" · "}
+        </>
+      ) : null}
+      {parts.filter(Boolean).join(" · ")}
     </span>
   );
 }
@@ -157,9 +146,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const debtsLinked = Boolean(debtsTab && (production ? debtsTab.live : debtsTab.shipped));
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [phase, setPhase] = useState(skeletonOn ? "pending" : "ready");
-  const gateRef = useRef<ReturnType<typeof createSkeletonGate> | null>(null);
-  const pendingRef = useRef<{ body: Snapshot; rows: Txn[] } | null>(null);
+  const [failed, setFailed] = useState(false);
   const [rows, setRows] = useState<Txn[]>([]);
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
@@ -192,17 +179,17 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     const transactionsPromise = selectedId ? warmGet(urls.transactions).catch(() => ({ rows: [] as Txn[] })) : null;
     const body = (await accountsPromise) as Snapshot;
     const nextRows = transactionsPromise ? (((await transactionsPromise) as { rows?: Txn[] }).rows || []) : [];
-    const gate = gateRef.current;
-    const painting = Boolean(skeletonOn && gate && (gate.phase() === "pending" || gate.phase() === "skeleton"));
-    if (!painting && hold !== "skel") {
-      setSnapshot(body);
-      setRows(nextRows);
-    } else {
-      pendingRef.current = { body, rows: nextRows };
-      if (painting) gate?.resolve();
-    }
+    setSnapshot(body);
+    setRows(nextRows);
+    setFailed(false);
     return body;
-  }, [asOf, selectedId, skeletonOn, hold]);
+  }, [asOf, selectedId]);
+
+  // The shared skeleton gate (lib/skeleton-gate.mjs): nothing for 180ms, then the skeleton for at least 400ms.
+  const pending = !snapshot && !failed && hold !== "skel" && hold !== "empty" && hold !== "error";
+  const { phase, restart } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(snapshot) || hold === "empty", failed && !snapshot);
+  const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
+  const showList = Boolean(snapshot) && !bones && hold !== "error";
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -227,37 +214,18 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
 
   useEffect(() => {
     let gone = false;
-    let unsub = () => {};
-    if (skeletonOn) {
-      const gate = createSkeletonGate();
-      gateRef.current = gate;
-      unsub = gate.subscribe((snap: { phase: string }) => {
-        if (gone) return;
-        setPhase(snap.phase);
-        if (snap.phase === "ready" && pendingRef.current && hold !== "skel") {
-          setSnapshot(pendingRef.current.body);
-          setRows(pendingRef.current.rows);
-        }
-      });
-      if (hold === "skel") gate.force("skeleton");
-      else if (hold === "empty") gate.force("ready");
-      else if (selectedId) gate.force("skeleton");
-      else gate.start();
-    }
     if (hold !== "skel") {
       void load().catch(() => {
         if (gone) return;
         // Online, a failed first load ends the skeleton and offers Retry instead of holding it forever.
         if (!navigator.onLine) setTone("offline");
-        else gateRef.current?.fail();
+        else setFailed(true);
       });
     }
     return () => {
       gone = true;
-      unsub();
-      gateRef.current?.stop();
     };
-  }, [load, skeletonOn, hold, selectedId]);
+  }, [load, hold]);
 
   useEffect(() => {
     if (!selectedId || snapshot || hold === "empty" || hold === "error") return;
@@ -487,17 +455,6 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     await load();
   }
 
-  function groups() {
-    const visible = accounts.filter((account) => !account.hiddenFromNetWorth);
-    const named = DISPLAY_GROUPS.map(([name, match]) => {
-      const rowsInGroup = visible.filter(match);
-      return { name, rows: rowsInGroup, total: rowsInGroup.reduce((sum, account) => sum + account.balanceCents, 0) };
-    }).filter((group) => group.rows.length);
-    const hidden = accounts.filter((account) => account.hiddenFromNetWorth);
-    if (hidden.length) named.push({ name: "Hidden", rows: hidden, total: hidden.reduce((sum, account) => sum + account.balanceCents, 0) });
-    return named;
-  }
-
   const form = (
     <form id={formDomId} onSubmit={save} className="min-w-0">
       <label className="mb-4 block">
@@ -576,8 +533,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       <p className="mt-1 text-meta text-muted">{sourceLine(selected)}</p>
       {selected.estimate || selected.stale || (selected.type === "loan" && selected.balanceAsOf) ? (
         <p className="mt-2">
-          {selected.estimate ? <span className="mr-2 rounded bg-line px-1.5 py-0.5 text-meta font-medium text-muted">est.</span> : null}
-          {selected.stale ? <span className="rounded bg-finance-dining/10 px-1.5 py-0.5 text-meta font-medium text-finance-dining">Stale</span> : null}
+          {selected.estimate ? <span className="mr-2 text-meta text-muted">est.</span> : null}
+          {selected.stale ? <span className="text-meta text-warn">Stale</span> : null}
           {selected.balanceAsOf && (selected.stale || LOAN_TYPES.has(selected.type)) ? (
             <span className="ml-2 text-meta text-muted">{LOAN_TYPES.has(selected.type) && !selected.stale ? `As of ${asOfDate(selected.balanceAsOf)}` : stamp(selected.balanceAsOf)}</span>
           ) : null}
@@ -661,7 +618,16 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     <div className="px-5 py-4">
       <p className="text-meta text-muted">{sourceLine(selected)}</p>
       <p className="mt-1 text-title font-medium tabular-nums">{money(selected.balanceCents)}</p>
-      <p className="mt-1 text-meta text-muted">{selected.stale && selected.balanceAsOf ? `Stale · ${stamp(selected.balanceAsOf)}` : selected.balanceAsOf ? stamp(selected.balanceAsOf) : ""}</p>
+      <p className="mt-1 text-meta text-muted">
+        {selected.stale ? (
+          <>
+            <span className="text-warn">Stale</span>
+            {selected.balanceAsOf ? " · " : ""}
+          </>
+        ) : null}
+        {selected.balanceAsOf ? stamp(selected.balanceAsOf) : ""}
+        {selected.estimate ? " · est." : ""}
+      </p>
       <div className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line px-4">
         <span className="text-body font-medium">Hide from net worth</span>
         <HideSwitch on={selected.hiddenFromNetWorth} disabled={panelOffline} onToggle={() => void toggleHide(selected)} />
@@ -690,9 +656,10 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     <p className="px-5 py-16 text-center text-body text-muted">Select an account</p>
   );
 
-  const net = snapshot && snapshot.netWorthCents != null ? snapshot : null;
-
-  const bannerInset = wide || selected ? "mt-3" : "mx-4 mt-3";
+  const view = accountsView(accounts);
+  const totals = view.totals;
+  const panelOpen = Boolean(selected || mode || opening);
+  const bannerInset = wide || selected || overlayOn ? "mx-5 mt-3" : "mx-4 mt-3";
   const statusBanners = (
     <>
       {shownTone === "offline" && snapshot?.updatedAt ? (
@@ -722,16 +689,106 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     </>
   );
 
+  // One kind of row: name and balance, one muted line, chevron. The whole row opens the account's panel.
+  function accountRow(account: Account, hidden: boolean) {
+    const current = account.id === selectedId;
+    return (
+      <li key={account.id}>
+        <Link
+          href={`/finance/accounts/${account.id}${suffix}`}
+          data-account-row={account.id}
+          onPointerDown={() => prefetchAccount(account.id, asOf)}
+          onMouseEnter={() => prefetchAccount(account.id, asOf)}
+          onClick={() => rememberAccount(account.id)}
+          aria-current={current ? "true" : undefined}
+          className={`flex min-h-[64px] items-center gap-3 border-b border-line py-3 text-ink hover:text-ink focus:text-ink ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-body text-ink">{account.name}</span>
+              <span className={`shrink-0 text-body font-medium tabular-nums ${hidden ? "text-muted" : ""}`}>{money(account.balanceCents)}</span>
+            </span>
+            <RowNote account={account} />
+          </span>
+          <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+        </Link>
+      </li>
+    );
+  }
+
+  // A group: a muted label with its subtotal, then its rows. Loans keep their student-loan link to Debts and stay collapsed when long.
+  function groupBlock(name: string, totalCents: number, rowsInGroup: Account[]) {
+    const students = name === "Loans" ? rowsInGroup.filter((account) => account.type === "student") : [];
+    const linkStudents = debtsLinked && students.length > 1;
+    const longLoans = name === "Loans" && !linkStudents && rowsInGroup.length > COLLAPSE_AT;
+    const holdsSelection = longLoans && rowsInGroup.some((account) => account.id === selectedId);
+    const expanded = !longLoans || Boolean(openGroups.Loans) || holdsSelection;
+    const visible = linkStudents ? rowsInGroup.filter((account) => account.type !== "student") : expanded ? rowsInGroup : [];
+    const studentTotal = students.reduce((sum, account) => sum + account.balanceCents, 0);
+    return (
+      <div key={name} data-group={name} data-group-total={totalCents}>
+        <h3 className="mt-5 flex items-baseline justify-between gap-3 text-meta text-muted">
+          <span>{name}</span>
+          <span className="tabular-nums">{money(totalCents)}</span>
+        </h3>
+        <ul className="mt-1 border-t border-line">
+          {linkStudents ? (
+            <li>
+              <Link href={`/finance/debts${suffix}`} data-student-loans={students.length} className="flex min-h-[64px] items-center gap-3 border-b border-line py-3 text-ink hover:text-ink focus:text-ink">
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate text-body text-ink">Student loans</span>
+                    <span className="shrink-0 text-body font-medium tabular-nums">{money(studentTotal)}</span>
+                  </span>
+                  <span className="mt-0.5 block text-meta text-muted">{students.length} loans · Debts</span>
+                </span>
+                <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+              </Link>
+            </li>
+          ) : null}
+          {longLoans && !expanded ? (
+            <li>
+              <button
+                type="button"
+                data-loans="show"
+                className="flex min-h-[64px] w-full items-center gap-3 border-b border-line py-3 text-left text-body text-ink"
+                onClick={() => setOpenGroups((current) => ({ ...current, Loans: true }))}
+              >
+                <span className="min-w-0 flex-1">Show {rowsInGroup.length} loans</span>
+                <Icon name="chevron" size={16} className="shrink-0 rotate-90 text-inactive" />
+              </button>
+            </li>
+          ) : null}
+          {visible.map((account) => accountRow(account, false))}
+          {longLoans && expanded ? (
+            <li>
+              <button
+                type="button"
+                data-loans="hide"
+                className="flex min-h-[64px] w-full items-center gap-3 border-b border-line py-3 text-left text-body text-ink"
+                onClick={() => setOpenGroups((current) => ({ ...current, Loans: false }))}
+              >
+                <span className="min-w-0 flex-1">Hide loans</span>
+                <Icon name="chevron" size={16} className="shrink-0 -rotate-90 text-inactive" />
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      </div>
+    );
+  }
+
   function retryLoad() {
-    gateRef.current?.start();
+    setFailed(false);
+    restart();
     void load().catch(() => {
       if (!navigator.onLine) setTone("offline");
-      else gateRef.current?.fail();
+      else setFailed(true);
     });
   }
 
   return (
-    <main className="finance-type min-w-0 text-ink" data-from={fromMore ? "more" : "finance"} data-ready={snapshot || hold === "empty" ? "true" : skeletonOn && phase === "error" ? "error" : undefined} data-accounts={empty ? "empty" : "list"}>
+    <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-from={fromMore ? "more" : "finance"} data-ready={showList || hold === "empty" ? "true" : skeletonOn && phase === "error" ? "error" : undefined} data-accounts={empty ? "empty" : "list"} data-layout={wide ? "panel" : "sheet"}>
       {wide || !selected || overlayOn ? (
         <>
           <header className="flex items-center justify-between px-5 pt-2">
@@ -742,7 +799,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                 </Link>
               ) : null}
               <p className="text-meta text-muted"><Wordmark /></p>
-              <h1 className="text-title font-medium">Accounts</h1>
+              <h1 className="text-title font-medium">{fromMore ? "Accounts" : "Finance"}</h1>
             </div>
             <button type="button" aria-label="Add a manual account" aria-disabled={blocked || undefined} onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
               Add
@@ -768,13 +825,13 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         </header>
       )}
 
-      <div className={wide ? "mt-3 flex min-w-0 items-start gap-4 px-4" : ""}>
+      <div className={wide && (panelOpen || !overlayOn) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
         {wide || !selected || overlayOn ? (
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
             {statusBanners}
             {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading accounts…</p> : null}
-            {skeletonOn && !snapshot && phase === "skeleton" && hold !== "empty" ? <AccountsSkeleton wide={wide} /> : null}
-            {skeletonOn && !snapshot && phase === "error" ? <LoadError onRetry={retryLoad} /> : null}
+            {bones && hold !== "empty" ? <AccountsSkeleton /> : null}
+            {skeletonOn && !showList && !bones && phase === "error" ? <LoadError onRetry={retryLoad} /> : null}
             {snapshot && empty && !skeletonOn ? (
               <div className="px-5 py-16 text-center">
                 <p className="text-section font-medium">No accounts yet</p>
@@ -783,133 +840,60 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                 </button>
               </div>
             ) : null}
-            {skeletonOn && (hold === "empty" || (snapshot && empty)) ? (
+            {skeletonOn && (hold === "empty" || (showList && empty)) ? (
               <div className="reveal px-5 py-16 text-center" data-state="empty">
                 <p className="text-body">No accounts.</p>
               </div>
             ) : null}
-            {snapshot && !empty && net ? (
-              <section className={`reveal ${wide ? "" : "mx-4"} ${shownTone ? "mt-3" : ""} rounded-[20px] border border-line bg-surface p-4 shadow-raised`} data-reveal="accounts">
-                <p className="text-meta text-muted">Net worth</p>
-                <p className="mt-1 font-medium tabular-nums" data-net-worth={net.netWorthCents}>
-                  <span className="text-title">{wholeDollars(net.netWorthCents!)}</span>
-                  <span className="text-section">.{String(Math.abs(net.netWorthCents!) % 100).padStart(2, "0")}</span>
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <p className="text-meta text-muted">
-                    Assets
-                    <span className="mt-1 block text-section font-medium text-ink">{money(net.assetsCents || 0)}</span>
+            {showList && snapshot && !empty ? (
+              <div className="reveal px-5" data-reveal="accounts">
+                <section className="pt-6" data-headline="netWorth" data-net-worth={totals.netWorthCents} data-assets={totals.assetsCents} data-debt={totals.debtCents} data-cash={totals.cashCents}>
+                  <p className="text-meta text-muted">Net worth</p>
+                  <p className="mt-2 leading-none tabular-nums text-ink">
+                    <span className="text-ui-40 tracking-tight">{wholeDollars(totals.netWorthCents)}</span>
+                    <span className="text-section text-muted">.{String(Math.abs(totals.netWorthCents) % 100).padStart(2, "0")}</span>
                   </p>
-                  <p className="text-meta text-muted">
-                    Liabilities
-                    <span className="mt-1 block text-section font-medium text-ink">{money(net.liabilitiesCents || 0)}</span>
+                  <p className="mt-2 text-meta text-muted tabular-nums" data-reconcile="true">
+                    {money(totals.assetsCents)} assets − {money(totals.debtCents)} debt
                   </p>
-                </div>
-                {snapshot.updatedAt ? <p className="mt-3 text-meta text-muted">As of {stamp(snapshot.updatedAt)}</p> : null}
-              </section>
-            ) : null}
-            {shownTone === "offline" && snapshot ? (
-              <p role="status" className={`${bannerInset} rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink`}>
-                Can’t edit offline
-              </p>
-            ) : null}
-            {snapshot && !empty
-              ? groups().map((group) => {
-                  const students = group.name === "Loans" ? group.rows.filter((account) => account.type === "student") : [];
-                  const linkStudents = debtsLinked && students.length > 1;
-                  const longLoans = group.name === "Loans" && !linkStudents && group.rows.length > COLLAPSE_AT;
-                  const holdsSelection = longLoans && group.rows.some((account) => account.id === selectedId);
-                  const expanded = !longLoans || Boolean(openGroups.Loans) || holdsSelection;
-                  const visible = linkStudents ? group.rows.filter((account) => account.type !== "student") : expanded ? group.rows : [];
-                  const studentTotal = students.reduce((sum, account) => sum + account.balanceCents, 0);
-                  return (
-                  <section key={group.name} className="reveal">
-                    <div className={`mt-5 flex items-baseline justify-between ${wide ? "" : "px-5"}`}>
-                      <h2 className={`text-section font-medium ${group.name === "Hidden" ? "text-muted" : "text-ink"}`}>{group.name}</h2>
-                      <p className={`text-section font-medium tabular-nums ${group.name === "Hidden" ? "text-muted" : "text-ink"}`}>{money(group.total)}</p>
-                    </div>
-                    <ul className={`${wide ? "mt-2" : "mx-4 mt-2"} overflow-hidden rounded-[20px] border border-line bg-surface shadow-raised`}>
-                      {linkStudents ? (
-                        <li>
-                          <Link href={`/finance/debts${suffix}`} data-student-loans={students.length} className="flex min-h-14 items-center gap-3 px-4 py-2.5 text-ink">
-                            <AccountGlyph type="student" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-body font-medium">Student loans</span>
-                              <span className="mt-0.5 block text-meta text-muted">{students.length} loans · Debts</span>
-                            </span>
-                            <span className="shrink-0 text-body font-medium tabular-nums">{money(studentTotal)}</span>
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted" aria-hidden="true">
-                              <path d="M9 6l6 6-6 6" />
-                            </svg>
-                          </Link>
-                        </li>
-                      ) : null}
-                      {longLoans && !expanded ? (
-                        <li>
-                          <button
-                            type="button"
-                            data-loans="show"
-                            className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left text-body font-medium text-ink"
-                            onClick={() => setOpenGroups((current) => ({ ...current, Loans: true }))}
-                          >
-                            <span className="min-w-0 flex-1">Show {group.rows.length} loans</span>
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted" aria-hidden="true">
-                              <path d="M9 6l6 6-6 6" />
-                            </svg>
-                          </button>
-                        </li>
-                      ) : null}
-                      {visible.map((account, index) => {
-                        const current = account.id === selectedId;
-                        return (
-                          <li key={account.id} className={account.hiddenFromNetWorth ? "opacity-60" : ""}>
-                            {index > 0 || linkStudents ? <span aria-hidden="true" className="mx-4 block h-px bg-tab-line" /> : null}
-                            <Link
-                              href={`/finance/accounts/${account.id}${suffix}`}
-                              onPointerDown={() => prefetchAccount(account.id, asOf)}
-                              onMouseEnter={() => prefetchAccount(account.id, asOf)}
-                              onClick={() => rememberAccount(account.id)}
-                              aria-current={current ? "true" : undefined}
-                              className={`flex min-h-14 items-center gap-3 px-4 py-2.5 text-ink hover:text-ink focus:text-ink ${current ? "row-selected" : ""}`}
-                            >
-                              <AccountGlyph type={account.type} />
-                              <span className="min-w-0 flex-1">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                  <span className="min-w-0 truncate text-body font-medium">{account.name}</span>
-                                  {account.estimate ? <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-meta font-medium text-muted">est.</span> : null}
-                                  {account.stale ? <span className="shrink-0 rounded bg-finance-dining/10 px-1.5 py-0.5 text-meta font-medium text-finance-dining">Stale</span> : null}
-                                </span>
-                                <span className="mt-0.5 block text-meta text-muted">
-                                  {sourceLine(account)}
-                                  {LOAN_TYPES.has(account.type) && account.balanceAsOf ? ` · as of ${asOfDate(account.balanceAsOf)}` : ""}
-                                </span>
-                              </span>
-                              <span className="shrink-0 text-body font-medium tabular-nums">{money(account.balanceCents)}</span>
-                            </Link>
-                          </li>
-                        );
-                      })}
-                      {longLoans && expanded ? (
-                        <li>
-                          <span aria-hidden="true" className="mx-4 block h-px bg-tab-line" />
-                          <button
-                            type="button"
-                            data-loans="hide"
-                            className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left text-body font-medium text-ink"
-                            onClick={() => setOpenGroups((current) => ({ ...current, Loans: false }))}
-                          >
-                            <span className="min-w-0 flex-1">Hide loans</span>
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted" aria-hidden="true">
-                              <path d="M6 15l6-6 6 6" />
-                            </svg>
-                          </button>
-                        </li>
-                      ) : null}
-                    </ul>
+                </section>
+                {shownTone === "offline" ? (
+                  <p role="status" className="mt-4 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
+                    Can’t edit offline
+                  </p>
+                ) : notice ? (
+                  <p role="status" className="mt-4 text-body">
+                    {notice}
+                  </p>
+                ) : null}
+                {view.sides.map((side) =>
+                  side.groups.length ? (
+                    <section key={side.key} className="mt-8" data-side={side.key} data-side-total={side.totalCents}>
+                      <h2 className="flex items-baseline justify-between gap-3 text-section font-medium">
+                        <span>{side.label}</span>
+                        <span className="tabular-nums">{money(side.totalCents)}</span>
+                      </h2>
+                      {side.groups.map((group) => groupBlock(group.name, group.totalCents, group.accounts))}
+                    </section>
+                  ) : null,
+                )}
+                {view.hidden.accounts.length ? (
+                  <section className="mt-8" data-side="hidden" data-side-total={view.hidden.totalCents}>
+                    <h2 className="flex items-baseline justify-between gap-3 text-section font-medium text-muted">
+                      <span>Hidden</span>
+                      <span className="tabular-nums">{money(view.hidden.totalCents)}</span>
+                    </h2>
+                    <p className="mt-0.5 text-meta text-muted">Not counted in net worth</p>
+                    <ul className="mt-2 border-t border-line">{view.hidden.accounts.map((account) => accountRow(account, true))}</ul>
                   </section>
-                  );
-                })
-              : null}
+                ) : null}
+                {snapshot.updatedAt ? (
+                  <p className="mt-6 text-meta text-muted" data-updated="true">
+                    Balances as of {stamp(snapshot.updatedAt)}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="px-5 pt-3">
@@ -943,13 +927,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           >
             {overlayBody}
           </OverlayPanel>
-        ) : wide && overlayOn ? (
-          <aside className="sticky top-2 w-[440px] shrink-0">
-            <div className="flex min-h-[520px] items-center justify-center rounded-[20px] border border-line bg-surface p-8">
-              <p className="text-body text-muted">Select an account</p>
-            </div>
-          </aside>
-        ) : wide ? (
+        ) : wide && !overlayOn ? (
           <aside className="sticky top-2 w-[420px] shrink-0">
             {mode === "add" || mode === "edit" ? (
               <div className="overflow-hidden rounded-[20px] border border-line bg-surface shadow-2xl">
