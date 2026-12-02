@@ -11,7 +11,7 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- TG: Tasks and Grocery polish (PR #91): grouped edit sheets, fact rows on the detail panels, a set-apart Delete row. Waiting on Joe's look at the preview.
+- Nothing open.
 
 ## Up next
 
@@ -20,6 +20,7 @@ Last updated: Dec 2, 2026
 
 ## Open issues and feedback
 
+- From TG (#91) review, small: the task Notes box shrank to 2 fixed rows (make it taller or resizable again); an empty Due well is blank while an empty Quantity says "None"; "Created …" hides while the list picker is open. Flaky-looking: the 44px sheet check (now allows 0.5px rounding) and the headline swipe test (timed out once on #91, passes locally).
 - From FM (#90) review: on Upstash the 'day before the range' lookup only reaches 31 days back, so after 6+ weeks away a 1W card can show "History starts" despite older history; the YTD/All MGET grows one key a day; the line runs straight across unrecorded months. Possible flaky browser test: "task overlay shows the detail, marks done, and pushes edit" failed once on #90 with no Tasks changes.
 - From FM: the Turso cutover must copy the Upstash `joehub:finance:balance:*` days (and `balance-first`) into `finance_blobs`, or the balance history restarts.
 
@@ -40,6 +41,7 @@ Last updated: Dec 2, 2026
 
 ## Recently done
 
+- Dec 2: Tasks and Grocery polish merged (PR #91, v0.91): grouped edit sheets, fact-row detail panels, a separate Delete, and Due/Priority stacked.
 - Dec 2: swipeable Overview headline merged (PR #90, v0.90): five cards (net worth, cash, debt, spent, income) with scrubbable charts; the daily balance snapshot started recording.
 - Dec 1: loading and depth merged (PR #89, v0.89): one reveal per screen, matching skeletons, quiet depth and glass, retry on failed loads, and the iPhone Due/Priority overlap fixed. Joe paced work down to save usage: no local full-suite runs, CI covers it.
 - Dec 1: v10 brand and launch screen merged (PR #88): Tangerine color roles, tile mark and wordmark, new app icon, a launch screen with the version, and `docs/DESIGN_SYSTEM.md`. Joe chose a swipeable Overview headline (FM) to follow XL.
