@@ -690,7 +690,7 @@ export default function GroceryPage() {
                     setDraft({ ...draft, name: event.target.value });
                     if (nameError) setNameError("");
                   }}
-                  className={`h-11 font-medium ${BARE_FIELD}`}
+                  className={`h-11 min-h-[44px] font-medium ${BARE_FIELD}`}
                   autoComplete="off"
                 />
                 {nameError ? <p id="grocery-name-error" role="alert" className="pb-1.5 text-meta font-medium text-warn">{nameError}</p> : null}

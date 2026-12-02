@@ -1042,7 +1042,7 @@ export default function TasksPage() {
                   placeholder="What needs doing?"
                   inputMode="text"
                   enterKeyHint="next"
-                  className={`relative z-10 h-11 font-medium ${BARE_FIELD}`}
+                  className={`relative z-10 h-11 min-h-[44px] font-medium ${BARE_FIELD}`}
                   autoComplete="off"
                 />
                 {titleError ? (
