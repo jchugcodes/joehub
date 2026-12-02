@@ -21,7 +21,8 @@ const measureSheet = `(() => {
   });
   const small = controls.filter((el) => {
     const rect = el.getBoundingClientRect();
-    return rect.width < 44 || rect.height < 44;
+    // 44px targets. Sub-pixel layout can report a 44px control as 43.99, so allow half a pixel of rounding.
+    return rect.width < 43.5 || rect.height < 43.5;
   }).map((el) => {
     const rect = el.getBoundingClientRect();
     return { id: el.id, text: (el.innerText || el.getAttribute("aria-label") || el.tagName).replace(/\\s+/g, " ").trim().slice(0, 40), w: Math.round(rect.width), h: Math.round(rect.height) };

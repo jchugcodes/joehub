@@ -6,7 +6,7 @@ export const BARE_FIELD = "block w-full min-w-0 border-0 bg-transparent p-0 text
 
 /** A picked value (date, priority, status, list, section): a quiet filled well, so it reads as tappable
  *  without a border. Native pickers keep their own behavior; the iOS date fix lives in globals.css. */
-export const WELL_FIELD = "block h-11 w-full min-w-0 rounded-xl border-0 bg-page px-3 text-base text-ink outline-none";
+export const WELL_FIELD = "block h-11 min-h-[44px] w-full min-w-0 rounded-xl border-0 bg-page px-3 text-base text-ink outline-none";
 
 /** A raised card of rows split by hairlines. Used for the Tasks and Grocery sheets and panels. */
 export function FieldGroup({ children, className = "", label }: { children: ReactNode; className?: string; label?: string }) {
