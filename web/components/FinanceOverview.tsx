@@ -560,7 +560,7 @@ export function FinanceOverview() {
                   <Row
                     name="week"
                     label={overview.label}
-                    value={week.capCents ? `${money(week.spentCents)} of ${money(week.capCents)}` : undefined}
+                    value={week.capCents ? `${money(week.spentCents)} of ${money(week.capCents)}` : `${money(week.totalCents)} spent`}
                     note={weekCapsNote(week, overview.daysLeft)}
                     alert={week.over.length > 0}
                     href={withClock("/finance/spending?period=week")}

@@ -16,6 +16,11 @@ test("week row sums capped buckets against their caps and names what is over", (
   // Bills & Utilities has no cap, so its $64.10 is not counted against the caps.
   assert.equal(summary.spentCents, 20_000);
   assert.equal(summary.capCents, 20_000);
+  // The fallback total counts every bucket, capped or not.
+  assert.equal(summary.totalCents, 26_410);
+  const noCaps = weekCapsSummary([caps[2], caps[3]]);
+  assert.equal(noCaps.capCents, 0);
+  assert.equal(noCaps.totalCents, 6_410);
   assert.deepEqual(summary.over, [{ name: "Dining Out", status: "$12 over" }]);
   assert.equal(weekCapsNote(summary, 6), "Dining Out $12 over");
   const twoOver = weekCapsSummary([...caps, { name: "Shopping", spentCents: 9_000, capCents: 7_500, state: "over", status: "$15 over" }]);

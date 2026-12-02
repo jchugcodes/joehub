@@ -128,7 +128,6 @@ function TxnBone() {
   );
 }
 
-/** Spending in its period: the month total and transactions, or the week with its arrows. */
 /** Spending's calm layout: the headline (label, big figure, thin bar, muted line), then bucket rows, then the quiet list. */
 export function SpendingSkeleton({ period = "month" }: { period?: string }) {
   return (

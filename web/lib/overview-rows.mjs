@@ -12,17 +12,20 @@ export function weekCapsSummary(caps) {
   const rows = Array.isArray(caps) ? caps : [];
   let spentCents = 0;
   let capCents = 0;
+  let totalCents = 0;
   const over = [];
   for (const cap of rows) {
     if (!cap) continue;
     const capped = Number.isInteger(cap.capCents) && cap.capCents > 0;
+    totalCents += Number.isInteger(cap.spentCents) ? cap.spentCents : 0;
     if (capped) {
       spentCents += Number.isInteger(cap.spentCents) ? cap.spentCents : 0;
       capCents += cap.capCents;
     }
     if (cap.state === "over") over.push({ name: cap.name, status: cap.status });
   }
-  return { spentCents, capCents, over };
+  // With no caps set, the row falls back to everything spent in its buckets this week.
+  return { spentCents, capCents, totalCents, over };
 }
 
 /** The words under the week row: what is over, or how long is left. */
