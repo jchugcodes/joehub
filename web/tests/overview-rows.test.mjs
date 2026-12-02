@@ -28,7 +28,7 @@ test("week row sums capped buckets against their caps and names what is over", (
   assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), 6), "6 days left");
   assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), 1), "1 day left");
   assert.equal(weekCapsNote(weekCapsSummary([caps[0]]), null), "");
-  assert.deepEqual(weekCapsSummary(undefined), { spentCents: 0, capCents: 0, over: [] });
+  assert.deepEqual(weekCapsSummary(undefined), { spentCents: 0, capCents: 0, totalCents: 0, over: [] });
 });
 
 test("week row matches the Spending week view it links to", () => {
