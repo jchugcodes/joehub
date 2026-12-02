@@ -15,7 +15,7 @@ Last updated: Dec 2, 2026
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR in the v10 style: Spending in review, then Accounts, Bills, Goals, Caps, Transactions.
+1. Finance calm-down (FO), one screen per PR in the v10 style: Accounts next, then Bills, Goals, Caps, Transactions (Overview and Spending done).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
