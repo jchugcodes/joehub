@@ -182,14 +182,24 @@ test("accounts: net worth that reconciles with its groups and Overview, a row op
     assert.equal(cards.cash, view.cash);
     assert.equal(cards.debt, view.debt);
 
-    // Stale stays visible as one colored word in the row's muted line, not a tinted chip.
+    // Stale stays visible but quiet in each row's muted line; one warn line under the headline sums it up.
     const stale = JSON.parse(
       await evalPage(
         send,
-        "(() => { const el = document.querySelector('[data-stale]'); if (!el) return JSON.stringify({ found: false }); const own = getComputedStyle(el); return JSON.stringify({ found: true, text: el.innerText, bg: own.backgroundColor, colored: own.color !== getComputedStyle(el.parentElement).color }); })()",
+        "(() => { const rows = [...document.querySelectorAll('[data-stale]')]; const el = rows[0]; if (!el) return JSON.stringify({ found: false }); const own = getComputedStyle(el); const sum = document.querySelector('[data-headline=\"netWorth\"] [data-stale-summary]'); const muted = getComputedStyle(document.querySelector('[data-reconcile]')).color; return JSON.stringify({ found: true, text: el.innerText, bg: own.backgroundColor, colored: rows.some((row) => getComputedStyle(row).color !== getComputedStyle(row.parentElement).color), rows: rows.length, count: sum ? Number(sum.getAttribute('data-stale-summary')) : 0, line: sum ? sum.innerText.trim() : '', warn: sum ? getComputedStyle(sum).color !== muted : false }); })()",
       ),
     );
-    assert.deepEqual(stale, { found: true, text: "Stale", bg: "rgba(0, 0, 0, 0)", colored: true });
+    assert.equal(stale.found, true);
+    assert.equal(stale.text, "Stale");
+    assert.equal(stale.bg, "rgba(0, 0, 0, 0)");
+    assert.equal(stale.colored, false, "row Stale is muted");
+    assert.ok(stale.rows > 0);
+    // The summary counts every stale balance, including the student loans folded into the Debts row.
+    const staleInData = await evalPage(send, "fetch('/api/finance/accounts', { cache: 'no-store' }).then((r) => r.json()).then((body) => body.accounts.filter((account) => account.stale).length)");
+    assert.ok(stale.count >= stale.rows);
+    assert.equal(stale.count, staleInData);
+    assert.match(stale.line, new RegExp(`^${stale.count} balances? not updated since [A-Z][a-z]{2} \\d{1,2}$`));
+    assert.equal(stale.warn, true, "the summary line is the one warn line");
     assert.equal(await evalPage(send, fits), "fit");
 
     // A row opens its account in the side panel, with its transactions; closing returns to the list.
@@ -201,6 +211,12 @@ test("accounts: net worth that reconciles with its groups and Overview, a row op
       "checking detail",
     );
     assert.match(String(await evalPage(send, "location.pathname")), /\/finance\/accounts\/acct-checking$/);
+    // A failed hide/show (here a thrown fetch) says so inside the panel, where a phone can see it.
+    await evalPage(send, "window.__fetch = window.fetch; window.fetch = (input, init) => init && init.method === 'PATCH' ? Promise.reject(new TypeError('Failed to fetch')) : window.__fetch(input, init); 'yes'");
+    await pressLabel(send, evalPage, "Hide from net worth", "document.querySelector(\"[data-overlay='panel']\")");
+    await waitFor(send, "(() => { const el = document.querySelector(\"[data-overlay='panel'] [data-hide-error]\"); if (!el) return ''; const r = el.getBoundingClientRect(); return el.innerText.trim() === 'Couldn’t update that account.' && r.top >= 0 && r.bottom <= window.innerHeight ? 'yes' : ''; })()", "panel error");
+    assert.equal(await evalPage(send, "document.querySelector(\"[data-overlay='panel'] [role='switch']\").getAttribute('aria-checked')"), "false");
+    await evalPage(send, "window.fetch = window.__fetch; 'yes'");
     await pressLabel(send, evalPage, "Close");
     await waitFor(send, "location.pathname === '/finance/accounts' && !document.querySelector(\"[data-overlay='panel']\") && document.querySelector('[data-headline=\"netWorth\"]') ? 'yes' : ''", "closed");
 

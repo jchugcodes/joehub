@@ -12,7 +12,7 @@ import { useSkeletonPhase } from "./SkeletonHold";
 import { AccountsSkeleton, LoadError, TextLine } from "./Skeleton";
 import { Sheet } from "./Sheet";
 import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/account-warm.mjs";
-import { accountsView } from "../lib/accounts-view.mjs";
+import { accountsView, staleSummary } from "../lib/accounts-view.mjs";
 import { FINANCE_TABS } from "../lib/live-pages.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
@@ -71,6 +71,10 @@ function asOfDate(value: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
 }
 
+function shortDate(value: string) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric" }).format(new Date(value));
+}
+
 function signed(cents: number) {
   return `${cents < 0 ? "−" : "+"}${money(cents)}`;
 }
@@ -100,7 +104,7 @@ function sourceLine(account: Account) {
   return account.institution ? `${account.institution} · ${source}` : source;
 }
 
-/** A row's one muted line: institution, Ledger or Manual, est., and the as-of date when it matters. Stale is the only colored word. */
+/** A row's one muted line: institution, Ledger or Manual, est., and the as-of date when it matters. Stale stays muted here; one warn line under the headline sums it up. */
 function RowNote({ account }: { account: Account }) {
   const parts = [account.institution || "", account.source === "ledger" ? "Ledger" : "Manual"];
   if (account.estimate) parts.push("est.");
@@ -109,7 +113,7 @@ function RowNote({ account }: { account: Account }) {
     <span className="mt-0.5 block text-meta text-muted">
       {account.stale ? (
         <>
-          <span className="text-warn" data-stale="true">Stale</span>
+          <span data-stale="true">Stale</span>
           {" · "}
         </>
       ) : null}
@@ -151,6 +155,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
   const [notice, setNotice] = useState("");
+  const [hideError, setHideError] = useState("");
   const [mode, setMode] = useState<"" | "add" | "edit">("");
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -387,13 +392,15 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       return;
     }
     setNotice("");
+    setHideError("");
+    // Shown in the panel, next to the switch, so it is visible on a phone too. A thrown fetch counts as a failure.
     const response = await fetch(`/api/finance/accounts/${account.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ hiddenFromNetWorth: !account.hiddenFromNetWorth }),
-    });
-    if (!response.ok) {
-      setNotice("Couldn’t update that account.");
+    }).catch(() => null);
+    if (!response || !response.ok) {
+      setHideError("Couldn’t update that account.");
       return;
     }
     clearAccountWarm();
@@ -544,6 +551,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         <span className="text-body font-medium">Hide from net worth</span>
         <HideSwitch on={selected.hiddenFromNetWorth} disabled={blocked} onToggle={() => void toggleHide(selected)} />
       </div>
+      {hideError ? (
+        <p role="alert" data-hide-error="true" className="mt-2 text-meta text-warn">
+          {hideError}
+        </p>
+      ) : null}
       <h2 className="mt-5 text-section font-medium">Recent</h2>
       {rows.length ? (
         <ul>
@@ -632,6 +644,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         <span className="text-body font-medium">Hide from net worth</span>
         <HideSwitch on={selected.hiddenFromNetWorth} disabled={panelOffline} onToggle={() => void toggleHide(selected)} />
       </div>
+      {hideError ? (
+        <p role="alert" data-hide-error="true" className="mt-2 text-meta text-warn">
+          {hideError}
+        </p>
+      ) : null}
       <h2 className="mt-5 text-section font-medium">Recent</h2>
       {panelHold === "empty" || rows.length === 0 ? (
         <p className="py-6 text-body text-muted">No transactions.</p>
@@ -657,6 +674,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   );
 
   const view = accountsView(accounts);
+  const stale = staleSummary(accounts);
   const totals = view.totals;
   const panelOpen = Boolean(selected || mode || opening);
   const bannerInset = wide || selected || overlayOn ? "mx-5 mt-3" : "mx-4 mt-3";
@@ -856,6 +874,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                   <p className="mt-2 text-meta text-muted tabular-nums" data-reconcile="true">
                     {money(totals.assetsCents)} assets − {money(totals.debtCents)} debt
                   </p>
+                  {stale.count ? (
+                    <p className="mt-1 text-meta text-warn" data-stale-summary={stale.count}>
+                      {stale.count} {stale.count === 1 ? "balance" : "balances"} not updated{stale.since ? ` since ${shortDate(stale.since)}` : ""}
+                    </p>
+                  ) : null}
                 </section>
                 {shownTone === "offline" ? (
                   <p role="status" className="mt-4 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">

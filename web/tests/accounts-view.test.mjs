@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountsView, isDebtType } from "../lib/accounts-view.mjs";
+import { accountsView, isDebtType, staleSummary } from "../lib/accounts-view.mjs";
 import { rollUpAccounts, SEED_ACCOUNTS } from "../lib/finance.mjs";
 import { balanceTotals } from "../lib/headline.mjs";
 
@@ -82,4 +82,17 @@ test("no accounts is all zeros with no groups", () => {
   assert.deepEqual(view.totals, { assetsCents: 0, cashCents: 0, debtCents: 0, netWorthCents: 0 });
   assert.deepEqual(view.sides.map((side) => side.groups.length), [0, 0]);
   assert.equal(view.hidden.accounts.length, 0);
+});
+
+test("the stale summary counts stale listed balances and names the oldest as-of date", () => {
+  const rows = [
+    { id: "s1", type: "checking", balanceCents: 1, stale: true, balanceAsOf: "2026-11-11T13:00:00.000Z" },
+    { id: "s2", type: "savings", balanceCents: 1, stale: true, balanceAsOf: "2026-11-08T14:14:00.000Z" },
+    { id: "s3", type: "loan", balanceCents: 1, stale: true, hiddenFromNetWorth: true, balanceAsOf: "2026-11-09T12:00:00.000Z" },
+    { id: "s4", type: "credit card", balanceCents: 1, stale: true, closed: true, balanceAsOf: "2026-10-01T12:00:00.000Z" },
+    { id: "f1", type: "checking", balanceCents: 1, stale: false, balanceAsOf: "2026-10-02T12:00:00.000Z" },
+  ];
+  assert.deepEqual(staleSummary(rows), { count: 3, since: "2026-11-08T14:14:00.000Z" });
+  assert.deepEqual(staleSummary([]), { count: 0, since: null });
+  assert.deepEqual(staleSummary([{ id: "x", stale: true, balanceAsOf: null }]), { count: 1, since: null });
 });

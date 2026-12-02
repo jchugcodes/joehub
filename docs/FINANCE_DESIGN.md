@@ -44,10 +44,10 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Top: one headline in Overview's style: a muted "Net worth" label, the big figure in ink (negative included), and one muted line that reconciles it: "$26,472.36 assets − $155,664.00 debt".
 - The figures are `balanceTotals` from `web/lib/headline.mjs`, the same function behind Overview's Net worth, Cash and Debt cards, so the two screens always agree (`web/lib/accounts-view.mjs`). Hidden and closed accounts count nowhere.
 - Then two sections, Assets and Debt, each a heading with its total. Under each, the groups (Checking, Savings, Brokerage, Other; then Credit cards, Loans) are a muted label with the subtotal over hairline rows. Rows add up to their group, groups to their section, and the sections to the headline. Checking plus Savings is Overview's Cash.
-- One kind of row: name and balance, one muted line (institution, Ledger or Manual, est., and "as of" for loans and stale balances), chevron. "Stale" is the one colored word in that line (warn, no chip). The colored account icons are gone.
+- One kind of row: name and balance, one muted line (institution, Ledger or Manual, est., and "as of" for loans and stale balances), chevron. "Stale" stays in that line but muted, since the as-of date says it. When anything is stale, one warn line under the headline sums it up ("3 balances not updated since Nov 8"); the account's panel keeps Stale in warn. The colored account icons are gone.
 - Hidden accounts come last under a muted Hidden heading ("Not counted in net worth"). "Balances as of …", which used to sit in the headline card, is a muted line at the bottom.
 - Loans stay collapsed past five, and student loans still collapse into one row that opens Debts where Debts is shown.
-- Behind a tap (unchanged): the account's panel with its balance, Stale or as-of, Hide from net worth, and Recent transactions (each opens its detail); Edit and Delete for manual accounts; Add.
+- Behind a tap (unchanged): the account's panel with its balance, Stale or as-of, Hide from net worth (a failed change says so in the panel), and Recent transactions (each opens its detail); Edit and Delete for manual accounts; Add.
 
 **Bills**
 - Top: what is due this week, with overdue called out in red only when there is any.

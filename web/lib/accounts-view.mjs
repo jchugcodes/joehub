@@ -58,3 +58,13 @@ export function accountsView(accounts) {
     hidden: { accounts: hidden, totalCents: sum(hidden) },
   };
 }
+
+/**
+ * The one warn line under the headline: how many listed balances are stale, and the oldest of their
+ * as-of dates (an ISO string, or null when none carries one). Closed accounts are not listed, so not counted.
+ */
+export function staleSummary(accounts) {
+  const stale = (Array.isArray(accounts) ? accounts : []).filter((account) => account && account.stale && !account.closed);
+  const dates = stale.map((account) => account.balanceAsOf).filter((value) => typeof value === "string" && value).sort();
+  return { count: stale.length, since: dates[0] || null };
+}

@@ -431,7 +431,6 @@ export function GoalsSkeleton({ wide = false }: { wide?: boolean }) {
   );
 }
 
-/** One account row: the glyph, the name over its source line, and the balance. */
 /** One account row: name and balance, a muted line, and room for the chevron. */
 function AccountBone() {
   return (
