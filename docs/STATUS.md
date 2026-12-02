@@ -11,7 +11,7 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- PR #PRNUM, small fixes: taller auto-growing Notes (Tasks, Grocery), empty Due reads "None", Overview's flow panel closes on back, Bills picks from the live buckets (a removed bucket is refused), release workflow hardening, and the dead non-overlay code in Accounts removed. The Spending selected-row clip didn't reproduce in Chrome; the PR adds a guard test, so check it on the iPhone and in Safari.
+- PR #94, small fixes: taller auto-growing Notes (Tasks, Grocery), empty Due reads "None", Overview's flow panel closes on back, Bills picks from the live buckets (a removed bucket is refused), release workflow hardening, and the dead non-overlay code in Accounts removed. The Spending selected-row clip didn't reproduce in Chrome; the PR adds a guard test, so check it on the iPhone and in Safari.
 
 ## Up next
 
