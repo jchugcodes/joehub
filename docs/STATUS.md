@@ -11,15 +11,17 @@ Last updated: Dec 1, 2026
 
 ## In review
 
-- PR #89, XL loading and depth: one reveal per screen, matching skeletons with one shimmer, depth tokens (raised, floating, overlay), a glass tab bar and sheets, sheets that rise, and the Brand review follow-ups (launch screen taps, same-origin reload, anchored icon matcher, ink net worth chart). Check on the phone: switch Finance tabs, open Income − spending, add a task, reload a Finance screen, and try Reduce Motion.
+- FM, swipeable Overview headline (PR #90): five cards with scrubbable charts, and the daily balance snapshot starts recording. Net worth, cash and debt charts fill in from the day it ships.
 
 ## Up next
 
-1. FM, swipeable Overview headline (changed Dec 1): five cards (net worth, cash, debt, spent this month, income) with a scrubbable chart, built on XL's reveal, depth levels, and motion tokens (PR #89). Starts a daily balance snapshot, so the net worth, cash and debt charts fill in from then on.
+1. TG: Tasks and Grocery polish (added Dec 1): more structure and weight in the sheets and panels.
 2. Finance calm-down (FO), one screen per PR in the v10 style: Spending next, then Accounts, Bills, Goals, Caps, Transactions.
 3. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
+
+- From FM: the Turso cutover must copy the Upstash `joehub:finance:balance:*` days (and `balance-first`) into `finance_blobs`, or the balance history restarts.
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
 - Nov 29, new story (now FO): Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. The direction is in `docs/FINANCE_DESIGN.md`.
@@ -38,6 +40,7 @@ Last updated: Dec 1, 2026
 
 ## Recently done
 
+- Dec 1: loading and depth merged (PR #89, v0.89): one reveal per screen, matching skeletons, quiet depth and glass, retry on failed loads, and the iPhone Due/Priority overlap fixed. Joe paced work down to save usage: no local full-suite runs, CI covers it.
 - Dec 1: v10 brand and launch screen merged (PR #88): Tangerine color roles, tile mark and wordmark, new app icon, a launch screen with the version, and `docs/DESIGN_SYSTEM.md`. Joe chose a swipeable Overview headline (FM) to follow XL.
 - Nov 30: versioned releases merged (PR #87). v0.87 is the first release. Settings › About shows the version, what's new, and a link to the release notes.
 - Nov 30: Finance Overview calm-down merged (PR #86): net worth headline, five rows, and past weeks on Spending. v10 brand approved, plus versioned releases, launch screen, and loading/depth added to the backlog.

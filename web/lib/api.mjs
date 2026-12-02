@@ -394,7 +394,8 @@ export async function handleFinanceOverview(headers, env, store, limiter, now, i
   try {
     if (!store || typeof store.financeOverview !== "function") return { status: 503, body: { detail: "unavailable" } };
     const query = financeWhen(now, url);
-    return await store.financeOverview(query.now, query.week, query.range);
+    // The daily balance snapshot is dated by the real clock, never by an asOf.
+    return await store.financeOverview(query.now, query.week, query.range, now);
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
     return { status: 503, body: { detail: "unavailable" } };

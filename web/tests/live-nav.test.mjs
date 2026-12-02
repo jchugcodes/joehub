@@ -93,9 +93,10 @@ async function withPage(cdp, url, width, cookie = "") {
           example: document.body.innerText.includes("EXAMPLE DATA"),
           jobs: document.body.innerText.includes("JOBS"),
           journal: document.body.innerText.includes("JOURNAL"),
-          chart: Boolean(document.querySelector("[aria-label='Net worth chart']")),
-          net: (document.querySelector("[data-net-worth]") || {}).textContent || "",
-          ytd: document.body.innerText.includes("YTD") || document.body.innerText.includes("no history"),
+          chart: Boolean(document.querySelector("[data-card='netWorth'] [data-chart]")),
+          net: (document.querySelector("[data-card='netWorth'] [data-value]") || {}).textContent || "",
+          ytd: Boolean(document.querySelector("[data-card='netWorth'] [data-change]")) || document.body.innerText.includes("no history"),
+          note: (document.querySelector("[data-card='netWorth'] [data-history-note]") || {}).textContent || "",
           tabVisible: (() => {
             const row = document.querySelector("nav[aria-label='Finance sections'] .finance-tab-row");
             const tab = row ? row.querySelector("a[aria-current='page']") : null;
@@ -165,6 +166,8 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     assert.equal(finance.chart, false);
     assert.equal(finance.ytd, false);
     assert.match(finance.net, /\d/);
+    // Production never draws the seeded preview curve: the net worth card says when its history starts.
+    assert.match(finance.note, /^History starts [A-Z][a-z]{2} \d{1,2}$/);
     assert.equal(finance.active.color, "rgb(168, 78, 0)");
     assert.match(finance.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
 

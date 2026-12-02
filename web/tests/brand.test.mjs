@@ -101,6 +101,7 @@ test("the brand fill is never used as a text color, and screens use roles instea
     "app/more/settings/page.tsx",
     "components/AppShell.tsx",
     "components/FinanceOverview.tsx",
+    "components/HeadlineCarousel.tsx",
     "components/FinanceSpending.tsx",
     "components/FinanceCategory.tsx",
     "components/FinanceAccounts.tsx",

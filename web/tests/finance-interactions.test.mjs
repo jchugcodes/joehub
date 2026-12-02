@@ -160,9 +160,9 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
       await waitFor(send, "document.body && document.body.innerText.includes('Dining Out $') && document.body.innerText.includes('This week') ? 'yes' : ''", `overview ${width}`);
       if (width === 390) assert.equal(await evalPage(send, "document.querySelector('[data-row=\"week\"]')?.innerText.includes('Dining Out $12 over') ? 'yes' : 'no'"), "yes");
-      // The calm Overview: one headline and five rows, no chart or caps grid on the surface.
+      // The calm Overview: one swipeable headline of five cards and five rows, no caps grid on the surface.
       assert.equal(await evalPage(send, "document.querySelectorAll('[data-row]').length"), 5);
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart]') ? 'yes' : 'no'"), "no");
+      assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-carousel=\"headline\"] [data-card]')].map((node) => node.getAttribute('data-card')).join(',')"), "netWorth,cash,debt,spent,income");
       assert.equal(await evalPage(send, "document.querySelector('[data-flow]') ? 'yes' : 'no'"), "no");
       await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('1 overdue') ? 'yes' : ''", `bills row ${width}`);
       if (width === 390) {
@@ -193,29 +193,33 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
         await waitFor(send, "document.querySelector('[data-period-option=\"week\"]')?.getAttribute('aria-pressed') === 'true' && document.body.innerText.includes('Dining Out') && document.body.innerText.includes('Edit caps') ? 'yes' : ''", `week row ${width}`);
         await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
       }
-      await waitFor(send, "document.querySelector('[data-open=\"net-worth\"]') ? 'yes' : ''", `back ${width}`);
-      await pointerClick(send, evalPage, "document.querySelector('[data-open=\"net-worth\"]')");
-      await waitFor(send, "document.querySelector(\"[data-chart='YTD']\") ? 'yes' : ''", `net worth panel ${width}`);
-      await waitFor(send, panelSettled, `net worth panel open ${width}`);
+      // The net worth card: the shared pills move its chart, and its change line follows the period.
+      await waitFor(send, "document.querySelector('[data-dot=\"netWorth\"]') ? 'yes' : ''", `back ${width}`);
+      await pointerClick(send, evalPage, "document.querySelector('[data-dot=\"netWorth\"]')");
+      await waitFor(send, "document.querySelector(\"[data-headline='netWorth'] [data-card='netWorth'] [data-chart='YTD']\") ? 'yes' : ''", `net worth card ${width}`);
+      const NW = "[data-card='netWorth']";
       await pressLabel(send, evalPage, "1W");
       // The chart animates for 300ms between periods; read it only once it has settled on the new points.
-      await waitFor(send, "document.querySelector(\"[data-chart='1W'][data-settled='true']\") ? 'yes' : ''", `pill ${width}`);
-      const weekPoints = String(await evalPage(send, "document.querySelector('[data-chart]')?.getAttribute('data-points') || ''"));
+      await waitFor(send, `document.querySelector("${NW} [data-chart='1W'][data-settled='true']") ? 'yes' : ''`, `pill ${width}`);
+      const weekPoints = String(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-points') || ''`));
       assert.equal(weekPoints, "-12941000,-12936000,-12930000,-12924000,-12919164");
-      await waitFor(send, "document.querySelector('[data-panel=\"net-worth\"] [data-change]')?.innerText.includes('+$218.36 (0.2%)') && document.querySelector('[data-headline] [data-change]')?.innerText.includes('+$218.36 (0.2%)') ? 'yes' : ''", `week change ${width}`);
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart]')?.getAttribute('data-baseline') || ''"), "false");
-      await waitFor(send, panelSettled, `net worth panel still open ${width}`);
+      await waitFor(send, `document.querySelector("${NW} [data-change]")?.innerText.includes('+$218.36 (0.2%)') ? 'yes' : ''`, `week change ${width}`);
+      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-change]")?.getAttribute('data-tone') || ''`), "good");
+      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-baseline') || ''`), "false");
       await pressLabel(send, evalPage, "All");
-      await waitFor(send, "document.querySelector(\"[data-chart='All'][data-settled='true']\") ? 'yes' : ''", `all ${width}`);
-      const allPoints = String(await evalPage(send, "document.querySelector('[data-chart]')?.getAttribute('data-points') || ''")).split(",");
+      await waitFor(send, `document.querySelector("${NW} [data-chart='All'][data-settled='true']") ? 'yes' : ''`, `all ${width}`);
+      const allPoints = String(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-points') || ''`)).split(",");
       assert.equal(allPoints[0], "2240000");
       assert.equal(allPoints.at(-1), "-12919164");
       assert.equal(allPoints.includes("0"), false);
-      await waitFor(send, "[...document.querySelectorAll('[data-panel=\"net-worth\"] [data-change], [data-headline] [data-change]')].every((node) => node.innerText.includes('\\u2212$151,591.64') && !node.innerText.includes('%')) && document.querySelectorAll('[data-change]').length === 2 ? 'yes' : ''", `all change ${width}`);
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart]')?.getAttribute('data-baseline') || ''"), "true");
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart] svg text')?.textContent || ''"), "0");
-      await pressLabel(send, evalPage, "Close");
-      await waitFor(send, "!document.querySelector('[data-chart]') ? 'yes' : ''", `net worth closed ${width}`);
+      await waitFor(send, `(() => { const node = document.querySelector("${NW} [data-change]"); return node && node.innerText.includes('\\u2212$151,591.64') && !node.innerText.includes('%') && node.getAttribute('data-tone') === 'bad' ? 'yes' : ''; })()`, `all change ${width}`);
+      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-baseline') || ''`), "true");
+      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart] [data-zero]")?.textContent || ''`), "0");
+      // The number opens Accounts; there is no separate net worth panel any more.
+      assert.match(String(await evalPage(send, "document.querySelector('[data-open=\"netWorth\"]')?.getAttribute('href') || ''")), /^\/finance\/accounts\?asOf=/);
+      assert.equal(await evalPage(send, "document.querySelector('[data-panel=\"net-worth\"]') ? 'yes' : 'no'"), "no");
+      await pressLabel(send, evalPage, "YTD");
+      await waitFor(send, `document.querySelector("${NW} [data-chart='YTD'][data-settled='true']") ? 'yes' : ''`, `ytd again ${width}`);
       await pressLabel(send, evalPage, "Goals");
       await waitFor(send, "document.body.innerText.includes('Emergency fund') && document.body.innerText.includes('$8,400') ? 'yes' : ''", `goals ${width}`);
       await pointerClick(send, evalPage, "document.querySelector(\"a[href='/finance/goals/emergency-fund']\")");
@@ -475,17 +479,16 @@ test("weekly ranges on a snapshot without series do not invent a net-worth chang
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
     await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
     await waitFor(send, "document.querySelector('[data-ready=\"true\"]') ? 'yes' : ''", "weekly ready");
-    await waitFor(send, "document.querySelector('[data-open=\"net-worth\"]') ? 'yes' : ''", "net worth entry");
-    await pointerClick(send, evalPage, "document.querySelector('[data-open=\"net-worth\"]')");
-    await waitFor(send, panelSettled, "net worth panel open");
-    for (const [label, points] of [["1W", "38543"], ["1M", "74057,38543"]]) {
+    const NW = "[data-card='netWorth']";
+    await waitFor(send, `document.querySelector("${NW}") ? 'yes' : ''`, "net worth card");
+    for (const label of ["1W", "1M"]) {
       await pressLabel(send, evalPage, label);
-      await waitFor(send, `document.querySelector("[data-chart='${label}']") ? 'yes' : ''`, label);
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart]')?.getAttribute('data-kind') || ''"), "weekly");
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart]')?.getAttribute('data-points') || ''"), points);
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart]')?.getAttribute('data-baseline') || ''"), "false");
-      assert.equal(await evalPage(send, "document.querySelector('[data-change]') ? 'yes' : 'no'"), "no");
-      assert.equal(await evalPage(send, "document.querySelector('[data-chart] svg text')?.textContent || ''"), "");
+      // The pills reach every card; wait until the spending card has the new period.
+      await waitFor(send, `document.querySelector("[data-card='spent'] [data-chart='${label}']") ? 'yes' : ''`, label);
+      // Weekly spending is not net worth: with no recorded history the card shows the number and a quiet note, never a line.
+      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]") ? 'yes' : 'no'`), "no");
+      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-change]") ? 'yes' : 'no'`), "no");
+      assert.match(String(await evalPage(send, `document.querySelector("${NW} [data-history-note]")?.textContent || ''`)), /^History starts [A-Z][a-z]{2} \d{1,2}$/);
       assert.equal(await evalPage(send, "document.body.innerText.includes('−$129,577.07') || document.body.innerText.includes('−$129,932.21') ? 'yes' : 'no'"), "no");
     }
     ws.close();

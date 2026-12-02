@@ -1,6 +1,7 @@
 import { applyKeyPrefix } from "./keys.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
-import { accountsSnapshot, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
+import { withHeadline } from "./headline.mjs";
+import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { performCheck as performGroceryCheck, performClear as performGroceryClear, performCreate as performGroceryCreate, performDelete as performGroceryDelete, performPatch as performGroceryPatch, SAMPLE_GROCERY } from "./grocery.mjs";
@@ -761,31 +762,56 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeBundle() {
       await ensureFinance();
-      const [storedCaps, storedCategories, plan, snapshot, accounts, goals] = await readMany([
+      const [storedCaps, storedCategories, plan, snapshot, accounts, goals, balanceFirst] = await readMany([
         k("joehub:finance:caps"),
         k("joehub:finance:categories"),
         k("joehub:finance:plan"),
         k("joehub:finance:snapshots"),
         k("joehub:finance:accounts"),
         k("joehub:finance:goals"),
+        k("joehub:finance:balance-first"),
       ]);
       const manualAccounts = await listManualAccounts();
       const categories = normalizeCategories(storedCategories, storedCategories ? null : storedCaps);
       const caps = storedCaps && typeof storedCaps === "object" && !Array.isArray(storedCaps) ? storedCaps : defaultCaps(categories);
       if ((!storedCaps && !storedCategories) || !plan || !Number.isInteger(plan.cents) || !snapshot || !accounts || !Array.isArray(goals)) throw new StoreError();
       const transactions = await listTransactions();
-      return { transactions, caps, categories, planCents: plan.cents, budgetsSaved: plan.budgetsSaved === true, snapshot, accounts, goals, manualAccounts };
+      return { transactions, caps, categories, planCents: plan.cents, budgetsSaved: plan.budgetsSaved === true, snapshot, accounts, goals, manualAccounts, ...(balanceFirst ? { balanceFirst } : {}) };
     },
-    async financeOverview(now, week, range) {
+    async financeOverview(now, week, range, clock = Date.now()) {
       const state = await this.financeBundle();
       const rolled = state.manualAccounts.length ? rollUpAccounts(state.manualAccounts) : null;
       const netWorthCents = rolled ? rolled.netWorthCents : state.snapshot.netWorthCents;
-      return overview(state.transactions, now, week, range, state.caps, {
+      const result = overview(state.transactions, now, week, range, state.caps, {
         planCents: state.planCents,
         snapshot: state.snapshot,
         categories: state.categories,
         budgetsSaved: state.budgetsSaved,
         netWorthCents,
+      });
+      // Daily balance snapshot (FM): one key per America/Detroit day, and the first day's date, which rides along
+      // in the bundle's MGET. A read is then one MGET of only the days the range needs. Only today's key is written.
+      const first = typeof state.balanceFirst === "string" && /^\d{4}-\d{2}-\d{2}$/.test(state.balanceFirst) ? state.balanceFirst : "";
+      return withHeadline(result, {
+        txns: state.transactions,
+        now,
+        range,
+        categories: state.categories,
+        accounts: state.manualAccounts,
+        netWorthCents,
+        clock,
+        readHistory: async ({ start, end }) => {
+          if (!first || first > end) return [];
+          const from = start && start > first ? start : first;
+          const days = [];
+          if (from !== first) days.push(first);
+          for (let day = from; day <= end; day = addDays(day, 1)) days.push(day);
+          return (await readMany(days.map((day) => k(`joehub:finance:balance:${day}`)))).filter(Boolean);
+        },
+        writeOnce: async (row) => {
+          await command(["SET", k(`joehub:finance:balance:${row.date}`), JSON.stringify(row)]);
+          if (!first || row.date < first) await command(["SET", k("joehub:finance:balance-first"), JSON.stringify(row.date)]);
+        },
       });
     },
     async financeCategory(now, week, category, period) {

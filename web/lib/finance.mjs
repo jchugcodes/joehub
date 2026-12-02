@@ -3,6 +3,7 @@
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid } from "./bills.mjs";
 import { productionNav } from "./live-pages.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
+import { headlineMetrics, planDailyBalance } from "./headline.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 
 export const PLAN_CENTS = 420_400;
@@ -42,7 +43,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const CATEGORY_PAGE_ORDER = ["dining-out", "groceries", "transport", "subscriptions", "shopping", "utilities"];
 
-function hiddenSlugSet(categories) {
+export function hiddenSlugSet(categories) {
   const set = new Set();
   for (const item of Array.isArray(categories) ? categories : []) {
     if (item && item.hidden === true && item.removed !== true && item.slug) set.add(item.slug);
@@ -58,7 +59,7 @@ function removedSlugSet(categories) {
   return set;
 }
 
-function countsInTotals(row, hidden) {
+export function countsInTotals(row, hidden) {
   return !(row && row.category && hidden.has(row.category));
 }
 
@@ -2182,7 +2183,27 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     budgetsSaved,
     netWorthCents: manualAccounts.length ? rollUpAccounts(manualAccounts).netWorthCents : snapshot.netWorthCents,
   });
-  store.financeOverview = (now, week, range) => overview(rows, now, week, range, caps, context());
+  // The daily balance snapshot (FM). In memory it lasts as long as the process, like everything else here.
+  let balanceHistory = [];
+  store.financeOverview = (now, week, range, clock = Date.now()) => {
+    const shared = context();
+    const result = overview(rows, now, week, range, caps, shared);
+    if (result.status !== 200) return result;
+    const plan = planDailyBalance(balanceHistory, manualAccounts, clock);
+    if (plan.write) balanceHistory = plan.history;
+    result.body.metrics = headlineMetrics({
+      txns: rows,
+      now,
+      range,
+      categories: categoryRows,
+      accounts: manualAccounts,
+      history: plan.history,
+      live: plan.live,
+      netWorthCents: shared.netWorthCents,
+      chart: result.body.chart,
+    });
+    return result;
+  };
   store.financeCategory = (now, week, category, period) => categoryView(rows, now, week, category, caps, categoryRows, period);
   store.financeCategories = (now, period, week = "") => categoriesSnapshot(rows, now, period, caps, categoryRows, budgetsSaved, week);
   store.financeSpendingMonth = (now, month = "") => spendingMonth(rows, now, caps, categoryRows, budgetsSaved, planCents, month);
