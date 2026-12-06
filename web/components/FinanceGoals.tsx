@@ -728,7 +728,9 @@ export function FinanceGoals({ selectedSlug = "" }: { selectedSlug?: string }) {
                     <p className="text-meta text-muted">Saved toward goals</p>
                     <p className="mt-2 leading-none tabular-nums text-ink">
                       <span className="text-ui-40 tracking-tight">{wholeDollars(view.savedCents)}</span>
-                      <span className="text-section text-muted"> of {money(view.targetCents)}</span>
+                      <span className="text-section text-muted">
+                        {view.savedCents % 100 ? `.${String(view.savedCents % 100).padStart(2, "0")}` : ""} of {money(view.targetCents)}
+                      </span>
                     </p>
                   </>
                 )}
