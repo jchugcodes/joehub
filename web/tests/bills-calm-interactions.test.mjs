@@ -5,7 +5,8 @@ import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
 import { pinAsOfScript } from "./support/as-of.mjs";
 import { pointerClick, pressLabel } from "./support/pointer.mjs";
-import { billsDueSummary } from "../lib/overview-rows.mjs";
+import { billsView, nextLine } from "../lib/bills-view.mjs";
+import { billsRowSummary } from "../lib/overview-rows.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
@@ -93,54 +94,34 @@ const settled = `(() => {
 
 const fits = "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'fit' : String(document.documentElement.scrollWidth)";
 
-const ready = "document.querySelector('main[data-ready=\"true\"] [data-reveal=\"bills\"] [data-headline=\"due\"]') ? 'yes' : ''";
+const ready = "document.querySelector('main[data-ready=\"true\"] [data-reveal=\"bills\"] [data-headline=\"monthly\"]') ? 'yes' : ''";
 
 // Every figure on the screen, read from the page: the headline, its line, and each group with its rows.
 const READ = `(() => {
-  const head = document.querySelector('[data-headline="due"]');
-  const num = (el, name) => Number(el.getAttribute(name));
+  const head = document.querySelector('[data-headline="monthly"]');
   return JSON.stringify({
-    due: num(head, 'data-due'),
-    overdue: num(head, 'data-overdue'),
-    week: num(head, 'data-week'),
-    laterMonth: num(head, 'data-later-month'),
+    monthly: Number(head.getAttribute('data-monthly')),
+    count: Number(head.getAttribute('data-count')),
     big: head.innerText,
-    line: head.querySelector('[data-reconcile]').innerText.trim(),
-    lineColor: getComputedStyle(head.querySelector('[data-reconcile]')).color,
-    warn: [...head.querySelectorAll('[data-overdue-summary]')].map((el) => ({ text: el.innerText.trim(), color: getComputedStyle(el).color })),
+    next: head.querySelector('[data-next]').innerText.trim(),
+    nextId: head.querySelector('[data-next]').getAttribute('data-next'),
     groups: [...document.querySelectorAll('[data-group]')].map((group) => ({
       name: group.getAttribute('data-group'),
-      total: num(group, 'data-group-total'),
+      total: Number(group.getAttribute('data-group-total')),
       rows: [...group.querySelectorAll('[data-bill-row]')].map((row) => row.getAttribute('data-bill-row')),
+      lines: [...group.querySelectorAll('[data-bill-line]')].map((el) => el.innerText.trim()),
     })),
-    rowColors: [...document.querySelectorAll('[data-bill-line]')].map((el) => getComputedStyle(el).color),
+    paidControls: document.querySelectorAll('[data-paid-check], [role=switch], [role=checkbox]').length,
+    text: document.querySelector('main').innerText,
   });
 })()`;
 
-const API = "fetch('/api/finance/bills', { cache: 'no-store' }).then((r) => r.json()).then((body) => JSON.stringify(body.bills))";
+const API = "fetch('/api/finance/bills', { cache: 'no-store' }).then((r) => r.json()).then((body) => JSON.stringify(body))";
 
-const dollars = (cents) => `$${(Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-function checkReconciles(view, bills) {
-  const amount = (id) => Math.abs(bills.find((bill) => bill.id === id)?.amountCents || 0);
-  const group = (name) => view.groups.find((item) => item.name === name) || { total: 0, rows: [] };
-  // The headline is the same billsDueSummary Overview's Bills row shows.
-  assert.equal(view.due, billsDueSummary(bills).dueCents);
-  assert.equal(view.overdue + view.week, view.due);
-  assert.equal(group("Overdue").total, view.overdue);
-  assert.equal(group("Due this week").total, view.week);
-  assert.equal(group("Later this month").total, view.laterMonth);
-  // Each group's subtotal is its rows, and every listed bill is in exactly one group.
-  for (const item of view.groups) assert.equal(item.rows.reduce((sum, id) => sum + amount(id), 0), item.total, item.name);
-  assert.equal(view.groups.flatMap((item) => item.rows).length, bills.length);
-  // Paid bills are listed under Paid and count in nothing above.
-  for (const id of group("Paid").rows) assert.equal(bills.find((bill) => bill.id === id).paid, true, id);
-  for (const item of view.groups.filter((entry) => entry.name !== "Paid")) for (const id of item.rows) assert.equal(bills.find((bill) => bill.id === id).paid, false, id);
-}
-
-// FO, Dec 2: Bills answers "what do I have to pay, and when?" Due this week (overdue included) leads, the line
-// under it reconciles, and the groups add up to it. Pinned to Nov 20, 2026 (a Friday; the week is Nov 16–22).
-test("bills: due this week that reconciles with its groups and Overview, a row opens its detail, mark paid, Add, both widths", { skip, timeout: 240000 }, async () => {
+// FO, reworked Dec 2 from Joe: Bills is the list of recurring autopay bills. The monthly cost leads, the next
+// autopay is under it, and rows are grouped by when they next autopay. Pinned to Nov 20, 2026 (a Friday; the
+// week is Nov 16–22).
+test("bills: the monthly cost and next autopay match Overview, groups by next autopay, a row opens its detail, Add, both widths", { skip, timeout: 240000 }, async () => {
   const cookie = await boot();
   try {
     const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
@@ -172,49 +153,56 @@ test("bills: due this week that reconciles with its groups and Overview, a row o
     await send("Page.navigate", { url: `${base()}/finance/bills` });
     await waitFor(send, ready, "bills");
     const view = JSON.parse(await evalPage(send, READ));
-    const bills = JSON.parse(await evalPage(send, API));
-    assert.match(view.big, /^Due this week/);
-    assert.deepEqual(
-      view.groups.map((item) => item.name),
-      ["Overdue", "Due this week", "Later this month", "Later", "Paid"].filter((name) => view.groups.some((item) => item.name === name)),
-    );
-    assert.ok(view.groups.some((item) => item.name === "Overdue"), "the seed has overdue bills on Nov 20");
-    assert.ok(view.groups.some((item) => item.name === "Due this week"), "and one due this week");
-    checkReconciles(view, bills);
-    assert.ok(view.line.startsWith(`${dollars(view.week)} this week + ${dollars(view.overdue)} overdue`), view.line);
-    // Overdue is warn once, in the summary line; every row's line stays muted.
-    assert.equal(view.warn.length, 1);
-    assert.match(view.warn[0].text, /^\d+ bills? overdue since [A-Z][a-z]{2} \d{1,2}$/);
-    assert.notEqual(view.warn[0].color, view.lineColor);
-    assert.ok(view.rowColors.every((color) => color === view.lineColor), "row lines are muted");
+    const body = JSON.parse(await evalPage(send, API));
+    const expected = billsView(body.bills, body.today);
+    assert.equal(body.today, "2026-11-20");
+
+    // The headline is the monthly cost of every bill, the same figure Overview's Bills row shows.
+    assert.match(view.big, /^Recurring bills/);
+    assert.match(view.big, /a month/);
+    assert.equal(view.monthly, expected.monthlyCents);
+    assert.equal(view.monthly, billsRowSummary(body.bills, body.today).monthlyCents);
+    assert.equal(view.count, body.bills.length);
+    // Seeds on Nov 20: Lawn (weekly, Nov 13) and Internet (Nov 20) autopay today.
+    assert.match(view.next, /^Next: .+ \(example\), Nov 20$/);
+    assert.equal(view.next, nextLine(expected, body.today));
+
+    // Groups by next autopay, in order; each subtotal is its rows' next charges; every bill is listed once.
+    assert.deepEqual(view.groups.map((group) => group.name), expected.sections.map((section) => section.name));
+    assert.deepEqual(view.groups.map((group) => group.name), ["This week", "Next month", "Later"]);
+    const amount = (id) => Math.abs(body.bills.find((bill) => bill.id === id).amountCents);
+    for (const group of view.groups) assert.equal(group.rows.reduce((sum, id) => sum + amount(id), 0), group.total, group.name);
+    assert.equal(view.groups.flatMap((group) => group.rows).length, body.bills.length);
+    assert.deepEqual(view.groups.find((group) => group.name === "This week").rows.sort(), ["bill-internet", "bill-lawn"]);
+    // City Water's Nov 9 has passed and was never marked paid: it shows its next autopay, not overdue.
+    const water = view.groups.find((group) => group.rows.includes("bill-water"));
+    assert.equal(water.name, "Next month");
+    assert.ok(water.lines[water.rows.indexOf("bill-water")].startsWith("Autopays Dec 9 · Monthly"));
+    assert.doesNotMatch(view.text, /overdue|Paid\b(?! from)/i);
+    assert.equal(view.paidControls, 0, "no manual paid controls");
     assert.equal(await evalPage(send, fits), "fit");
 
-    // A row opens its bill in the side panel; closing returns to the list.
-    const target = view.groups.find((item) => item.name === "Due this week").rows[0];
-    const targetCents = Math.abs(bills.find((bill) => bill.id === target).amountCents);
+    // A row opens its bill in the side panel, once the rows have settled; closing returns to the list.
+    const target = "bill-internet";
+    await waitFor(send, `document.querySelector('[data-bill-row="${target}"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "rows settled");
     await pointerClick(send, evalPage, `document.querySelector('[data-bill-row="${target}"]')`);
     await waitFor(send, settled, "bill panel");
     await waitFor(
       send,
-      `(() => { const panel = document.querySelector("[data-overlay='panel']"); return panel && panel.querySelector('[data-bill-detail="${target}"]') && panel.innerText.includes('Paid from') && panel.querySelector("[aria-label='Paid']") ? 'yes' : ''; })()`,
+      `(() => { const panel = document.querySelector("[data-overlay='panel']"); const detail = panel && panel.querySelector('[data-bill-detail="${target}"]'); return detail && detail.innerText.includes('Autopays Nov 20') && detail.innerText.includes('Next autopay') && detail.innerText.includes('Paid from') && !panel.querySelector("[role='switch']") ? 'yes' : ''; })()`,
       "bill detail",
     );
     assert.match(String(await evalPage(send, "location.pathname")), new RegExp(`/finance/bills/${target}$`));
     await pressLabel(send, evalPage, "Close");
     await waitFor(send, `location.pathname === '/finance/bills' && !document.querySelector("[data-overlay='panel']") ? 'yes' : ''`, "closed");
 
-    // Marking it paid from the row moves it to Paid and takes it out of the totals; unmarking puts it back.
-    // Closing the panel returns to the list, which can reload; wait for the row's check before tapping it.
-    await waitFor(send, `document.querySelector('[data-paid-check="${target}"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "row check back");
-    await pointerClick(send, evalPage, `document.querySelector('[data-paid-check="${target}"]')`);
-    await waitFor(send, `document.querySelector('[data-group="Paid"] [data-bill-row="${target}"]') ? 'yes' : ''`, "moved to Paid");
-    const paid = JSON.parse(await evalPage(send, READ));
-    assert.equal(paid.due, view.due - targetCents);
-    assert.equal(paid.week, view.week - targetCents);
-    checkReconciles(paid, JSON.parse(await evalPage(send, API)));
-    await pointerClick(send, evalPage, `document.querySelector('[data-paid-check="${target}"]')`);
-    await waitFor(send, `document.querySelector('[data-group="Due this week"] [data-bill-row="${target}"]') ? 'yes' : ''`, "back to due");
-    assert.equal(JSON.parse(await evalPage(send, READ)).due, view.due);
+    // Overview's Bills row says the same: the monthly cost and the next autopay.
+    await send("Page.navigate", { url: `${base()}/finance` });
+    await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('next ') ? 'yes' : ''", "overview bills row");
+    const row = String(await evalPage(send, "document.querySelector('[data-row=\"bills\"]').innerText"));
+    const dollars = `$${(view.monthly / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    assert.ok(row.includes(dollars), `${row} has ${dollars}`);
+    assert.ok(row.includes(view.next.replace(/^Next: /, "next ")), row);
 
     // Desktop: the 600px column, the panel opening to its right, Add reachable with it open, no sideways scroll.
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -224,6 +212,7 @@ test("bills: due this week that reconciles with its groups and Overview, a row o
     const column = await evalPage(send, "Math.round(document.querySelector('[data-reveal=\"bills\"]').parentElement.getBoundingClientRect().width)");
     assert.ok(column <= 600, `column ${column}px`);
     assert.equal(await evalPage(send, "document.querySelector(\"[data-overlay='panel']\") ? 'panel' : 'none'"), "none");
+    await waitFor(send, `document.querySelector('[data-bill-row="${target}"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "desktop rows settled");
     await pointerClick(send, evalPage, `document.querySelector('[data-bill-row="${target}"]')`);
     await waitFor(send, settled, "desktop panel");
     const sideBySide = JSON.parse(

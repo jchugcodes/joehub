@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { billsSnapshot } from "../lib/bills.mjs";
-import { billLine, billSection, billsDueLine, billsView } from "../lib/bills-view.mjs";
-import { billsDueSummary } from "../lib/overview-rows.mjs";
+import { billLine, billSection, billsView, monthlyCents, nextAutopay, nextLine } from "../lib/bills-view.mjs";
+import { billsRowSummary } from "../lib/overview-rows.mjs";
 
 // Fictional bills only. Weeks run Monday–Sunday in America/Detroit.
 const ACCOUNTS = [{ id: "acct-x", type: "checking", name: "Example checking", balanceCents: 0 }];
-const money = (cents) => `$${(cents / 100).toFixed(2)}`;
 
 function bill(id, dueDate, amountCents, extra = {}) {
   return { id: `bill-${id}`, name: `${id} (example)`, amountCents, dueDate, recurrence: "monthly", category: null, accountId: "acct-x", paid: false, paidOn: null, ...extra };
@@ -17,100 +16,111 @@ function screen(bills, nowIso) {
   return { snapshot, view: billsView(snapshot.bills, snapshot.today) };
 }
 
-const names = (view, section) => (view.sections.find((item) => item.name === section)?.bills || []).map((item) => item.id);
-const sum = (view) => Object.fromEntries(view.sections.map((section) => [section.name, section.totalCents]));
+const ids = (view, section) => (view.sections.find((item) => item.name === section)?.rows || []).map((row) => row.bill.id);
+const totals = (view) => Object.fromEntries(view.sections.map((section) => [section.name, section.totalCents]));
+const nextOf = (view, id) => view.sections.flatMap((section) => section.rows).find((row) => row.bill.id === id)?.next;
+
+test("the monthly total: monthly as is, weekly × 52 / 12, yearly / 12, rounded once", () => {
+  assert.equal(monthlyCents([bill("m", "2026-11-01", 10_000)]), 10_000);
+  assert.equal(monthlyCents([bill("w", "2026-11-01", 1_200, { recurrence: "weekly" })]), 5_200);
+  assert.equal(monthlyCents([bill("y", "2026-11-01", 12_000, { recurrence: "yearly" })]), 1_000);
+  // $40 a week is $173.33 a month; $99 a year is $8.25. Summed before rounding: 10,000 + 17,333.33 + 825 = 28,158.33.
+  assert.equal(
+    monthlyCents([bill("m", "2026-11-01", 10_000), bill("w", "2026-11-01", 4_000, { recurrence: "weekly" }), bill("y", "2026-11-01", 9_900, { recurrence: "yearly" })]),
+    28_158,
+  );
+  // Paid or not, every bill counts; a bill with no amount counts as zero.
+  assert.equal(monthlyCents([bill("p", "2026-11-01", 5_000, { paid: true }), bill("n", "2026-11-01", null)]), 5_000);
+  assert.equal(monthlyCents(undefined), 0);
+});
+
+test("next autopay: a future date stays, a past one rolls forward, so nothing is ever overdue", () => {
+  const today = "2026-11-11";
+  assert.equal(nextAutopay(bill("a", "2026-11-11", 1), today), "2026-11-11", "due today is today");
+  assert.equal(nextAutopay(bill("a", "2026-11-20", 1), today), "2026-11-20");
+  // Monthly, two days past: next month. Long past: still the next one on or after today.
+  assert.equal(nextAutopay(bill("a", "2026-11-09", 1), today), "2026-12-09");
+  assert.equal(nextAutopay(bill("a", "2025-03-15", 1), today), "2026-11-15");
+  // Weekly: whole weeks from the stored date.
+  assert.equal(nextAutopay(bill("w", "2026-11-04", 1, { recurrence: "weekly" }), today), "2026-11-11");
+  assert.equal(nextAutopay(bill("w", "2026-10-30", 1, { recurrence: "weekly" }), today), "2026-11-13");
+  // Yearly: the same day next year once this year's has passed.
+  assert.equal(nextAutopay(bill("y", "2026-01-15", 1, { recurrence: "yearly" }), today), "2027-01-15");
+  assert.equal(nextAutopay(bill("y", "2024-12-01", 1, { recurrence: "yearly" }), today), "2026-12-01");
+  // A paid flag changes nothing on screen: the date decides.
+  assert.equal(nextAutopay(bill("p", "2026-11-09", 1, { paid: true }), today), "2026-12-09");
+});
+
+test("next autopay at month end: the 31st lands on the last day of a short month and returns to the 31st", () => {
+  const jan31 = bill("e", "2026-01-31", 1);
+  assert.equal(nextAutopay(jan31, "2026-02-01"), "2026-02-28");
+  assert.equal(nextAutopay(jan31, "2026-03-01"), "2026-03-31");
+  assert.equal(nextAutopay(jan31, "2026-04-15"), "2026-04-30");
+  assert.equal(nextAutopay(jan31, "2026-11-30"), "2026-11-30");
+  assert.equal(nextAutopay(jan31, "2026-12-01"), "2026-12-31");
+  assert.equal(nextAutopay(bill("l", "2024-02-29", 1, { recurrence: "yearly" }), "2026-03-01"), "2027-02-28");
+});
 
 // Wednesday Nov 11, 2026: the week is Mon Nov 9 – Sun Nov 15.
 const MID_MONTH = [
-  bill("yesterday", "2026-11-10", 1_000),
+  bill("past", "2026-11-09", 1_000),
   bill("today", "2026-11-11", 2_000),
   bill("sunday", "2026-11-15", 3_000),
   bill("monday", "2026-11-16", 4_000),
   bill("month-end", "2026-11-30", 5_000),
   bill("next-month", "2026-12-01", 6_000),
-  bill("paid-this-week", "2026-11-12", 7_000, { paid: true, paidOn: "2026-11-10" }),
-  bill("paid-monday", "2026-11-09", 8_000, { paid: true, paidOn: "2026-11-09" }),
-  bill("paid-early", "2026-11-20", 9_000, { paid: true, paidOn: "2026-11-11" }),
+  bill("far", "2027-01-15", 9_900, { recurrence: "yearly" }),
+  bill("weekly", "2026-11-06", 4_000, { recurrence: "weekly" }),
 ];
 
-test("groups split at today, the end of the week, and the end of the month; paid bills stand apart", () => {
+test("groups split at the end of the week, the end of the month and the end of next month", () => {
   const { view } = screen(MID_MONTH, "2026-11-11T17:00:00Z");
-  assert.deepEqual(view.sections.map((section) => section.name), ["Overdue", "Due this week", "Later this month", "Later", "Paid"]);
-  assert.deepEqual(names(view, "Overdue"), ["bill-yesterday"]);
-  assert.deepEqual(names(view, "Due this week"), ["bill-today", "bill-sunday"]);
-  assert.deepEqual(names(view, "Later this month"), ["bill-monday", "bill-month-end"]);
-  assert.deepEqual(names(view, "Later"), ["bill-next-month"]);
-  assert.deepEqual(names(view, "Paid").sort(), ["bill-paid-early", "bill-paid-monday", "bill-paid-this-week"]);
-  assert.deepEqual(sum(view), { Overdue: 1_000, "Due this week": 5_000, "Later this month": 9_000, Later: 6_000, Paid: 24_000 });
+  assert.deepEqual(view.sections.map((section) => section.name), ["This week", "Later this month", "Next month", "Later"]);
+  assert.deepEqual(ids(view, "This week"), ["bill-today", "bill-weekly", "bill-sunday"]);
+  assert.deepEqual(ids(view, "Later this month"), ["bill-monday", "bill-month-end"]);
+  assert.deepEqual(ids(view, "Next month"), ["bill-next-month", "bill-past"]);
+  assert.deepEqual(ids(view, "Later"), ["bill-far"]);
+  assert.equal(nextOf(view, "bill-past"), "2026-12-09");
+  assert.equal(nextOf(view, "bill-weekly"), "2026-11-13");
+  // Each subtotal is its next charges, and every bill is in exactly one group.
+  assert.deepEqual(totals(view), { "This week": 9_000, "Later this month": 9_000, "Next month": 7_000, Later: 9_900 });
+  assert.equal(Object.values(totals(view)).reduce((sum, value) => sum + value, 0), MID_MONTH.reduce((sum, item) => sum + item.amountCents, 0));
+  assert.equal(view.count, MID_MONTH.length);
 });
 
-test("the headline is Overview's billsDueSummary, and the groups add up to it", () => {
+test("the headline is the monthly total, its line the next autopay, and Overview's Bills row says the same", () => {
   const { snapshot, view } = screen(MID_MONTH, "2026-11-11T17:00:00Z");
-  const summary = billsDueSummary(snapshot.bills);
-  assert.equal(view.due.dueCents, summary.dueCents);
-  assert.equal(view.due.overdue, summary.overdue);
-  assert.equal(view.due.soon, summary.soon);
-  assert.equal(view.due.dueCents, 6_000);
-  assert.equal(view.due.overdueCents + view.due.weekCents, view.due.dueCents);
-  assert.equal(sum(view).Overdue + sum(view)["Due this week"], view.due.dueCents);
-  assert.equal(view.laterMonthCents, sum(view)["Later this month"]);
-  // Paid bills count nowhere above, even one paid early for a later date.
-  const unpaid = snapshot.bills.filter((item) => !item.paid).reduce((total, item) => total + item.amountCents, 0);
-  assert.equal(view.sections.filter((section) => section.name !== "Paid").reduce((total, section) => total + section.totalCents, 0), unpaid);
-  assert.equal(view.oldestOverdue, "2026-11-10");
-  assert.equal(billsDueLine(view, money), "$50.00 this week + $10.00 overdue · $90.00 later this month");
+  // Monthly: 1,000 + 2,000 + 3,000 + 4,000 + 5,000 + 6,000 = 21,000; weekly 4,000 × 52 / 12 = 17,333.33; yearly 825.
+  assert.equal(view.monthlyCents, 39_158);
+  assert.equal(nextLine(view, snapshot.today), "Next: today (example), Nov 11");
+  const row = billsRowSummary(snapshot.bills, snapshot.today);
+  assert.equal(row.monthlyCents, view.monthlyCents);
+  assert.equal(row.note, "a month · next today (example), Nov 11");
+  assert.deepEqual(billsRowSummary([], "2026-11-11"), { monthlyCents: 0, count: 0, note: "No recurring bills" });
 });
 
-test("marking a bill paid moves it to Paid and takes it out of the totals", () => {
-  const before = screen(MID_MONTH, "2026-11-11T17:00:00Z").view;
-  const after = screen(MID_MONTH.map((item) => (item.id === "bill-sunday" ? { ...item, paid: true, paidOn: "2026-11-11" } : item)), "2026-11-11T17:00:00Z");
-  assert.equal(after.view.due.dueCents, before.due.dueCents - 3_000);
-  assert.equal(after.view.due.dueCents, billsDueSummary(after.snapshot.bills).dueCents);
-  assert.ok(names(after.view, "Paid").includes("bill-sunday"));
-  assert.ok(!names(after.view, "Due this week").includes("bill-sunday"));
-  // Paying the overdue one clears the overdue part of the line.
-  const cleared = screen(MID_MONTH.map((item) => (item.id === "bill-yesterday" ? { ...item, paid: true, paidOn: "2026-11-11" } : item)), "2026-11-11T17:00:00Z").view;
-  assert.equal(cleared.due.overdue, 0);
-  assert.equal(cleared.oldestOverdue, null);
-  assert.equal(billsDueLine(cleared, money), "2 bills this week · $90.00 later this month");
-});
-
-test("a week that runs into next month: those days are this week, and nothing is later this month", () => {
+test("a week that runs into next month: those days are this week", () => {
   // Monday Nov 30, 2026: the week is Nov 30 – Sun Dec 6.
-  const bills = [bill("today", "2026-11-30", 1_000), bill("sunday", "2026-12-06", 2_000), bill("after", "2026-12-07", 3_000)];
-  const { snapshot, view } = screen(bills, "2026-11-30T17:00:00Z");
-  assert.deepEqual(names(view, "Due this week"), ["bill-today", "bill-sunday"]);
-  assert.deepEqual(names(view, "Later"), ["bill-after"]);
-  assert.equal(view.laterMonthCents, 0);
-  assert.equal(view.due.dueCents, billsDueSummary(snapshot.bills).dueCents);
-  assert.equal(view.due.dueCents, 3_000);
-  assert.equal(billsDueLine(view, money), "2 bills this week");
+  const bills = [bill("today", "2026-11-30", 1_000), bill("sunday", "2026-12-06", 2_000), bill("after", "2026-12-07", 3_000), bill("jan", "2027-01-04", 4_000)];
+  const { view } = screen(bills, "2026-11-30T17:00:00Z");
+  assert.deepEqual(ids(view, "This week"), ["bill-today", "bill-sunday"]);
+  assert.deepEqual(ids(view, "Next month"), ["bill-after"]);
+  assert.deepEqual(ids(view, "Later"), ["bill-jan"]);
+  assert.equal(billSection("2026-12-31", "2026-11-30"), "Next month");
 });
 
-test("late in the day in Detroit still counts as that day", () => {
-  // 11:30pm Sunday Nov 15 in Detroit is 04:30 UTC Monday; the Sunday bill is still due this week, not overdue.
+test("late Sunday night in Detroit is still Sunday", () => {
+  // 11:30pm Sunday Nov 15 in Detroit is 04:30 UTC Monday; the Sunday bill autopays today, this week.
   const { view } = screen([bill("sunday", "2026-11-15", 1_000), bill("monday", "2026-11-16", 2_000)], "2026-11-16T04:30:00Z");
-  assert.deepEqual(names(view, "Due this week"), ["bill-sunday"]);
-  assert.deepEqual(names(view, "Later this month"), ["bill-monday"]);
-  assert.equal(view.due.overdue, 0);
+  assert.deepEqual(ids(view, "This week"), ["bill-sunday"]);
+  assert.deepEqual(ids(view, "Later this month"), ["bill-monday"]);
 });
 
-test("nothing due, an empty list, and a bill with no amount", () => {
-  assert.equal(billsDueLine(billsView([], "2026-11-11"), money), "Nothing due this week");
-  // Overdue with nothing else due this week drops the zero week part.
-  assert.equal(billsDueLine({ due: { overdueCents: 4_820, weekCents: 0, soon: 1 }, laterMonthCents: 0 }, money), "$48.20 overdue");
-  assert.deepEqual(billsView(undefined, "2026-11-11").sections, []);
-  const view = billsView([{ id: "bill-x", group: "This week", dueDate: "2026-11-12", amountCents: null, paid: false }], "2026-11-11");
-  assert.equal(view.due.dueCents, 0);
-  assert.equal(view.sections[0].totalCents, 0);
-});
-
-test("each row's muted line: due or overdue, cadence, bucket, account", () => {
-  const { snapshot } = screen(MID_MONTH, "2026-11-11T17:00:00Z");
-  const find = (id) => snapshot.bills.find((item) => item.id === id);
-  assert.equal(billLine(find("bill-yesterday"), snapshot.today, "Utilities"), "1 day overdue · Monthly · Utilities");
-  assert.equal(billLine(find("bill-today"), snapshot.today, "Uncategorized"), "Due Nov 11 · Monthly · Example checking");
-  assert.equal(billLine(find("bill-paid-early"), snapshot.today, ""), "Paid Nov 11 · due Nov 20 · Monthly · Example checking");
-  assert.equal(billLine({ ...find("bill-next-month"), dueDate: "2027-01-15", recurrence: "yearly" }, snapshot.today, ""), "Due Jan 15, 2027 · Yearly · Example checking");
-  assert.equal(billSection(find("bill-month-end"), snapshot.today), "Later this month");
+test("each row's muted line: next autopay, cadence, then the bucket or else the account", () => {
+  const { snapshot, view } = screen(MID_MONTH, "2026-11-11T17:00:00Z");
+  const row = (id) => view.sections.flatMap((section) => section.rows).find((item) => item.bill.id === id);
+  assert.equal(billLine(row("bill-past").bill, row("bill-past").next, snapshot.today, "Utilities"), "Autopays Dec 9 · Monthly · Utilities");
+  assert.equal(billLine(row("bill-weekly").bill, row("bill-weekly").next, snapshot.today, "Uncategorized"), "Autopays Nov 13 · Weekly · Example checking");
+  assert.equal(billLine(row("bill-far").bill, row("bill-far").next, snapshot.today, ""), "Autopays Jan 15, 2027 · Yearly · Example checking");
+  assert.equal(nextLine(billsView([], "2026-11-11"), "2026-11-11"), "No recurring bills");
 });

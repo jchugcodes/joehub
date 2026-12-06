@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { showMonthBudget } from "../lib/live-pages.mjs";
 import { createSkeletonGate, readSkeletonHold, SKELETON_DELAY_MS } from "../lib/skeleton-gate.mjs";
-import { anyCents, billsDueParts, billsDueSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
+import { anyCents, billsRowSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
 import { HeadlineCarousel, RANGES, type Headline, type HeadlineCard, type Range } from "./HeadlineCarousel";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
@@ -99,7 +99,7 @@ const BILLS_GRACE_MS = 300;
 const BILLS_MARGIN_MS = 20;
 
 type Panel = "" | "flow";
-type BillsDue = { dueCents: number; overdue: number; soon: number };
+type BillsDue = { monthlyCents: number; count: number; note: string };
 
 const NOTE_ALERT = { color: "var(--chart-negative)" };
 
@@ -276,7 +276,7 @@ export function FinanceOverview() {
         billsSeen.current = true;
         setBillsLate(rowsShown.current);
       }
-      setBills(billsDueSummary(body.bills || []));
+      setBills(billsRowSummary(body.bills || [], body.today || ""));
     } catch {
       /* keep the last figure */
     }
@@ -582,17 +582,8 @@ export function FinanceOverview() {
                   name="bills"
                   late={billsLate}
                   label="Bills"
-                  value={bills && bills.dueCents ? money(bills.dueCents) : undefined}
-                  note={
-                    bills
-                      ? billsDueParts(bills).map((part, index) => (
-                          <span key={part.text} style={part.alert ? NOTE_ALERT : undefined} data-note-part={part.alert ? "alert" : "plain"}>
-                            {index ? " · " : ""}
-                            {part.text}
-                          </span>
-                        ))
-                      : undefined
-                  }
+                  value={bills && bills.count ? money(bills.monthlyCents) : undefined}
+                  note={bills ? bills.note : undefined}
                   href={withClock("/finance/bills")}
                 />
                 <Row

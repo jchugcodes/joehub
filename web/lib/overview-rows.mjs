@@ -3,6 +3,7 @@
  * Each one reads data the app already loads and returns the figures a row shows,
  * so the totals on Overview match the screens they link to.
  */
+import { billsView, nextLine } from "./bills-view.mjs";
 
 /**
  * This week against its caps, the way Spending's week headline sums it: only buckets with a cap count,
@@ -47,36 +48,13 @@ export function monthCashFlow(flow) {
   return { incomeCents, spentCents, netCents: incomeCents - spentCents };
 }
 
-/** Unpaid bills that are overdue or due this week, as the Bills page groups them. */
-export function billsDueSummary(bills) {
-  const rows = Array.isArray(bills) ? bills : [];
-  let dueCents = 0;
-  let overdue = 0;
-  let soon = 0;
-  for (const bill of rows) {
-    if (!bill || bill.paid) continue;
-    if (bill.group !== "Overdue" && bill.group !== "This week") continue;
-    dueCents += Number.isInteger(bill.amountCents) ? Math.abs(bill.amountCents) : 0;
-    if (bill.group === "Overdue") overdue += 1;
-    else soon += 1;
-  }
-  return { dueCents, overdue, soon };
-}
-
-/** The pieces of the line under the bills row; only the overdue piece is an alert. */
-export function billsDueParts(summary) {
-  if (!summary || (!summary.overdue && !summary.soon)) return [{ text: "Nothing due this week", alert: false }];
-  const parts = [];
-  if (summary.overdue) parts.push({ text: `${summary.overdue} overdue`, alert: true });
-  if (summary.soon) parts.push({ text: `${summary.soon} due this week`, alert: false });
-  return parts;
-}
-
-/** The words under the bills row. */
-export function billsDueNote(summary) {
-  return billsDueParts(summary)
-    .map((part) => part.text)
-    .join(" · ");
+/**
+ * The Bills row, the same framing as the Bills screen's headline: what the recurring bills cost a month, and
+ * which one autopays next. Both come from billsView in bills-view.mjs, so the two always agree.
+ */
+export function billsRowSummary(bills, today) {
+  const view = billsView(bills, today);
+  return { monthlyCents: view.monthlyCents, count: view.count, note: view.count ? `a month · ${nextLine(view, today).replace(/^Next: /, "next ")}` : "No recurring bills" };
 }
 
 export const BILLS_REFRESH_MS = 60_000;

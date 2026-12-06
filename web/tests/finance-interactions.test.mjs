@@ -164,7 +164,7 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       assert.equal(await evalPage(send, "document.querySelectorAll('[data-row]').length"), 5);
       assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-carousel=\"headline\"] [data-card]')].map((node) => node.getAttribute('data-card')).join(',')"), "netWorth,cash,debt,spent,income");
       assert.equal(await evalPage(send, "document.querySelector('[data-flow]') ? 'yes' : 'no'"), "no");
-      await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('1 overdue') ? 'yes' : ''", `bills row ${width}`);
+      await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('next Streaming Club (example), Nov 12') ? 'yes' : ''", `bills row ${width}`);
       if (width === 390) {
         await pointerClick(send, evalPage, "document.querySelector('[data-row=\"flow\"] button')");
         await waitFor(send, panelSettled, "flow panel open");
@@ -542,19 +542,20 @@ test("overview ignores a week link, bills refresh on a later refresh, and spendi
     assert.doesNotMatch(String(await evalPage(send, "document.querySelector('[data-row=\"week\"] a')?.getAttribute('href') || ''")), /week=/);
     assert.match(String(await evalPage(send, "document.querySelector('[data-row=\"transactions\"] a')?.getAttribute('href') || ''")), /week=2026-11-09/);
 
-    // Bills: only the overdue part is red, and a later refresh picks up a bill paid elsewhere.
-    await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('1 overdue · 2 due this week') ? 'yes' : ''", "bills row");
-    assert.equal(await evalPage(send, "document.querySelectorAll('[data-row=\"bills\"] [data-note-part=\"alert\"]').length"), 1);
-    assert.equal(await evalPage(send, "document.querySelector('[data-row=\"bills\"] [data-note-part=\"plain\"]')?.innerText.trim()"), "· 2 due this week");
-    const paid = await evalPage(send, `fetch('/api/finance/bills/bill-water?asOf=${clock}', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paid: true }) }).then((response) => response.status)`);
-    assert.equal(paid, 200);
+    // Bills: the monthly cost of the recurring bills and the next autopay, as on Bills; nothing overdue or red.
+    // A later refresh picks up a bill changed elsewhere.
+    await waitFor(send, "(() => { const row = document.querySelector('[data-row=\"bills\"]')?.innerText || ''; return row.includes('$2,261.52') && row.includes('a month · next Streaming Club (example), Nov 12') ? 'yes' : ''; })()", "bills row");
+    assert.equal(await evalPage(send, "document.querySelector('[data-row=\"bills\"] [data-row-note]')?.getAttribute('data-row-note')"), "plain");
+    assert.doesNotMatch(String(await evalPage(send, "document.querySelector('[data-row=\"bills\"]').innerText")), /overdue/i);
+    const changed = await evalPage(send, `fetch('/api/finance/bills/bill-stream?asOf=${clock}', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amountCents: 5_675 }) }).then((response) => response.status)`);
+    assert.equal(changed, 200);
     // Ten seconds on: Overview refreshes, but Bills was read under a minute ago, so it waits.
     await evalPage(send, "(() => { const real = Date.now.bind(Date); window.__skew = 10_000; Date.now = () => real() + window.__skew; window.dispatchEvent(new Event('focus')); return 'yes'; })()");
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    assert.equal(await evalPage(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('1 overdue') ? 'yes' : 'no'"), "yes");
-    // Past a minute, the next refresh reads Bills again.
+    assert.equal(await evalPage(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('$2,261.52') ? 'yes' : 'no'"), "yes");
+    // Past a minute, the next refresh reads Bills again: $10 more a month.
     await evalPage(send, "(() => { window.__skew = 70_000; window.dispatchEvent(new Event('focus')); return 'yes'; })()");
-    await waitFor(send, "(() => { const row = document.querySelector('[data-row=\"bills\"]')?.innerText || ''; return row.includes('2 due this week') && !row.includes('overdue') ? 'yes' : ''; })()", "bills refreshed");
+    await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('$2,271.52') ? 'yes' : ''", "bills refreshed");
 
     // Spending's week view steps back to a past week and shows that week against the caps.
     await navigateTo(send, `${base()}/finance/spending?period=week&asOf=${clock}`);

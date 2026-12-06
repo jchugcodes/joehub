@@ -150,18 +150,20 @@ test("bills list, paid toggle, add, offline, and desktop panels", { skip }, asyn
     assert.equal(cooked.result?.success, true);
 
     await open(send, "/finance/bills", 390, 1400);
-    await waitFor(send, "document.body.innerText.includes('City Water (example)') && document.body.innerText.includes('2 days overdue') && document.body.innerText.includes('Due this week') && document.body.innerText.includes('Later this month') && document.body.innerText.includes('Annual membership (example)') ? 'yes' : ''", "list");
+    await waitFor(send, "document.body.innerText.includes('City Water (example)') && document.body.innerText.includes('Autopays Dec 9') && document.body.innerText.includes('This week') && document.body.innerText.includes('Later this month') && document.body.innerText.includes('Next month') && document.body.innerText.includes('Annual membership (example)') ? 'yes' : ''", "list");
     assert.equal(await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'yes' : 'no'"), "yes");
-    // One bill is already paid this week: its check is on and it sits under Paid, out of the totals.
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-paid-check]')].filter((el) => el.getAttribute('aria-checked') === 'true').length"), 1);
-    assert.equal(await evalPage(send, "document.querySelector('[data-group=\"Paid\"] [data-bill-row=\"bill-stream\"]') ? 'yes' : 'no'"), "yes");
-    // Nov 11: City Water overdue ($48.20) plus Phone and Lawn this week ($95.00).
-    assert.equal(await evalPage(send, "document.querySelector('[data-headline=\"due\"]').getAttribute('data-due')"), "14320");
-    assert.equal(await evalPage(send, "document.querySelector('[data-reconcile]').innerText.trim()"), "$95.00 this week + $48.20 overdue · $79.99 later this month");
+    // Nov 11: no manual paid tracking and nothing overdue. City Water's Nov 9 has passed, so it shows its next autopay.
+    assert.equal(await evalPage(send, "document.querySelectorAll('[data-paid-check], [role=switch], [data-overdue-summary]').length"), 0);
+    assert.doesNotMatch(String(await evalPage(send, "document.body.innerText")), /overdue/i);
+    assert.equal(await evalPage(send, "document.querySelector('[data-group=\"Next month\"] [data-bill-row=\"bill-water\"]') ? 'yes' : 'no'"), "yes");
+    // Monthly: $48.20 + $46.75 + $55.00 + $79.99 + $1,850.00, weekly $40 × 52 / 12, yearly $99 / 12 = $2,261.52.
+    assert.equal(await evalPage(send, "document.querySelector('[data-headline=\"monthly\"]').getAttribute('data-monthly')"), "226152");
+    assert.equal(await evalPage(send, "document.querySelector('[data-next]').innerText.trim()"), "Next: Streaming Club (example), Nov 12");
+    assert.equal(await evalPage(send, "document.querySelector('[data-group=\"This week\"]').getAttribute('data-group-total')"), "14175");
     await shot(send, "B01-app.png");
 
     await open(send, "/finance/bills/bill-water", 390, 1100);
-    await waitFor(send, "document.body.innerText.includes('Recent payments') && document.body.innerText.includes('Everyday checking') && document.body.innerText.includes('Oct 9') && document.body.innerText.includes('$48.20') ? 'yes' : ''", "water detail");
+    await waitFor(send, "document.body.innerText.includes('Recent payments') && document.body.innerText.includes('Everyday checking') && document.body.innerText.includes('Oct 9') && document.body.innerText.includes('$48.20') && document.querySelector('[data-bill-detail=bill-water]')?.innerText.includes('Autopays Dec 9') ? 'yes' : ''", "water detail");
     await shot(send, "B02-app.png");
 
     await open(send, "/finance/bills/bill-phone", 390, 1100);
@@ -219,7 +221,7 @@ test("bills list, paid toggle, add, offline, and desktop panels", { skip }, asyn
     await waitFor(send, "document.body.innerText.includes('Gym (example)') ? '' : 'gone'", "deleted");
 
     await open(send, "/finance/bills?view=empty", 390, 1000);
-    await waitFor(send, "document.body.innerText.includes('No upcoming bills') && document.body.innerText.includes('Add a bill') ? 'yes' : ''", "empty");
+    await waitFor(send, "document.body.innerText.includes('No recurring bills') && document.body.innerText.includes('Add a bill') ? 'yes' : ''", "empty");
     await shot(send, "B05-app.png");
 
     await open(send, "/finance/bills", 390, 1500);
@@ -230,8 +232,6 @@ test("bills list, paid toggle, add, offline, and desktop panels", { skip }, asyn
     await shot(send, "B06-app.png");
     await pressLabel(send, evalPage, "Add");
     await waitFor(send, "document.body.innerText.includes('Can’t edit offline') ? 'yes' : ''", "offline edit");
-    await evalPage(send, "document.querySelector('[data-paid-check]')?.click(); 'yes'");
-    await waitFor(send, "document.body.innerText.includes('Can’t edit offline') ? 'yes' : ''", "offline paid");
     await evalPage(send, "window.__realFetch = window.fetch; window.fetch = () => new Promise(() => {}); 'yes'");
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await evalPage(send, "window.dispatchEvent(new Event('online')); 'yes'");

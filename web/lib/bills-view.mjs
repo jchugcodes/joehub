@@ -1,106 +1,138 @@
 /**
- * Bills' calm layout (FO): what is due soon on top, then the bills in groups by when they are due.
+ * Bills' calm layout (FO, reworked Dec 2 from Joe): a list of the recurring bills that autopay, and when.
+ * There is no manual paid tracking on screen.
  *
- * The headline is billsDueSummary from overview-rows.mjs, the same figure Overview's Bills row shows: unpaid
- * bills that are overdue or due this week. The groups split it up so the screen visibly reconciles:
- * Overdue + Due this week is the headline, and Later this month and Later follow. Paid bills sit in their own
- * group at the bottom and count in no total, so marking a bill paid moves it there and takes it out of the sums.
+ * The next autopay date is worked out here, on the screen, from the stored due date and the recurrence: the
+ * first occurrence on or after today (America/Detroit). Reading bills only rolls a stored date forward for a
+ * bill that was marked paid (rollBill in bills.mjs); an unpaid bill keeps its old date. So a past date simply
+ * steps forward a week, a month or a year at a time and a bill never shows as overdue. Monthly and yearly steps
+ * count from the stored date, so a bill due on the 31st autopays on the last day of shorter months and returns
+ * to the 31st after. The paid flag is ignored: autopay settles it.
  *
- * Input is the bills API's list: each bill already carries its group ("Overdue", "This week", "Later") from
- * billGroup in bills.mjs, worked out in America/Detroit with Monday–Sunday weeks.
+ * The headline is the monthly cost of every bill (weekly × 52 / 12, yearly / 12), the same figure Overview's
+ * Bills row shows (billsRowSummary in overview-rows.mjs reads it from here).
  */
-import { billsDueSummary } from "./overview-rows.mjs";
+import { addDays, weekStart } from "./bills.mjs";
 
-export const BILL_SECTIONS = ["Overdue", "Due this week", "Later this month", "Later", "Paid"];
+export const BILL_SECTIONS = ["This week", "Later this month", "Next month", "Later"];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function dated(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
 
 function cents(bill) {
   return Number.isInteger(bill.amountCents) ? Math.abs(bill.amountCents) : 0;
 }
 
-/** Which group a bill is listed under. Unpaid Later bills split at the end of today's month. */
-export function billSection(bill, today) {
-  if (bill.paid) return "Paid";
-  if (bill.group === "Overdue") return "Overdue";
-  if (bill.group === "This week") return "Due this week";
-  if (typeof today === "string" && typeof bill.dueDate === "string" && bill.dueDate.slice(0, 7) === today.slice(0, 7)) return "Later this month";
+/** The anchor date moved by whole months, clamped to the end of a shorter month (Jan 31 + 1 → Feb 28). */
+function plusMonths(ymd, count) {
+  const [year, month, day] = ymd.split("-").map(Number);
+  const first = new Date(Date.UTC(year, month - 1 + count, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(day, last))).toISOString().slice(0, 10);
+}
+
+function dayNumber(ymd) {
+  const [year, month, day] = ymd.split("-").map(Number);
+  return Math.round(Date.UTC(year, month - 1, day) / 86_400_000);
+}
+
+/** The next autopay: the stored due date, or the first occurrence after it that is on or after today. */
+export function nextAutopay(bill, today) {
+  if (!bill || !dated(bill.dueDate)) return null;
+  if (!dated(today) || bill.dueDate >= today) return bill.dueDate;
+  if (bill.recurrence === "weekly") {
+    const weeks = Math.ceil((dayNumber(today) - dayNumber(bill.dueDate)) / 7);
+    return addDays(bill.dueDate, weeks * 7);
+  }
+  const step = bill.recurrence === "yearly" ? 12 : 1;
+  const [dy, dm] = bill.dueDate.split("-").map(Number);
+  const [ty, tm] = today.split("-").map(Number);
+  let count = Math.floor(((ty - dy) * 12 + (tm - dm)) / step) * step;
+  let next = plusMonths(bill.dueDate, count);
+  while (next < today) {
+    count += step;
+    next = plusMonths(bill.dueDate, count);
+  }
+  return next;
+}
+
+/** What all the bills cost in an average month: monthly as is, weekly × 52 / 12, yearly / 12, rounded once. */
+export function monthlyCents(bills) {
+  const list = Array.isArray(bills) ? bills.filter(Boolean) : [];
+  let twelfths = 0;
+  for (const bill of list) {
+    const amount = cents(bill);
+    if (bill.recurrence === "weekly") twelfths += amount * 52;
+    else if (bill.recurrence === "yearly") twelfths += amount;
+    else twelfths += amount * 12;
+  }
+  return Math.round(twelfths / 12);
+}
+
+function monthAfter(ymd) {
+  return plusMonths(`${ymd.slice(0, 7)}-01`, 1).slice(0, 7);
+}
+
+/** Which group a bill is listed under, by its next autopay. Days of this week in next month are this week. */
+export function billSection(next, today) {
+  if (!dated(next) || !dated(today)) return "Later";
+  if (next <= addDays(weekStart(today), 6)) return "This week";
+  if (next.slice(0, 7) === today.slice(0, 7)) return "Later this month";
+  if (next.slice(0, 7) === monthAfter(today)) return "Next month";
   return "Later";
 }
 
 /**
  * The whole screen from one bills list:
- * - due: the headline, billsDueSummary's dueCents, with its two parts (overdueCents + weekCents) and counts.
- * - laterMonthCents: unpaid bills due after this week but still this month.
- * - oldestOverdue: the earliest overdue due date, for the one warn line.
- * - sections: the non-empty groups in screen order, each with its total and its bills (due order kept).
+ * - monthlyCents: the headline.
+ * - next: the bill that autopays first ({ bill, date }), or null.
+ * - sections: the non-empty groups in screen order, each with the sum of its next charges and its rows
+ *   ({ bill, next }) in autopay order.
  */
 export function billsView(bills, today) {
-  const list = Array.isArray(bills) ? bills.filter(Boolean) : [];
-  const summary = billsDueSummary(list);
+  const list = (Array.isArray(bills) ? bills.filter(Boolean) : [])
+    .map((bill) => ({ bill, next: nextAutopay(bill, today) }))
+    .sort((left, right) => String(left.next || "9999").localeCompare(String(right.next || "9999")) || String(left.bill.name || "").localeCompare(String(right.bill.name || "")));
   const sections = BILL_SECTIONS.map((name) => {
-    const rows = list.filter((bill) => billSection(bill, today) === name);
-    return { name, totalCents: rows.reduce((sum, bill) => sum + cents(bill), 0), bills: rows };
-  });
-  const total = (name) => sections.find((section) => section.name === name).totalCents;
-  const overdue = sections.find((section) => section.name === "Overdue").bills;
+    const rows = list.filter((row) => billSection(row.next, today) === name);
+    return { name, totalCents: rows.reduce((sum, row) => sum + cents(row.bill), 0), rows };
+  }).filter((section) => section.rows.length);
+  const first = list.find((row) => row.next) || null;
   return {
-    due: {
-      dueCents: summary.dueCents,
-      overdueCents: total("Overdue"),
-      weekCents: total("Due this week"),
-      overdue: summary.overdue,
-      soon: summary.soon,
-    },
-    laterMonthCents: total("Later this month"),
-    oldestOverdue: overdue.map((bill) => bill.dueDate).filter(Boolean).sort()[0] || null,
-    sections: sections.filter((section) => section.bills.length),
+    monthlyCents: monthlyCents(list.map((row) => row.bill)),
+    count: list.length,
+    next: first ? { bill: first.bill, date: first.next } : null,
+    sections,
   };
-}
-
-function day(ymd) {
-  if (typeof ymd !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return "";
-  const [, month, date] = ymd.split("-").map(Number);
-  return `${MONTHS[month - 1]} ${date}`;
 }
 
 /** "Nov 9" from a YYYY-MM-DD date, with the year when it is not today's year. */
 export function billDay(ymd, today) {
-  const label = day(ymd);
-  if (!label) return "";
-  return typeof today === "string" && ymd.slice(0, 4) !== today.slice(0, 4) ? `${label}, ${ymd.slice(0, 4)}` : label;
+  if (!dated(ymd)) return "";
+  const [, month, date] = ymd.split("-").map(Number);
+  const label = `${MONTHS[month - 1]} ${date}`;
+  return dated(today) && ymd.slice(0, 4) !== today.slice(0, 4) ? `${label}, ${ymd.slice(0, 4)}` : label;
 }
 
-function cadence(recurrence) {
+export function cadence(recurrence) {
   if (recurrence === "weekly") return "Weekly";
   if (recurrence === "yearly") return "Yearly";
   return "Monthly";
 }
 
-/**
- * A row's one muted line: when it is due (or paid), how often it repeats, the bucket, and the account it is
- * paid from when there is no bucket. Overdue stays muted here as "N days overdue"; one warn line under the headline sums it up.
- */
-export function billLine(bill, today, categoryName) {
-  const parts = [];
-  if (bill.paid) parts.push(bill.paidOn ? `Paid ${billDay(bill.paidOn, today)}` : "Paid", `due ${billDay(bill.dueDate, today)}`);
-  else if (bill.group === "Overdue" && bill.overdueDays > 0) parts.push(bill.overdueDays === 1 ? "1 day overdue" : `${bill.overdueDays} days overdue`);
-  else parts.push(`Due ${billDay(bill.dueDate, today)}`);
-  parts.push(cadence(bill.recurrence));
-  // The bucket, or the account when there is no bucket, so the line fits on a phone. The panel shows both.
+/** A row's one muted line: when it next autopays, how often, and the bucket (or the account when it has none). */
+export function billLine(bill, next, today, categoryName) {
+  const parts = [`Autopays ${billDay(next, today)}`, cadence(bill.recurrence)];
   if (categoryName && categoryName !== "Uncategorized") parts.push(categoryName);
   else if (bill.accountName) parts.push(bill.accountName);
   return parts.join(" · ");
 }
 
-/** The muted line under the headline. Parts that are zero drop out, so it always adds up to what is shown. */
-export function billsDueLine(view, money) {
-  const { due } = view;
-  const parts = [];
-  if (due.overdueCents && due.weekCents) parts.push(`${money(due.weekCents)} this week + ${money(due.overdueCents)} overdue`);
-  else if (due.overdueCents) parts.push(`${money(due.overdueCents)} overdue`);
-  else if (!due.soon) parts.push("Nothing due this week");
-  else parts.push(due.soon === 1 ? "1 bill this week" : `${due.soon} bills this week`);
-  if (view.laterMonthCents) parts.push(`${money(view.laterMonthCents)} later this month`);
-  return parts.join(" · ");
+/** The muted line under the headline, and the note on Overview's Bills row. */
+export function nextLine(view, today) {
+  if (!view || !view.next) return "No recurring bills";
+  return `Next: ${view.next.bill.name}, ${billDay(view.next.date, today)}`;
 }

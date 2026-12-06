@@ -240,14 +240,11 @@ export function HomeSkeleton() {
   );
 }
 
-/** One bill row: the paid check, the name and amount over its muted line, and the chevron's space. */
+/** One bill row: the name and amount over its muted line, and the chevron's space. */
 function BillBone() {
   return (
-    <li className="flex min-h-[64px] items-center border-b border-line">
-      <span className="-ml-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center">
-        <Circle size={22} />
-      </span>
-      <span className="flex min-w-0 flex-1 items-center gap-3 py-3">
+    <li className="border-b border-line">
+      <span className="flex min-h-[64px] min-w-0 items-center gap-3 py-3">
         <span className="min-w-0 flex-1">
           <Line size="body">
             <TextLine height={13} width="48%" />
@@ -263,7 +260,7 @@ function BillBone() {
   );
 }
 
-/** Bills' calm layout: the due-this-week headline and its line, then groups with a label and subtotal over rows. */
+/** Bills' calm layout: the monthly headline and its next-autopay line, then groups with a label and subtotal over rows. */
 export function BillsSkeleton() {
   return (
     <div data-skeleton="bills" aria-busy="true" className="px-5 pb-10">

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { billMoney } from "../lib/bills.mjs";
-import { billDay, billLine, billSection, billsDueLine, billsView } from "../lib/bills-view.mjs";
+import { billDay, billLine, billsView, cadence, nextAutopay, nextLine } from "../lib/bills-view.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { BillsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
@@ -87,55 +87,6 @@ function centsFromInput(value: string) {
   return cents;
 }
 
-const REPEAT_LABEL: Record<string, string> = { monthly: "Monthly", weekly: "Weekly", yearly: "Yearly" };
-
-function PaidSwitch({ on, muted, disabled = false, onToggle }: { on: boolean; muted: boolean; disabled?: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label="Paid"
-      aria-disabled={muted || disabled || undefined}
-      disabled={disabled}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (disabled) return;
-        onToggle();
-      }}
-      className={`inline-flex min-h-11 min-w-11 items-center justify-end ${muted || disabled ? "opacity-40" : ""}`}
-    >
-      <span className={`relative h-[31px] w-[51px] rounded-full ${on ? "bg-brand" : "bg-subtle-border"}`}>
-        <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow ${on ? "left-[22px]" : "left-[2px]"}`} />
-      </span>
-    </button>
-  );
-}
-
-/** The row's quiet paid check: one tap marks the bill paid (it moves to Paid) or back. Ink when on, like a done task. */
-function PaidCheck({ bill, muted, onToggle }: { bill: Bill; muted: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={bill.paid}
-      aria-label={`${bill.name} paid`}
-      aria-disabled={muted || undefined}
-      data-paid-check={bill.id}
-      onClick={(event) => {
-        event.preventDefault();
-        onToggle();
-      }}
-      className={`-ml-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center ${muted ? "opacity-40" : ""}`}
-    >
-      <span className={`grid h-[22px] w-[22px] place-items-center rounded-full border-[1.5px] ${bill.paid ? "border-ink bg-ink text-page" : "border-muted"}`}>
-        {bill.paid ? <Icon name="check" size={14} /> : null}
-      </span>
-    </button>
-  );
-}
-
 export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const router = useRouter();
   const search = useSearchParams();
@@ -175,7 +126,6 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const [accountId, setAccountId] = useState("acct-checking");
   const idem = useRef("");
   const savingRef = useRef(false);
-  const togglingRef = useRef(new Set<string>());
   const backTimer = useRef<number | null>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const blocked = tone === "offline" || tone === "reconnecting" || previewLink === "offline" || previewLink === "reconnecting";
@@ -399,34 +349,6 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     router.push(listHref);
   }
 
-  async function togglePaid(bill: Bill) {
-    if (blocked || overlayHold === "offline") {
-      setNotice("Can’t edit offline");
-      return;
-    }
-    // A quick double tap sends one change, not a paid-then-unpaid pair.
-    if (togglingRef.current.has(bill.id)) return;
-    togglingRef.current.add(bill.id);
-    setNotice("");
-    try {
-      const response = await fetch(clockQuery(`/api/finance/bills/${bill.id}`), {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ paid: !bill.paid }),
-      });
-      if (!response.ok) {
-        const failed = (await response.json().catch(() => null)) as { detail?: string } | null;
-        setNotice(failed?.detail || "Couldn’t update that bill.");
-        return;
-      }
-      await load();
-    } catch {
-      setNotice("Couldn’t update that bill.");
-    } finally {
-      togglingRef.current.delete(bill.id);
-    }
-  }
-
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (blocked || overlayHold === "offline") {
@@ -607,7 +529,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       You are offline.
     </p>
   ) : null;
-  const selectedOverdue = Boolean(selected && !selected.paid && selected.group === "Overdue");
+  const selectedNext = selected ? nextAutopay(selected, today) : null;
   const overlayBody = panelHold === "error" ? (
     <LoadError onRetry={() => void load()} />
   ) : panelHold === "skel" ? (
@@ -628,19 +550,13 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   ) : selected ? (
     <div className="px-5 py-4" data-bill-detail={selected.id}>
       <p className="text-title font-medium tabular-nums">{money(selected.amountCents)}</p>
-      <p className="mt-1 text-meta text-muted">
-        {selected.paid ? (selected.paidOn ? `Paid ${billDay(selected.paidOn, today)}` : "Paid") : selectedOverdue ? (
-          <span className="text-warn" data-overdue="true">{selected.overdueDays === 1 ? "1 day overdue" : `${selected.overdueDays || 0} days overdue`}</span>
-        ) : (
-          billSection(selected, today)
-        )}
-      </p>
+      <p className="mt-1 text-meta text-muted">{selectedNext ? `Autopays ${billDay(selectedNext, today)}` : ""}</p>
       <FieldGroup label="facts" className="mt-4">
-        <FactRow icon="calendar" label="Due" fact="due">
-          {billDay(selected.dueDate, today)}
+        <FactRow icon="calendar" label="Next autopay" fact="next">
+          {billDay(selectedNext || selected.dueDate, today)}
         </FactRow>
         <FactRow icon="subscriptions" label="Repeats" fact="repeats">
-          {REPEAT_LABEL[selected.recurrence] || "Monthly"}
+          {cadence(selected.recurrence)}
         </FactRow>
         <FactRow icon="hash" label="Category" fact="category">
           <span className="truncate">{categoryLabel(selected)}</span>
@@ -648,12 +564,6 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
         <FactRow icon="finance" label="Paid from" fact="account">
           <span className="truncate">{selected.accountName || "—"}</span>
         </FactRow>
-      </FieldGroup>
-      <FieldGroup label="paid" className="mt-4">
-        <div className="flex min-h-14 items-center justify-between gap-3 px-4">
-          <span className="text-body font-medium">Paid</span>
-          <PaidSwitch on={selected.paid} muted={blocked} disabled={panelOffline} onToggle={() => void togglePaid(selected)} />
-        </div>
       </FieldGroup>
       {panelHold === "empty" ? <p className="py-6 text-body text-muted" data-state="empty">No payments.</p> : null}
       {panelHold !== "empty" && selected.payments.length ? (
@@ -692,26 +602,25 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const view = billsView(bills, today);
   const showList = Boolean(snapshot) && !empty && !bones && !showError && !showEmptyHold;
 
-  // One kind of row: the paid check, then name and amount, one muted line, chevron. The row opens the bill's panel.
-  function billRow(bill: Bill) {
+  // One kind of row: name and amount, one muted line, chevron. The whole row opens the bill's panel.
+  function billRow(bill: Bill, next: string | null) {
     const current = bill.id === selectedId;
     return (
-      <li key={bill.id} className={`flex items-center border-b border-line ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}>
-        <PaidCheck bill={bill} muted={blocked} onToggle={() => void togglePaid(bill)} />
+      <li key={bill.id} className={`border-b border-line ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}>
         <Link
           href={`/finance/bills/${bill.id}${suffix}`}
           data-bill-row={bill.id}
           onClick={() => rememberBill(bill.id)}
           aria-current={current ? "true" : undefined}
-          className="flex min-h-[64px] min-w-0 flex-1 items-center gap-3 py-3 text-ink hover:text-ink focus:text-ink"
+          className="flex min-h-[64px] min-w-0 items-center gap-3 py-3 text-ink hover:text-ink focus:text-ink"
         >
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-3">
-              <span className={`min-w-0 truncate text-body ${bill.paid ? "text-muted" : "text-ink"}`}>{bill.name}</span>
-              <span className={`shrink-0 text-body font-medium tabular-nums ${bill.paid ? "text-muted" : ""}`}>{money(bill.amountCents)}</span>
+              <span className="min-w-0 truncate text-body text-ink">{bill.name}</span>
+              <span className="shrink-0 text-body font-medium tabular-nums">{money(bill.amountCents)}</span>
             </span>
             <span className="mt-0.5 block truncate text-meta text-muted" data-bill-line="">
-              {billLine(bill, today, categoryLabel(bill))}
+              {billLine(bill, next, today, categoryLabel(bill))}
             </span>
           </span>
           <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
@@ -769,7 +678,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading bills…</p> : null}
           {snapshot && !bones && !showError && !showEmptyHold && empty ? (
             <div className="reveal px-5 py-16 text-center" data-state="empty">
-              <p className="text-section font-medium">No upcoming bills</p>
+              <p className="text-section font-medium">No recurring bills</p>
               <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
                 Add a bill
               </button>
@@ -777,20 +686,15 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           ) : null}
           {showList ? (
             <div className="reveal px-5" data-reveal="bills">
-              <section className="pt-6" data-headline="due" data-due={view.due.dueCents} data-overdue={view.due.overdueCents} data-week={view.due.weekCents} data-later-month={view.laterMonthCents}>
-                <p className="text-meta text-muted">Due this week</p>
+              <section className="pt-6" data-headline="monthly" data-monthly={view.monthlyCents} data-count={view.count}>
+                <p className="text-meta text-muted">Recurring bills</p>
                 <p className="mt-2 leading-none tabular-nums text-ink">
-                  <span className="text-ui-40 tracking-tight">{wholeDollars(view.due.dueCents)}</span>
-                  <span className="text-section text-muted">.{String(view.due.dueCents % 100).padStart(2, "0")}</span>
+                  <span className="text-ui-40 tracking-tight">{wholeDollars(view.monthlyCents)}</span>
+                  <span className="text-section text-muted">.{String(view.monthlyCents % 100).padStart(2, "0")} a month</span>
                 </p>
-                <p className="mt-2 text-meta text-muted tabular-nums" data-reconcile="true">
-                  {billsDueLine(view, money)}
+                <p className="mt-2 text-meta text-muted" data-next={view.next?.bill.id || ""}>
+                  {nextLine(view, today)}
                 </p>
-                {view.due.overdue ? (
-                  <p className="mt-1 text-meta text-warn" data-overdue-summary={view.due.overdue}>
-                    {view.due.overdue === 1 ? "1 bill" : `${view.due.overdue} bills`} overdue{view.oldestOverdue ? ` since ${billDay(view.oldestOverdue, today)}` : ""}
-                  </p>
-                ) : null}
               </section>
               {view.sections.map((section) => (
                 <section key={section.name} className="mt-7" data-group={section.name} data-group-total={section.totalCents}>
@@ -798,8 +702,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
                     <span>{section.name}</span>
                     <span className="tabular-nums">{money(section.totalCents)}</span>
                   </h2>
-                  {section.name === "Paid" ? <p className="text-meta text-muted">Not counted above</p> : null}
-                  <ul className="mt-1 border-t border-line">{section.bills.map((bill) => billRow(bill as Bill))}</ul>
+                  <ul className="mt-1 border-t border-line">{section.rows.map((row) => billRow(row.bill as Bill, row.next))}</ul>
                 </section>
               ))}
             </div>

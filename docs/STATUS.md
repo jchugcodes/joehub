@@ -11,7 +11,7 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- Calm Bills (FO): due this week leads and matches Overview's Bills row, groups (Overdue, Due this week, Later this month, Later, Paid) add up to it, a paid check on each row, 600px column on desktop. PR #95.
+- Calm Bills (FO), reworked Dec 2 from Joe: a list of recurring autopay bills with no manual paid tracking. The monthly cost and next autopay lead and match Overview's Bills row; groups by next autopay (This week, Later this month, Next month, Later); 600px column on desktop. PR #95.
 
 ## Up next
 
