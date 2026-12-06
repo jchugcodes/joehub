@@ -11,11 +11,11 @@ Last updated: Dec 6, 2026
 
 ## In review
 
-- Nothing open.
+- Calm Caps (FO): Edit caps is a sheet over Spending's week with one reconciling total; `/finance/caps` redirects there; Hide/Show no longer double-sends. PR pending.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR: Caps next, then Transactions (Overview, Spending, Accounts, Bills, Goals done).
+1. Finance calm-down (FO), one screen per PR: Transactions next (Overview, Spending, Accounts, Bills, Goals done; Caps in review).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -28,7 +28,7 @@ Last updated: Dec 6, 2026
 - Nov 29, new story (now FO): Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. The direction is in `docs/FINANCE_DESIGN.md`.
 - From #86 review, still open: the overview API's unused recent/previousWeek/nextWeek fields.
 - From #87 review: versions follow PR-open order, so they can go down if PRs merge out of order.
-- FN-7 follow-ups: Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
+- FN-7 follow-ups: one bucket browser test may be flaky under load (the Hide/Show double-send is fixed in the Caps PR). A new bucket can't get a weekly cap yet (the caps envelope is fixed to the buckets that had one).
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO (Accounts and Goals no longer show them).
 - From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 

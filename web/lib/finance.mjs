@@ -869,6 +869,13 @@ function nextBucketColor(categories) {
   return BUCKET_COLORS.find((color) => !used.has(color.toLowerCase())) || BUCKET_COLORS[0];
 }
 
+function envelopeCap(category, caps) {
+  if (caps && typeof caps === "object" && !Array.isArray(caps)) {
+    return Object.prototype.hasOwnProperty.call(caps, category.slug) && Number.isInteger(caps[category.slug]) ? caps[category.slug] : null;
+  }
+  return Number.isInteger(category.weeklyCapCents) ? category.weeklyCapCents : null;
+}
+
 export function hiddenBucketsLabel(count) {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   if (n < 1) return "";
@@ -882,7 +889,11 @@ export function removeBucketDetail(name, spentCents) {
   return `${label} moves to Uncategorized.`;
 }
 
-export function bucketsSnapshot(categories = CATEGORIES, txns, now = Date.now()) {
+/**
+ * Every bucket for the Manage and Caps sheets, hidden ones included. weeklyCapCents is the bucket's cap when it
+ * is in the weekly envelope (the caps map), else null; pass the store's caps so a hidden bucket keeps its cap.
+ */
+export function bucketsSnapshot(categories = CATEGORIES, txns, now = Date.now(), caps = null) {
   const spent = new Map();
   const moved = new Map();
   if (Array.isArray(txns)) {
@@ -903,6 +914,7 @@ export function bucketsSnapshot(categories = CATEGORIES, txns, now = Date.now())
   return {
     buckets: pageCategories(categories, { includeHidden: true }).map((item) => ({
       ...presentBucket(item),
+      weeklyCapCents: envelopeCap(item, caps),
       spentCents: spent.get(item.slug) || 0,
       movedCents: moved.get(item.slug) || 0,
     })),
@@ -2222,7 +2234,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (key) idem.set(`budgets:${key}`, result);
     return result;
   };
-  store.financeBuckets = async (now = Date.now()) => bucketsSnapshot(categoryRows, rows, now);
+  store.financeBuckets = async (now = Date.now()) => bucketsSnapshot(categoryRows, rows, now, caps);
   store.financeCreateCategory = async (body, key = "") => {
     if (key && idem.has(`category:${key}`)) return idem.get(`category:${key}`);
     const result = createBucket(categoryRows, body);
