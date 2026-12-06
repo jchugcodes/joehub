@@ -11,7 +11,7 @@ Last updated: Dec 6, 2026
 
 ## In review
 
-- Calm Caps (FO): Edit caps is a sheet over Spending's week with one reconciling total; `/finance/caps` redirects there; Hide/Show no longer double-sends. PR pending.
+- Calm Caps (FO): Edit caps is a sheet over Spending's week with one reconciling total; `/finance/caps` redirects there; Hide/Show no longer double-sends. PR #97.
 
 ## Up next
 
