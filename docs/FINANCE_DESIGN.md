@@ -6,7 +6,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 
 ## Principles
 
-1. **Each screen answers one question.** Overview: where do I stand? Spending: where is my money going? Accounts: what do I have and owe? Bills: what do I owe soon? Goals: am I on track? Transactions: what happened?
+1. **Each screen answers one question.** Overview: where do I stand? Spending: where is my money going? Accounts: what do I have and owe? Bills: what recurring bills do I have, and when do they autopay? Goals: am I on track? Transactions: what happened?
 2. **The number that matters comes first.** One headline figure at the top in large, plain type. Everything else is smaller.
 3. **Detail is one tap away, not on the surface.** Charts, period pickers, history, and long lists live in the existing side panels (desktop) and sheets (phone), or on the screen the row leads to.
 4. **Quiet type instead of decoration.** No bordered cards around single figures, no colored dots, no badges unless they carry meaning. Hierarchy comes from size, weight, and the muted color. Hairline dividers separate rows.
@@ -15,7 +15,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 7. **Accuracy is shown by things adding up.** Prefer a total that visibly reconciles ("$2,350 in · $1,126 spent = +$1,224") over more numbers. A row's figure matches the screen it opens.
 8. **No control that does nothing.** If a row can't go anywhere, it has no chevron. Unfinished features stay hidden.
 9. **Keep the machinery.** Loading skeletons, empty and error states with retry, offline banners, dark mode, and the production gates in `web/lib/live-pages.mjs` stay as they are.
-10. **One column width on desktop.** Overview, Spending, and Accounts are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. Bills and the other screens still use the full width and converge on this rule as each is rebuilt.
+10. **One column width on desktop.** Overview, Spending, Accounts, and Bills are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. The other screens still use the full width and converge on this rule as each is rebuilt.
 
 ## Screen by screen
 
@@ -26,7 +26,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Change line: net worth, cash and debt show the change over the chosen period. Spent and income compare this month so far with last month through the same day ("vs. Oct 1–20"), shown only when last month has transactions. Color follows the good direction, not the sign: gain green when it moved the good way (net worth, cash or income up; debt or spending down), warn red only where the wrong way is genuinely bad (net worth down, debt up, spending up), and muted otherwise (less cash or income so far is often just timing).
 - Scrubbing: dragging along a chart shows that point's value in the big number and its date in place of the change line, with a thin marker; letting go returns to today. Dragging on a chart never swipes the cards.
 - Tapping a number opens its detail: Accounts for net worth, cash and debt, Spending's month for spent, and the income-vs-spending panel for income. The old net worth panel is gone; its chart lives in the card.
-- Rows (unchanged): Spent this month (of plan, with a thin pace bar), Income − spending (in and spent, so it adds up), This week (capped spending of caps, the same figure as Spending's week headline, and what is over), Bills (due soon and overdue), Transactions (count this week).
+- Rows (unchanged): Spent this month (of plan, with a thin pace bar), Income − spending (in and spent, so it adds up), This week (capped spending of caps, the same figure as Spending's week headline, and what is over), Bills (the monthly cost of the recurring bills and the next autopay), Transactions (count this week).
 - Gone from the surface: the period dropdown that repeated the pills, the ten-card caps grid, the week arrows, and the recent list. Overview is always the current week and ignores a `week` in its link. Caps and past weeks live on Spending's week view, which steps back through earlier weeks with the same arrows as Transactions. There is no Transactions tab; the Transactions row is the main way in.
 
 **Spending** (rebuilt Dec 2, FO)
@@ -49,10 +49,15 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Loans stay collapsed past five, and student loans still collapse into one row that opens Debts where Debts is shown.
 - Behind a tap (unchanged): the account's panel with its balance, Stale or as-of, Hide from net worth (a failed change says so in the panel), and Recent transactions (each opens its detail); Edit and Delete for manual accounts; Add.
 
-**Bills**
-- Top: what is due this week, with overdue called out in red only when there is any.
-- Rows: one list in due order. The Paid switch stays on the row because marking paid is the main job.
-- Drop the bordered cards around Overdue, This week, and Later; use plain section labels. Monthly and yearly recurring cost goes in one muted line under the headline.
+**Bills** (rebuilt Dec 2, FO; reworked the same day from Joe: a list of recurring autopay bills, no manual paid tracking)
+- Answers "what recurring bills do I have, and when do they autopay?" The title is Finance, like the other Finance screens, with Add as the header's one action. On desktop the column is 600px wide, with a bill's panel opening to its right.
+- Top: one headline in Overview's style: a muted "Recurring bills" label, the monthly cost of every bill ("$2,261.52 a month": monthly as is, weekly × 52 / 12, yearly / 12, rounded once), and one muted line with the next autopay ("Next: Internet (example), Nov 20").
+- Next autopay: the stored due date, or, once that has passed, the first occurrence on or after today (a week, a month or a year at a time; a bill due on the 31st autopays on the last day of shorter months). Reading bills only rolls a stored date forward for a bill that was marked paid, so the screen works the date out itself and a bill never shows as overdue. The paid flag is ignored on screen; the data model and API are unchanged (`web/lib/bills-view.mjs`).
+- Groups by next autopay, each a muted label with the sum of those next charges over hairline rows: This week, Later this month, Next month, Later. When the week runs into next month, those days are this week.
+- One kind of row: name and amount, one muted line ("Autopays Nov 20 · Monthly · Utilities", with the account when there is no bucket), chevron. No color: nothing on this screen needs attention.
+- Behind a tap: the bill's panel with its amount, "Autopays …", the facts (Next autopay, Repeats, Category, Paid from), and Recent payments as history; Edit (Delete at the bottom, which still asks); Add. The category picker uses the live buckets.
+- Overview's Bills row says the same: the monthly cost, "a month · next Internet (example), Nov 20" (`billsRowSummary` in `web/lib/overview-rows.mjs`, built on the same view).
+- Gone: the bordered cards around each group, the colored category marks, the Paid switch and any paid check, the Overdue and Paid groups, and the overdue warn line.
 
 **Goals**
 - Top: the monthly total going to goals.

@@ -11,11 +11,11 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- PR #94, small fixes: taller auto-growing Notes (Tasks, Grocery), empty Due reads "None", Overview's flow panel closes on back, Bills picks from the live buckets (a removed bucket is refused), release workflow hardening, and the dead non-overlay code in Accounts removed. The Spending selected-row clip didn't reproduce in Chrome; the PR adds a guard test, so check it on the iPhone and in Safari.
+- Calm Bills (FO), reworked Dec 2 from Joe: a list of recurring autopay bills with no manual paid tracking. The monthly cost and next autopay lead and match Overview's Bills row; groups by next autopay (This week, Later this month, Next month, Later); 600px column on desktop. PR #95.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR: Bills next, then Goals, Caps, Transactions (Overview, Spending, Accounts done).
+1. Finance calm-down (FO), one screen per PR: Goals next, then Caps, Transactions (Overview, Spending, Accounts done; Bills in review).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -41,6 +41,7 @@ Last updated: Dec 2, 2026
 
 ## Recently done
 
+- Dec 2: small-fixes bundle merged (PR #94, v0.94): taller Notes, empty Due reads "None", Overview panels close on back, Bills uses live buckets, release workflow hardened, dead Accounts code removed. The Spending selected-row clip didn't reproduce in Chrome; ask Joe if he sees it in Safari.
 - Dec 2: calm Accounts merged (PR #93, v0.93): net worth reconciles with groups and Overview, quiet Stale with one summary line, hide errors shown in the panel, and on desktop the header sits in the 600px column so panels never cover its actions.
 - Dec 2: calm Spending merged (PR #92, v0.92): honest week total (capped vs caps, plus everything spent), one row style, Manage at the bottom. Fixed two test-timing flakes along the way (headline swipe settle, Manage row scroll). Open from review: an old bucket week bookmark without period= opens Month.
 - Dec 2: Tasks and Grocery polish merged (PR #91, v0.91): grouped edit sheets, fact-row detail panels, a separate Delete, and Due/Priority stacked.

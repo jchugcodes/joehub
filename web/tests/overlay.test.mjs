@@ -79,9 +79,11 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.match(accounts, /text-left text-body text-ink/);
   assert.doesNotMatch(accounts, /overlay-flag/);
   assert.doesNotMatch(accounts, /NEXT_PUBLIC_/);
-  assert.match(bills, /useOverlays\(\)/);
+  // Bills went the same way as Accounts (FO): only the overlay layout and the shared confirm.
+  assert.doesNotMatch(bills, /overlayOn|useOverlays\(\)|<Sheet\b|<aside className="sticky top-2/);
+  assert.match(bills, /<OverlayPanel/);
   assert.match(bills, /readOverlayHold\(search, useOverlayHolds\(\)\)/);
-  assert.match(bills, /ConfirmDialog/);
+  assert.match(bills, /<ConfirmDialog title="Delete this bill\?"/);
   assert.match(bills, /text-left text-body text-ink/);
   assert.doesNotMatch(bills, /overlay-flag/);
   assert.doesNotMatch(bills, /NEXT_PUBLIC_/);

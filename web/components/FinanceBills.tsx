@@ -4,15 +4,16 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { billMoney } from "../lib/bills.mjs";
+import { billDay, billLine, billsView, cadence, nextAutopay, nextLine } from "../lib/bills-view.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { BillsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
 import { useSkeletonPhase } from "./SkeletonHold";
-import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
-import { CategoryMark } from "./CategoryMark";
+import { useOverlayHolds, useSkeletonHolds, useSkeletons } from "./LivePages";
+import { DeleteRow, FactRow, FieldGroup } from "./FieldGroup";
 import { FinanceTabs } from "./FinanceTabs";
+import { Icon } from "./Icon";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
-import { Sheet } from "./Sheet";
 import { Wordmark } from "./Brand";
 
 type Payment = { id: string; amountCents: number; accountName: string; label: string };
@@ -27,14 +28,15 @@ type Bill = {
   accountId: string;
   accountName: string;
   paid: boolean;
+  paidOn?: string | null;
   group: string;
+  overdueDays?: number;
   dueLabel: string;
   payments: Payment[];
 };
 type AccountOption = { id: string; name: string };
 type Snapshot = { updatedAt: string | null; empty?: boolean; today?: string; bills: Bill[]; accounts: AccountOption[] };
 
-const GROUPS = ["Overdue", "This week", "Later"];
 const REPEATS = [
   { id: "monthly", name: "Monthly" },
   { id: "weekly", name: "Weekly" },
@@ -61,6 +63,10 @@ function money(cents: number | null | undefined) {
   return billMoney(cents);
 }
 
+function wholeDollars(cents: number) {
+  return `${cents < 0 ? "−" : ""}$${Math.trunc(Math.abs(cents) / 100).toLocaleString("en-US")}`;
+}
+
 function stamp(value: string) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Detroit",
@@ -81,30 +87,6 @@ function centsFromInput(value: string) {
   return cents;
 }
 
-function PaidSwitch({ on, muted, disabled = false, onToggle }: { on: boolean; muted: boolean; disabled?: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label="Paid"
-      aria-disabled={muted || disabled || undefined}
-      disabled={disabled}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (disabled) return;
-        onToggle();
-      }}
-      className={`inline-flex min-h-11 min-w-11 items-center justify-end ${muted || disabled ? "opacity-40" : ""}`}
-    >
-      <span className={`relative h-[31px] w-[51px] rounded-full ${on ? "bg-brand" : "bg-subtle-border"}`}>
-        <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow ${on ? "left-[22px]" : "left-[2px]"}`} />
-      </span>
-    </button>
-  );
-}
-
 export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const router = useRouter();
   const search = useSearchParams();
@@ -113,7 +95,6 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
   const hold = readSkeletonHold(search, holdsOn);
-  const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(search, useOverlayHolds());
   const [reloading, setReloading] = useState(false);
   const seenRef = useRef(false);
@@ -170,7 +151,6 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   }, [suffix]);
 
   useEffect(() => {
-    if (!overlayOn) return;
     const y = sessionStorage.getItem("joehub.bills.scroll");
     if (y) window.scrollTo(0, Number(y));
     if (selectedId) return;
@@ -180,7 +160,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     const link = selector ? document.querySelector(selector) : null;
     if (link instanceof HTMLElement) link.focus();
     sessionStorage.removeItem("joehub.bills.return");
-  }, [overlayOn, selectedId]);
+  }, [selectedId]);
 
   // The category picker uses the live bucket list, the same one the transaction picker reads.
   useEffect(() => {
@@ -254,19 +234,8 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   useEffect(() => {
     if (!mode) return;
     const timer = window.setTimeout(() => document.querySelector<HTMLElement>("[data-autofocus]")?.focus(), 0);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && wide && !confirming && !overlayOn) {
-        event.preventDefault();
-        setMode("");
-        setError("");
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [mode, wide, confirming, overlayOn]);
+    return () => window.clearTimeout(timer);
+  }, [mode]);
 
   useEffect(() => {
     if (!confirming) return;
@@ -304,7 +273,8 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const shownTone = previewLink || tone;
   const amountOk = centsFromInput(amount) != null;
   const canSave = name.trim().length > 0 && amountOk && !saving && !blocked;
-  const panelOffline = overlayOn && (overlayHold === "offline" || blocked);
+  const panelOffline = overlayHold === "offline" || blocked;
+  const today = snapshot?.today || "";
 
   // A bill whose bucket was removed since keeps showing it while being edited, so the choice is visible.
   const keptBucket = category && !buckets.some((item) => item.slug === category) && selected?.category === category ? [{ slug: category, name: selected.categoryName }] : [];
@@ -359,7 +329,6 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   }
 
   function rememberBill(id: string) {
-    if (!overlayOn) return;
     try {
       sessionStorage.setItem("joehub.bills.scroll", String(window.scrollY));
       sessionStorage.setItem("joehub.bills.return", id);
@@ -378,25 +347,6 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       // The list still opens without restoring focus.
     }
     router.push(listHref);
-  }
-
-  async function togglePaid(bill: Bill) {
-    if (blocked || overlayHold === "offline") {
-      setNotice("Can’t edit offline");
-      return;
-    }
-    setNotice("");
-    const response = await fetch(clockQuery(`/api/finance/bills/${bill.id}`), {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ paid: !bill.paid }),
-    });
-    if (!response.ok) {
-      const failed = (await response.json().catch(() => null)) as { detail?: string } | null;
-      setNotice(failed?.detail || "Couldn’t update that bill.");
-      return;
-    }
-    await load();
   }
 
   async function save(event: React.FormEvent) {
@@ -566,61 +516,20 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
         ))}
       </div>
       {error ? (
-        <p role="alert" className="mt-3 text-body text-finance-dining">
+        <p role="alert" className="mt-3 text-body text-warn">
           {error}
         </p>
       ) : null}
     </form>
   );
 
-  const detail = selected ? (
-    <div className="min-w-0">
-      <p className={`text-title font-medium tabular-nums ${selected.group === "Overdue" ? "text-finance-dining" : ""}`}>{money(selected.amountCents)}</p>
-      <p className={`mt-1 text-meta ${selected.group === "Overdue" ? "text-finance-dining" : "text-muted"}`}>{selected.dueLabel}</p>
-      <p className="mt-1 text-meta text-muted">
-        {categoryLabel(selected)} · {selected.accountName}
-      </p>
-      <div className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line bg-surface px-4">
-        <span className="text-body font-medium">Paid</span>
-        <PaidSwitch on={selected.paid} muted={blocked} onToggle={() => void togglePaid(selected)} />
-      </div>
-      {selected.payments.length ? (
-        <>
-          <h2 className="mt-5 text-section font-medium">Recent payments</h2>
-          <ul>
-            {selected.payments.map((payment) => (
-              <li key={payment.id} className="flex items-center gap-3 py-2.5">
-                <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--ink)_7%,transparent)] text-muted">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="6" width="18" height="14" rx="2" />
-                    <path d="M16 13h2M3 10h18M6 6V4h11v2" />
-                  </svg>
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium">{payment.accountName}</span>
-                  <span className="mt-0.5 block text-meta text-muted">{payment.label}</span>
-                </span>
-                <span className="shrink-0 text-body font-medium tabular-nums">{money(payment.amountCents)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </div>
-  ) : null;
-
-  const deleteButton = (
-    <button type="button" onClick={() => setConfirming(true)} className="flex min-h-11 w-full items-center text-body text-muted">
-      Delete
-    </button>
-  );
-
-  const panelHold = overlayOn ? overlayHold : "";
+  const panelHold = overlayHold;
   const offlineBanner = panelOffline ? (
     <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
       You are offline.
     </p>
   ) : null;
+  const selectedNext = selected ? nextAutopay(selected, today) : null;
   const overlayBody = panelHold === "error" ? (
     <LoadError onRetry={() => void load()} />
   ) : panelHold === "skel" ? (
@@ -636,32 +545,35 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   ) : mode ? (
     <div className="px-5 py-4">
       {form}
-      {mode === "edit" ? (
-        <button type="button" disabled={panelOffline} onClick={() => { if (!panelOffline) setConfirming(true); }} className="mt-2 flex min-h-11 items-center text-body font-medium" style={{ color: "var(--ink)", opacity: panelOffline ? 0.4 : 1 }}>
-          Delete
-        </button>
-      ) : null}
+      {mode === "edit" ? <DeleteRow onClick={() => { if (!panelOffline) setConfirming(true); }} disabled={panelOffline} /> : null}
     </div>
   ) : selected ? (
-    <div className="px-5 py-4">
-      <p className={`text-title font-medium tabular-nums ${selected.group === "Overdue" ? "text-finance-dining" : ""}`}>{money(selected.amountCents)}</p>
-      <p className={`mt-1 text-meta ${selected.group === "Overdue" ? "text-finance-dining" : "text-muted"}`}>{selected.dueLabel}</p>
-      <p className="mt-1 text-meta text-muted">
-        {categoryLabel(selected)} · {selected.accountName}
-      </p>
-      <div className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line px-4">
-        <span className="text-body font-medium">Paid</span>
-        <PaidSwitch on={selected.paid} muted={blocked} disabled={panelOffline} onToggle={() => void togglePaid(selected)} />
-      </div>
+    <div className="px-5 py-4" data-bill-detail={selected.id}>
+      <p className="text-title font-medium tabular-nums">{money(selected.amountCents)}</p>
+      <p className="mt-1 text-meta text-muted">{selectedNext ? `Autopays ${billDay(selectedNext, today)}` : ""}</p>
+      <FieldGroup label="facts" className="mt-4">
+        <FactRow icon="calendar" label="Next autopay" fact="next">
+          {billDay(selectedNext || selected.dueDate, today)}
+        </FactRow>
+        <FactRow icon="subscriptions" label="Repeats" fact="repeats">
+          {cadence(selected.recurrence)}
+        </FactRow>
+        <FactRow icon="hash" label="Category" fact="category">
+          <span className="truncate">{categoryLabel(selected)}</span>
+        </FactRow>
+        <FactRow icon="finance" label="Paid from" fact="account">
+          <span className="truncate">{selected.accountName || "—"}</span>
+        </FactRow>
+      </FieldGroup>
       {panelHold === "empty" ? <p className="py-6 text-body text-muted" data-state="empty">No payments.</p> : null}
       {panelHold !== "empty" && selected.payments.length ? (
         <>
-          <h2 className="mt-5 text-section font-medium">Recent payments</h2>
-          <ul>
+          <h2 className="mt-6 text-meta text-muted">Recent payments</h2>
+          <ul className="mt-1 border-t border-line">
             {selected.payments.map((payment) => (
-              <li key={payment.id} className="flex items-center gap-3 py-2.5">
+              <li key={payment.id} className="flex min-h-14 items-center gap-3 border-b border-line py-2.5">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium">{payment.accountName}</span>
+                  <span className="block truncate text-body">{payment.accountName}</span>
                   <span className="mt-0.5 block text-meta text-muted">{payment.label}</span>
                 </span>
                 <span className="shrink-0 text-body font-medium tabular-nums">{money(payment.amountCents)}</span>
@@ -673,7 +585,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       {offlineBanner}
     </div>
   ) : (
-    <p className="px-5 py-16 text-center text-body text-muted">Select a bill</p>
+    <p className="px-5 py-16 text-center text-body text-muted">That bill is not here.</p>
   );
 
   const panelAction = mode ? (
@@ -681,120 +593,123 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
     </button>
   ) : selected ? (
-    <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openEdit(selected)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
+    <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openEdit(selected)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-accent"}`}>
       Edit
     </button>
   ) : null;
 
+  const panelOpen = Boolean(selected || mode);
+  const view = billsView(bills, today);
+  const showList = Boolean(snapshot) && !empty && !bones && !showError && !showEmptyHold;
+
+  // One kind of row: name and amount, one muted line, chevron. The whole row opens the bill's panel.
+  function billRow(bill: Bill, next: string | null) {
+    const current = bill.id === selectedId;
+    return (
+      <li key={bill.id} className={`border-b border-line ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}>
+        <Link
+          href={`/finance/bills/${bill.id}${suffix}`}
+          data-bill-row={bill.id}
+          onClick={() => rememberBill(bill.id)}
+          aria-current={current ? "true" : undefined}
+          className="flex min-h-[64px] min-w-0 items-center gap-3 py-3 text-ink hover:text-ink focus:text-ink"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-body text-ink">{bill.name}</span>
+              <span className="shrink-0 text-body font-medium tabular-nums">{money(bill.amountCents)}</span>
+            </span>
+            <span className="mt-0.5 block truncate text-meta text-muted" data-bill-line="">
+              {billLine(bill, next, today, categoryLabel(bill))}
+            </span>
+          </span>
+          <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+        </Link>
+      </li>
+    );
+  }
+
   return (
-    <main className="finance-type min-w-0 text-ink" data-ready={showError ? "error" : snapshot && !(skeletonOn && phase === "skeleton" && hold !== "skel") ? "true" : undefined} data-bills={empty ? "empty" : "list"}>
-      {shownTone === "offline" && snapshot?.updatedAt ? (
-        <p role="status" data-offline="true" data-link="offline" className="mx-4 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-ink">
-          <span className="block text-body font-medium">Offline</span>
-          <span className="mt-0.5 block text-meta text-muted">Last updated {stamp(snapshot.updatedAt)} America/Detroit</span>
-        </p>
-      ) : null}
-      {shownTone === "reconnecting" ? (
-        <p role="status" data-offline="true" data-link="reconnecting" className="mx-4 mt-3 rounded-2xl border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_14%,var(--surface))] px-3.5 py-3 text-body font-medium text-ink">
-          Reconnecting…
-        </p>
-      ) : null}
-      {shownTone === "back" ? (
-        <p role="status" data-link="back" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
-          <span>Back online</span>
-          <button type="button" className="min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setTone("")}>
-            Dismiss
-          </button>
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="mx-4 mt-3 text-body">
-          {notice}
-        </p>
-      ) : null}
+    <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-ready={showError ? "error" : snapshot && !(skeletonOn && phase === "skeleton" && hold !== "skel") ? "true" : undefined} data-bills={empty ? "empty" : "list"} data-layout={wide ? "panel" : "sheet"}>
+      <header className="relative flex items-center justify-between px-5 pt-2 lg:max-w-[600px]">
+        {showBar ? <RefreshBar /> : null}
+        <div>
+          <p className="text-meta text-muted"><Wordmark /></p>
+          <h1 className="text-title font-medium">Finance</h1>
+        </div>
+        <button type="button" aria-label="Add a bill" aria-disabled={blocked || undefined} onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-accent"}`}>
+          Add
+        </button>
+      </header>
+      <div className="mt-3">
+        <FinanceTabs />
+      </div>
 
-      {wide || !selected || overlayOn ? (
-        <>
-          <header className="relative flex items-center justify-between px-5 pt-2">
-            {showBar ? <RefreshBar /> : null}
-            <div>
-              <p className="text-meta text-muted"><Wordmark /></p>
-              <h1 className="text-title font-medium">Bills</h1>
+      <div className={wide && panelOpen ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+        <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
+          {shownTone === "offline" && snapshot?.updatedAt ? (
+            <p role="status" data-offline="true" data-link="offline" className="mx-5 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-ink">
+              <span className="block text-body font-medium">Offline</span>
+              <span className="mt-0.5 block text-meta text-muted">Last updated {stamp(snapshot.updatedAt)} America/Detroit</span>
+            </p>
+          ) : null}
+          {shownTone === "reconnecting" ? (
+            <p role="status" data-offline="true" data-link="reconnecting" className="mx-5 mt-3 rounded-2xl border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_14%,var(--surface))] px-3.5 py-3 text-body font-medium text-ink">
+              Reconnecting…
+            </p>
+          ) : null}
+          {shownTone === "back" ? (
+            <p role="status" data-link="back" className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
+              <span>Back online</span>
+              <button type="button" className="min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setTone("")}>
+                Dismiss
+              </button>
+            </p>
+          ) : null}
+          {notice ? (
+            <p role="status" className="mx-5 mt-3 text-body">
+              {notice}
+            </p>
+          ) : null}
+
+          {showError ? <LoadError onRetry={retryLoad} /> : null}
+          {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No bills.</p> : null}
+          {bones && !showError && !showEmptyHold ? <BillsSkeleton /> : null}
+          {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading bills…</p> : null}
+          {snapshot && !bones && !showError && !showEmptyHold && empty ? (
+            <div className="reveal px-5 py-16 text-center" data-state="empty">
+              <p className="text-section font-medium">No recurring bills</p>
+              <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
+                Add a bill
+              </button>
             </div>
-            <button type="button" aria-label="Add a bill" onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium text-finance-primary ${blocked ? "opacity-40" : ""}`}>
-              Add
-            </button>
-          </header>
-          <div className="mt-3">
-            <FinanceTabs />
-          </div>
-        </>
-      ) : (
-        <header className="flex items-center gap-1 px-2 pt-2">
-          <Link href={listHref} aria-label="Back" className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-          </Link>
-          <h1 className="min-w-0 flex-1 truncate text-title font-medium">{selected.name}</h1>
-          <button type="button" onClick={() => openEdit(selected)} className={`min-h-11 px-3 text-body font-medium text-finance-primary ${blocked ? "opacity-40" : ""}`}>
-            Edit
-          </button>
-        </header>
-      )}
+          ) : null}
+          {showList ? (
+            <div className="reveal px-5" data-reveal="bills">
+              <section className="pt-6" data-headline="monthly" data-monthly={view.monthlyCents} data-count={view.count}>
+                <p className="text-meta text-muted">Recurring bills</p>
+                <p className="mt-2 leading-none tabular-nums text-ink">
+                  <span className="text-ui-40 tracking-tight">{wholeDollars(view.monthlyCents)}</span>
+                  <span className="text-section text-muted">.{String(view.monthlyCents % 100).padStart(2, "0")} a month</span>
+                </p>
+                <p className="mt-2 text-meta text-muted" data-next={view.next?.bill.id || ""}>
+                  {nextLine(view, today)}
+                </p>
+              </section>
+              {view.sections.map((section) => (
+                <section key={section.name} className="mt-7" data-group={section.name} data-group-total={section.totalCents}>
+                  <h2 className="flex items-baseline justify-between gap-3 text-meta text-muted">
+                    <span>{section.name}</span>
+                    <span className="tabular-nums">{money(section.totalCents)}</span>
+                  </h2>
+                  <ul className="mt-1 border-t border-line">{section.rows.map((row) => billRow(row.bill as Bill, row.next))}</ul>
+                </section>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
-      <div className={wide ? "mt-3 flex min-w-0 items-start gap-4 px-4" : ""}>
-        {wide || !selected || overlayOn ? (
-          <div className="min-w-0 flex-1">
-            {showError ? <LoadError onRetry={retryLoad} /> : null}
-            {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No bills.</p> : null}
-            {bones && !showError && !showEmptyHold ? <BillsSkeleton /> : null}
-            {!snapshot && !skeletonOn ? <p className="px-5 py-8 text-body text-muted">Loading bills…</p> : null}
-            {snapshot && !bones && !showError && !showEmptyHold && empty ? (
-              <div className="reveal px-5 py-16 text-center">
-                <p className="text-section font-medium">No upcoming bills</p>
-                <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
-                  Add a bill
-                </button>
-              </div>
-            ) : null}
-            {snapshot && !empty && !bones && !showError && !showEmptyHold
-              ? GROUPS.map((group) => {
-                  const rows = bills.filter((bill) => bill.group === group);
-                  if (!rows.length) return null;
-                  return (
-                    <section key={group} className="reveal" data-reveal="bills">
-                      <h2 className={`${wide ? "px-1" : "px-5"} pt-5 text-section font-medium`}>{group}</h2>
-                      <ul className={`${wide ? "" : "mx-4"} mt-2 overflow-hidden rounded-[20px] border border-line bg-surface shadow-raised`}>
-                        {rows.map((bill, index) => (
-                          <li key={bill.id}>
-                            {index > 0 ? <span aria-hidden="true" className="mx-4 block h-px bg-tab-line" /> : null}
-                            <div className={`flex min-h-16 items-center gap-3 px-4 py-2.5 ${overlayOn && bill.id === selectedId ? "row-selected" : ""}`}>
-                            <Link href={`/finance/bills/${bill.id}${suffix}`} onClick={() => rememberBill(bill.id)} aria-current={overlayOn && bill.id === selectedId ? "true" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
-                              <CategoryMark category={bill.category} />
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-body font-medium">{bill.name}</span>
-                                <span className={`mt-0.5 block text-meta ${bill.group === "Overdue" ? "text-finance-dining" : "text-muted"}`}>{bill.dueLabel}</span>
-                              </span>
-                            </Link>
-                            <span className="flex shrink-0 flex-col items-end gap-1.5">
-                              <span className={`text-body font-medium tabular-nums ${bill.group === "Overdue" ? "text-finance-dining" : ""}`}>{money(bill.amountCents)}</span>
-                              <PaidSwitch on={bill.paid} muted={blocked} onToggle={() => void togglePaid(bill)} />
-                            </span>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  );
-                })
-              : null}
-          </div>
-        ) : (
-          <div className="px-5 pt-3">{detail}</div>
-        )}
-
-        {wide && overlayOn && (selected || mode) ? (
+        {wide && panelOpen ? (
           <OverlayPanel
             wide
             depth={mode ? 1 : 0}
@@ -809,48 +724,10 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           >
             {overlayBody}
           </OverlayPanel>
-        ) : wide && overlayOn ? (
-          <aside className="sticky top-2 w-[440px] shrink-0">
-            <div className="flex min-h-[520px] items-center justify-center rounded-[20px] border border-line bg-surface p-8">
-              <p className="text-body text-muted">Select a bill</p>
-            </div>
-          </aside>
-        ) : wide ? (
-          <aside className="sticky top-2 w-[420px] shrink-0">
-            {mode === "add" || (mode === "edit" && selected) ? (
-              <div className="overflow-hidden rounded-[20px] border border-line bg-surface shadow-2xl">
-                <div className="flex items-center gap-1 border-b border-line px-1 py-1">
-                  <button type="button" onClick={closeForm} className="inline-flex min-h-11 items-center px-3 text-body text-muted">
-                    Cancel
-                  </button>
-                  <h2 className="min-w-0 flex-1 truncate text-center text-section font-medium">{mode === "edit" ? "Edit bill" : "Add a bill"}</h2>
-                  <button type="submit" form="bill-form" disabled={!canSave} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-3 text-body font-medium text-on-brand disabled:opacity-50">
-                    Save
-                  </button>
-                </div>
-                <div className="px-5 py-4">{form}</div>
-                {mode === "edit" ? <div className="px-5 pb-4">{deleteButton}</div> : null}
-              </div>
-            ) : selected ? (
-              <div className="rounded-[20px] border border-line bg-surface p-5">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="min-w-0 truncate text-section font-medium">{selected.name}</h2>
-                  <button type="button" onClick={() => openEdit(selected)} className={`min-h-11 px-3 text-body font-medium text-finance-primary ${blocked ? "opacity-40" : ""}`}>
-                    Edit
-                  </button>
-                </div>
-                <div className="mt-3">{detail}</div>
-              </div>
-            ) : (
-              <div className="flex min-h-[520px] items-center justify-center rounded-[20px] border border-line bg-surface p-8">
-                <p className="text-body text-muted">Select a bill</p>
-              </div>
-            )}
-          </aside>
         ) : null}
       </div>
 
-      {overlayOn && !wide && (selected || mode) ? (
+      {!wide && panelOpen ? (
         <OverlayPanel
           wide={false}
           depth={mode ? 1 : 0}
@@ -867,37 +744,9 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
         </OverlayPanel>
       ) : null}
 
-      {!overlayOn && !wide && mode ? (
-        <Sheet
-          title={mode === "edit" ? "Edit bill" : "Add a bill"}
-          formId="bill-form"
-          saveDisabled={!canSave}
-          onClose={closeForm}
-          footer={mode === "edit" ? deleteButton : null}
-        >
-          {form}
-        </Sheet>
-      ) : null}
-
-      {overlayOn && confirming ? (
+      {confirming ? (
         <div ref={confirmRef}>
           <ConfirmDialog title="Delete this bill?" onCancel={() => setConfirming(false)} onConfirm={() => void remove()} />
-        </div>
-      ) : null}
-
-      {!overlayOn && confirming ? (
-        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
-          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-bill-title" className="dialog-enter w-full max-w-sm rounded-[20px] bg-surface p-5 shadow-overlay">
-            <h2 id="delete-bill-title" className="text-section font-medium">
-              Delete this bill?
-            </h2>
-            <button type="button" onClick={() => void remove()} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-warn text-body font-medium text-on-warn">
-              Delete
-            </button>
-            <button type="button" onClick={() => setConfirming(false)} className="mt-2 flex min-h-12 w-full items-center justify-center rounded-xl border border-[#C9CEC8] bg-surface text-body font-medium">
-              Cancel
-            </button>
-          </div>
         </div>
       ) : null}
     </main>

@@ -240,49 +240,50 @@ export function HomeSkeleton() {
   );
 }
 
-/** One bill row: the mark, the name over its due line, and the amount over the Paid switch. */
-function BillBone({ first = false }: { first?: boolean }) {
+/** One bill row: the name and amount over its muted line, and the chevron's space. */
+function BillBone() {
   return (
-    <>
-      {first ? null : <span aria-hidden="true" className="mx-4 block h-px bg-tab-line" />}
-      <div className="flex min-h-16 items-center gap-3 px-4 py-2.5">
-        <Circle size={40} />
+    <li className="border-b border-line">
+      <span className="flex min-h-[64px] min-w-0 items-center gap-3 py-3">
         <span className="min-w-0 flex-1">
           <Line size="body">
-            <TextLine height={13} width="56%" />
-          </Line>
-          <Line size="meta" className="mt-0.5">
-            <TextLine height={10} width="32%" />
-          </Line>
-        </span>
-        <span className="flex shrink-0 flex-col items-end gap-1.5">
-          <Line size="body">
+            <TextLine height={13} width="48%" />
             <TextLine height={13} width={64} />
           </Line>
-          <span className="flex min-h-11 items-center">
-            <Block width={51} height={31} radius={999} />
-          </span>
+          <Line size="meta" className="mt-0.5">
+            <TextLine height={10} width="56%" />
+          </Line>
         </span>
-      </div>
-    </>
+        <span aria-hidden="true" className="h-4 w-4 shrink-0" />
+      </span>
+    </li>
   );
 }
 
-/** Bills in due order: a section label, then a card of rows. */
+/** Bills' calm layout: the monthly headline and its next-autopay line, then groups with a label and subtotal over rows. */
 export function BillsSkeleton() {
   return (
-    <div data-skeleton="bills" aria-busy="true">
-      {["Overdue", "This week", "Later"].map((group) => (
-        <div key={group}>
-          <div className="px-5 pt-5">
-            <Line size="section">
-              <TextLine height={17} width={96} />
-            </Line>
-          </div>
-          <Card className="mx-4 mt-2 overflow-hidden">
-            <BillBone first />
-            <BillBone />
-          </Card>
+    <div data-skeleton="bills" aria-busy="true" className="px-5 pb-10">
+      <div className="pt-6" data-skeleton-card="headline">
+        <Line size="meta">
+          <TextLine height={12} width={96} />
+        </Line>
+        <Block height={40} width={160} className="mt-2 block" />
+        <Line size="meta" className="mt-2">
+          <TextLine height={10} width={240} />
+        </Line>
+      </div>
+      {[1, 2, 1].map((rows, group) => (
+        <div key={group} className="mt-7">
+          <Line size="meta">
+            <TextLine height={10} width={88} />
+            <TextLine height={10} width={64} />
+          </Line>
+          <ul className="mt-1 border-t border-line">
+            {Array.from({ length: rows }, (_, index) => (
+              <BillBone key={index} />
+            ))}
+          </ul>
         </div>
       ))}
     </div>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { categoriesSnapshot, overview, SEED_TRANSACTIONS } from "../lib/finance.mjs";
-import { anyCents, billsDueNote, billsDueParts, billsDueSummary, billsStale, BILLS_REFRESH_MS, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
+import { anyCents, billsRowSummary, billsStale, BILLS_REFRESH_MS, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 
 const NOW = Date.parse("2026-11-10T15:00:00-05:00");
 
@@ -62,29 +62,23 @@ test("cash flow spending equals Spent this month on stored transactions", () => 
   assert.equal(flow.spentCents, body.month.spentCents);
 });
 
-test("bills row counts unpaid bills that are overdue or due this week", () => {
+test("bills row: the monthly cost of every recurring bill and the next autopay, as on Bills", () => {
+  // Fictional. Nov 11, 2026. Weekly is × 52 / 12 and yearly / 12; paid or past bills still count, and a
+  // past date rolls to its next autopay instead of showing overdue.
   const bills = [
-    { amountCents: 4_820, group: "Overdue", paid: false },
-    { amountCents: 4_675, group: "This week", paid: true },
-    { amountCents: 5_500, group: "This week", paid: false },
-    { amountCents: 4_000, group: "This week", paid: false },
-    { amountCents: 185_000, group: "Later", paid: false },
+    { id: "bill-a", name: "Water (example)", amountCents: 4_820, dueDate: "2026-11-09", recurrence: "monthly", paid: false },
+    { id: "bill-b", name: "Streaming (example)", amountCents: 4_675, dueDate: "2026-11-12", recurrence: "monthly", paid: true },
+    { id: "bill-c", name: "Lawn (example)", amountCents: 4_000, dueDate: "2026-11-13", recurrence: "weekly", paid: false },
+    { id: "bill-d", name: "Membership (example)", amountCents: 9_900, dueDate: "2027-01-15", recurrence: "yearly", paid: false },
   ];
-  const summary = billsDueSummary(bills);
-  assert.deepEqual(summary, { dueCents: 14_320, overdue: 1, soon: 2 });
-  assert.equal(billsDueNote(summary), "1 overdue · 2 due this week");
-  assert.equal(billsDueNote(billsDueSummary(bills.slice(2, 3))), "1 due this week");
-  assert.equal(billsDueNote(billsDueSummary([bills[4]])), "Nothing due this week");
-  assert.equal(billsDueNote(billsDueSummary(undefined)), "Nothing due this week");
-});
-
-test("only the overdue part of the bills line is an alert", () => {
-  assert.deepEqual(billsDueParts({ dueCents: 14_320, overdue: 1, soon: 2 }), [
-    { text: "1 overdue", alert: true },
-    { text: "2 due this week", alert: false },
-  ]);
-  assert.deepEqual(billsDueParts({ dueCents: 9_500, overdue: 0, soon: 2 }), [{ text: "2 due this week", alert: false }]);
-  assert.deepEqual(billsDueParts(null), [{ text: "Nothing due this week", alert: false }]);
+  const summary = billsRowSummary(bills, "2026-11-11");
+  // (4,820 + 4,675) + 4,000 × 52 / 12 + 9,900 / 12 = 9,495 + 17,333.33 + 825 = 27,653.33.
+  assert.equal(summary.monthlyCents, 27_653);
+  assert.equal(summary.count, 4);
+  assert.equal(summary.note, "a month · next Streaming (example), Nov 12");
+  // Water's Nov 9 has passed: it autopays Dec 9, so on Dec 1 it is next.
+  assert.equal(billsRowSummary([bills[0]], "2026-12-01").note, "a month · next Water (example), Dec 9");
+  assert.deepEqual(billsRowSummary(undefined, "2026-11-11"), { monthlyCents: 0, count: 0, note: "No recurring bills" });
 });
 
 test("bills are read again after a minute or when the day turns, not on every refresh", () => {

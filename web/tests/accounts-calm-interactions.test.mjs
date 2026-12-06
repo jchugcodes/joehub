@@ -223,8 +223,11 @@ test("accounts: net worth that reconciles with its groups and Overview, a row op
     // Add is the header's one action and opens the add form.
     await pressLabel(send, evalPage, "Add a manual account");
     await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Add account') && document.querySelector('input') === document.activeElement ? 'yes' : ''", "add form");
-    // The sheet slides in; tap Cancel once it has arrived, not mid-slide.
-    await waitFor(send, "(() => { const sheet = document.querySelector('[data-sheet]'); if (!sheet) return ''; const host = sheet.closest(\"[data-overlay]\") || sheet; return host.getAnimations({ subtree: true }).some((a) => a.playState === 'running') ? '' : 'yes'; })()", "add form settled");
+    // The sheet enters in two steps: it mounts parked off-screen (data-state "enter", no transition yet), then
+    // slides in once data-state is "open". Wait for "open" with the slide finished, as a person would, not merely
+    // for no animation (true while still parked). The slim header's baseline row sits up to 0.5px above the top.
+    await waitFor(send, settled, "add form settled");
+    assert.equal(await evalPage(send, "(() => { const cancel = [...document.querySelector('[data-sheet]').querySelectorAll('button')].find((el) => el.innerText.trim() === 'Cancel'); const r = cancel.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth && r.top >= -1 && r.bottom <= window.innerHeight ? 'yes' : JSON.stringify([r.left, r.right, r.top, r.bottom]); })()"), "yes");
     await pressLabel(send, evalPage, "Cancel");
     await waitFor(send, "document.querySelector('[data-sheet]') ? '' : 'yes'", "add closed");
 
