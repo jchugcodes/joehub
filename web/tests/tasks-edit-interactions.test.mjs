@@ -308,6 +308,13 @@ test("editing a task works at phone and desktop widths", { timeout: 300000, skip
 
     assert.equal(await press(send, "Edit Pack the sample crate"), "yes");
     await waitFor(send, "document.getElementById('task-title') ? 'yes' : ''", "cancel sheet");
+    // Measure once the sheet has finished sliding in; mid-slide the tap point can land on the scrim.
+    // The panel can report open while its sheet is still parked off-screen, so also wait for the sheet itself.
+    await waitFor(
+      send,
+      `(() => { const sheet = document.querySelector("[data-sheet]"); if (!sheet) return ""; const host = sheet.closest("[data-overlay]") || sheet; if (host.getAnimations({ subtree: true }).some((a) => a.playState === "running")) return ""; const r = sheet.getBoundingClientRect(); return r.left >= -1 && r.right <= window.innerWidth + 1 ? "yes" : ""; })()`,
+      "cancel sheet on screen",
+    );
     // An empty Due reads "None" in muted text, like Quantity, inside its well; the native field stays tappable
     // underneath. Notes starts at four rows and grows with its text up to a cap, then scrolls.
     const notesBox = `(() => { const n = document.getElementById("task-notes"); return JSON.stringify({ height: n.getBoundingClientRect().height, scroll: n.scrollHeight, client: n.clientHeight }); })()`;
