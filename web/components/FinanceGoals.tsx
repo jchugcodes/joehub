@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { goalStatus, money } from "../lib/finance.mjs";
+import { goalDateShort, goalFigures, goalLine, goalPercent, goalsSummary, goalsView } from "../lib/goals-view.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
-import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
+import { GoalsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
+import { useSkeletonPhase } from "./SkeletonHold";
+import { useOverlayHolds, useSkeletonHolds, useSkeletons } from "./LivePages";
+import { DeleteRow, FactRow, FieldGroup } from "./FieldGroup";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
-import { OverlayPanel } from "./OverlayPanel";
-import { Sheet } from "./Sheet";
-import { GoalsSkeleton } from "./Skeleton";
-import { goalIsHidden, goalMonthlyCents, goalStatus, money } from "../lib/finance.mjs";
+import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { Wordmark } from "./Brand";
 
 type Goal = {
@@ -32,6 +34,8 @@ type Goal = {
   targetDate?: string;
 };
 
+type AddDraft = { name: string; kind: string; saved: string; target: string; note: string; account: string; monthly: string };
+
 type EditDraft = {
   name: string;
   saved: string;
@@ -42,34 +46,12 @@ type EditDraft = {
   monthly: string;
 };
 
-const FALLBACK = ["#2E8B6A", "#3A86C8", "#E9B949", "#8E7CC3"];
-
-function ring(value: number, radius: number) {
-  const length = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, value));
-  return `${(clamped / 100) * length} ${length}`;
-}
-
-function Ring({ value, color, size, stroke, label }: { value: number; color: string; size: number; stroke: number; label: string }) {
-  const shown = Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
-  const radius = size / 2 - stroke;
-  const center = size / 2;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90" role="img" aria-label={label}>
-        <circle cx={center} cy={center} r={radius} stroke="var(--line)" strokeWidth={stroke} fill="none" />
-        <circle cx={center} cy={center} r={radius} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={ring(shown, radius)} />
-      </svg>
-      <span className="absolute inset-0 grid place-items-center text-meta font-medium text-ink">{shown}%</span>
-    </div>
-  );
-}
+const BLANK: AddDraft = { name: "", kind: "Savings", saved: "", target: "", note: "", account: "", monthly: "" };
 
 function centsFromInput(value: string) {
   const cleaned = value.replace(/[$,\s]/g, "");
   if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return null;
   const [whole, frac = ""] = cleaned.split(".");
-  if (frac.length > 2) return null;
   return Number(whole) * 100 + Number(frac.padEnd(2, "0"));
 }
 
@@ -79,17 +61,15 @@ function dollars(cents: number) {
   return frac === 0 ? String(whole) : `${whole}.${String(frac).padStart(2, "0")}`;
 }
 
+function wholeDollars(cents: number) {
+  return `${cents < 0 ? "−" : ""}$${Math.trunc(Math.abs(cents) / 100).toLocaleString("en-US")}`;
+}
+
 function statusLabel(status: string) {
   if (status === "not_started") return "Not started";
   if (status === "paused") return "Paused";
   if (status === "inactive") return "Inactive";
   return "Active";
-}
-
-function formatDate(iso: string) {
-  const [year, month, day] = iso.split("-").map(Number);
-  if (!year || !month || !day) return iso;
-  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
 function editFrom(goal: Goal): EditDraft {
@@ -104,74 +84,102 @@ function editFrom(goal: Goal): EditDraft {
   };
 }
 
-function Detail({ goal, boxed, titled, panel, showPercent, showTarget, onEdit }: { goal: Goal; boxed?: boolean; titled?: boolean; panel?: boolean; showPercent?: boolean; showTarget?: boolean; onEdit?: () => void }) {
-  const color = goal.color || FALLBACK[0];
-  const shown = Number.isFinite(goal.value) ? Math.max(0, Math.min(100, Math.round(goal.value))) : 0;
-  const percent = showPercent ?? !titled;
-  const target = showTarget ?? Boolean(boxed);
-  const rows = [
-    goal.kind ? ["Type", goal.kind] : null,
-    target ? ["Target", goal.target] : null,
-    goal.targetDate ? ["Target date", formatDate(goal.targetDate)] : null,
-    goal.status ? ["Status", statusLabel(goal.status)] : null,
-    goal.account ? ["In account", goal.account] : null,
-    Number.isInteger(goal.monthlyCents) ? ["Monthly", money(goal.monthlyCents as number)] : null,
-  ].filter((row): row is string[] => Array.isArray(row));
+/** The goal's ring, in ink: it lives in the panel only. */
+function Ring({ value, label }: { value: number; label: string }) {
+  const size = 120;
+  const stroke = 8;
+  const radius = size / 2 - stroke;
+  const length = 2 * Math.PI * radius;
+  const shown = Math.max(0, Math.min(100, Math.round(value)));
   return (
-    <div className={titled ? "flex w-full flex-col items-center" : ""}>
-      <div className={`flex flex-col items-center ${boxed ? "px-5" : ""}`}>
-        <Ring value={shown} color={color} size={140} stroke={12} label={`${goal.name} ${shown} percent`} />
-        {titled ? <h2 className="mt-4 text-section font-medium text-ink">{goal.name}</h2> : null}
-        <p className={`${titled ? "mt-2" : "mt-4"} text-title font-medium tabular-nums text-ink`}>{goal.amount}</p>
-        <p className="mt-1 text-body text-muted">
-          of {goal.target}
-          {goal.period === "yearly" ? <> <span className="text-meta" data-yearly="true">yearly</span></> : null}
-        </p>
-        {percent ? (
-          <p className="mt-2 text-body font-medium" style={{ color }}>
-            {shown}%
-          </p>
-        ) : null}
-      </div>
-      <dl className={`divide-y divide-line text-body ${boxed || panel ? "card mt-6" : "mt-5 w-full"} ${boxed ? "mx-5" : ""}`}>
-        {rows.map(([label, value]) => (
-          <div key={label} className={`flex min-h-11 items-center justify-between gap-4 py-3 ${boxed || panel ? "px-4" : ""}`}>
-            <dt className="text-muted">{label}</dt>
-            <dd className="text-right font-medium tabular-nums text-ink">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {onEdit ? (
-        <button type="button" data-goal-action="edit" className="mt-4 flex min-h-11 items-center px-1 text-body font-medium text-ink" onClick={onEdit}>
-          Edit
-        </button>
-      ) : null}
+    <div className="relative shrink-0" style={{ width: size, height: size }} data-ring={shown}>
+      <svg width={size} height={size} className="-rotate-90" role="img" aria-label={label}>
+        <circle cx={size / 2} cy={size / 2} r={radius} stroke="var(--line)" strokeWidth={stroke} fill="none" />
+        <circle cx={size / 2} cy={size / 2} r={radius} stroke="var(--ink)" strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={`${(shown / 100) * length} ${length}`} />
+      </svg>
+      <span className="absolute inset-0 grid place-items-center text-body font-medium tabular-nums text-ink">{shown}%</span>
     </div>
   );
 }
 
-export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; slug?: string; failed?: boolean }) {
+export function FinanceGoals({ selectedSlug = "" }: { selectedSlug?: string }) {
   const router = useRouter();
   const search = useSearchParams();
-  const overlayOn = useOverlays();
-  const overlayHold = readOverlayHold(search, useOverlayHolds());
+  const asOf = search.get("asOf") || "";
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
   const hold = readSkeletonHold(search, holdsOn);
+  const overlayHold = readOverlayHold(search, useOverlayHolds());
+  const [goals, setGoals] = useState<Goal[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const seenRef = useRef(false);
+  const skeletonRef = useRef(false);
+  skeletonRef.current = skeletonOn;
+  const pending = !goals && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(goals) || hold === "refresh" || hold === "empty", failed && !goals);
+  const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
+  const showError = skeletonOn && (hold === "error" || (failed && !goals && phase !== "skeleton"));
+  const showEmptyHold = skeletonOn && hold === "empty";
+  const showBar = skeletonOn && (reloading || refreshing);
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<"" | "add" | "edit">("");
   const [confirming, setConfirming] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [field, setField] = useState("");
-  const formKey = useId();
-  const [draft, setDraft] = useState({ name: "", kind: "Savings", saved: "", target: "", note: "", account: "", monthly: "" });
+  const [draft, setDraft] = useState<AddDraft>(BLANK);
   const [edit, setEdit] = useState<EditDraft | null>(null);
-  const panelOffline = overlayHold === "offline" || tone === "offline";
-  const bones = skeletonOn && hold === "skel";
+  const idem = useRef("");
+  const savingRef = useRef(false);
+  const blocked = tone === "offline";
+  const panelOffline = overlayHold === "offline" || blocked;
+
+  const query = new URLSearchParams();
+  if (asOf) query.set("asOf", asOf);
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  const listHref = `/finance/goals${suffix}`;
+
+  const load = useCallback(async () => {
+    const bar = seenRef.current && skeletonRef.current;
+    if (bar) setReloading(true);
+    try {
+      const response = await fetch(`/api/finance/goals${suffix}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("goals");
+      const body = (await response.json()) as unknown;
+      const list = Array.isArray(body) ? (body as Goal[]) : [];
+      setGoals(list);
+      setFailed(false);
+      seenRef.current = true;
+      return list;
+    } finally {
+      if (bar) setReloading(false);
+    }
+  }, [suffix]);
+
+  const failLoad = useCallback(() => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) setTone("offline");
+    setFailed(true);
+  }, []);
+
+  useEffect(() => {
+    let gone = false;
+    void load().catch(() => {
+      if (!gone) failLoad();
+    });
+    return () => {
+      gone = true;
+    };
+  }, [load, failLoad]);
+
+  function retryLoad() {
+    setFailed(false);
+    restart();
+    void load().catch(failLoad);
+  }
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -183,7 +191,10 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
 
   useEffect(() => {
     const onOffline = () => setTone("offline");
-    const onOnline = () => setTone("");
+    const onOnline = () => {
+      setTone("");
+      void load().catch(() => {});
+    };
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     if (typeof navigator !== "undefined" && navigator.onLine === false) setTone("offline");
@@ -191,49 +202,71 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
     };
-  }, []);
+  }, [load]);
 
   useEffect(() => {
-    if (!overlayOn) return;
-    if (slug) return;
-    const back = sessionStorage.getItem("joehub.goals.return");
+    if (selectedSlug) return;
+    let back = "";
+    try {
+      back = sessionStorage.getItem("joehub.goals.return") || "";
+      if (back) sessionStorage.removeItem("joehub.goals.return");
+    } catch {
+      return;
+    }
     if (!back) return;
-    const selector = focusReturnSelector(back);
-    const link = selector ? document.querySelector(selector) : null;
-    if (link instanceof HTMLElement) link.focus();
-    sessionStorage.removeItem("joehub.goals.return");
-  }, [overlayOn, slug]);
+    const timer = window.setTimeout(() => {
+      const selector = focusReturnSelector(back);
+      const link = selector ? document.querySelector(selector) : null;
+      if (link instanceof HTMLElement) link.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [selectedSlug]);
 
   useEffect(() => {
-    setEditing(false);
+    setMode((current) => (current === "edit" ? "" : current));
     setConfirming(false);
     setEdit(null);
-  }, [slug]);
+  }, [selectedSlug]);
 
-  const rows = Array.isArray(goals) ? goals : [];
-  const selected = rows.find((goal) => goal.slug === slug) || null;
-  const hidden = rows.filter((goal) => goalIsHidden(goal));
-  const shown = showHidden ? rows : rows.filter((goal) => !goalIsHidden(goal));
-  const monthly = goalMonthlyCents(rows);
-  const detailOnly = !overlayOn && !wide && Boolean(slug);
-  const empty = !failed && rows.length === 0;
+  useEffect(() => {
+    if (!mode) return;
+    const timer = window.setTimeout(() => document.querySelector<HTMLElement>("[data-autofocus]")?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [mode]);
+
+  const rows = goals ?? [];
+  const view = goalsView(rows);
+  const selected = rows.find((goal) => goal.slug === selectedSlug) || null;
+  const empty = Boolean(goals) && rows.length === 0;
+  const showList = Boolean(goals) && !empty && !bones && !showError && !showEmptyHold;
 
   function closeOverlay() {
-    if (slug) sessionStorage.setItem("joehub.goals.return", slug);
-    router.push("/finance/goals");
+    setMode("");
+    setConfirming(false);
+    if (!selectedSlug) return;
+    try {
+      sessionStorage.setItem("joehub.goals.return", selectedSlug);
+    } catch {
+      // The list still opens without restoring focus.
+    }
+    router.push(listHref);
   }
 
   function openAdd() {
-    setEditing(false);
+    if (blocked) {
+      setNotice("Can’t edit offline");
+      return;
+    }
+    idem.current = crypto.randomUUID();
     setConfirming(false);
     setError("");
     setField("");
-    setDraft({ name: "", kind: "Savings", saved: "", target: "", note: "", account: "", monthly: "" });
-    setAdding(true);
+    setDraft(BLANK);
+    setMode("add");
   }
 
-  function editDraft(partial: Partial<typeof draft>) {
-    setDraft({ ...draft, ...partial });
+  function changeDraft(partial: Partial<AddDraft>) {
+    setDraft((current) => ({ ...current, ...partial }));
     setError("");
     setField("");
   }
@@ -244,11 +277,11 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
     setField("");
     setConfirming(false);
     setEdit(editFrom(selected));
-    setEditing(true);
+    setMode("edit");
   }
 
-  function closeEdit() {
-    setEditing(false);
+  function closeForm() {
+    setMode("");
     setConfirming(false);
     setError("");
     setField("");
@@ -260,9 +293,9 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
     setField("");
   }
 
-  async function save(event: React.FormEvent) {
+  async function saveAdd(event: React.FormEvent) {
     event.preventDefault();
-    if (saving || (overlayOn && panelOffline)) return;
+    if (savingRef.current || panelOffline) return;
     const savedCents = centsFromInput(draft.saved);
     const targetCents = centsFromInput(draft.target);
     const monthlyCents = draft.monthly.trim() === "" ? null : centsFromInput(draft.monthly);
@@ -281,35 +314,30 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
       setError("Enter a monthly amount.");
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     setError("");
     const response = await fetch("/api/finance/goals", {
       method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
-      body: JSON.stringify({
-        name: draft.name,
-        kind: draft.kind,
-        savedCents,
-        targetCents,
-        monthlyCents,
-        note: draft.note,
-        account: draft.account,
-      }),
-    });
-    const body = await response.json().catch(() => ({}));
+      headers: { "content-type": "application/json", "idempotency-key": idem.current },
+      body: JSON.stringify({ name: draft.name, kind: draft.kind, savedCents, targetCents, monthlyCents, note: draft.note, account: draft.account }),
+    }).catch(() => null);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    savingRef.current = false;
     setSaving(false);
-    if (!response.ok) {
+    if (!response || !response.ok) {
       setField(String(body.field || ""));
       setError(String(body.detail || "Could not save."));
       return;
     }
-    setAdding(false);
-    router.refresh();
+    closeForm();
+    await load().catch(() => {});
+    if (typeof body.slug === "string") router.push(`/finance/goals/${body.slug}${suffix}`);
   }
 
   async function saveEdit(event: React.FormEvent) {
     event.preventDefault();
-    if (!selected || !edit || saving || panelOffline) return;
+    if (!selected || !edit || savingRef.current || panelOffline) return;
     const savedCents = centsFromInput(edit.saved);
     const targetCents = centsFromInput(edit.target);
     const monthlyCents = edit.monthly.trim() === "" ? null : centsFromInput(edit.monthly);
@@ -329,53 +357,76 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
     const originalMonthly = Number.isInteger(selected.monthlyCents) ? selected.monthlyCents : null;
     if (monthlyCents !== originalMonthly) payload.monthlyCents = monthlyCents;
     if (!Object.keys(payload).length) return;
+    savingRef.current = true;
     setSaving(true);
     setError("");
     const response = await fetch(`/api/finance/goals/${selected.slug}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
-    });
-    const body = await response.json().catch(() => ({}));
+    }).catch(() => null);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    savingRef.current = false;
     setSaving(false);
-    if (!response.ok) {
+    if (!response || !response.ok) {
       setField(String(body.field || ""));
       setError(String(body.detail || "Could not save."));
       return;
     }
-    closeEdit();
-    router.refresh();
+    closeForm();
+    await load().catch(() => {});
   }
 
-  async function remove(event?: React.FormEvent) {
-    event?.preventDefault();
-    if (!selected || saving || panelOffline) return;
-    setSaving(true);
-    setError("");
-    const response = await fetch(`/api/finance/goals/${selected.slug}`, { method: "DELETE" });
-    setSaving(false);
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      setError(String(body.detail || "Could not delete."));
+  async function remove() {
+    if (!selected || savingRef.current) return;
+    if (panelOffline) {
+      setNotice("Can’t edit offline");
+      setConfirming(false);
       return;
     }
-    closeEdit();
-    router.push("/finance/goals");
-    router.refresh();
+    savingRef.current = true;
+    setSaving(true);
+    const response = await fetch(`/api/finance/goals/${selected.slug}`, { method: "DELETE" }).catch(() => null);
+    savingRef.current = false;
+    setSaving(false);
+    if (!response || !response.ok) {
+      const body = response ? ((await response.json().catch(() => null)) as { detail?: string } | null) : null;
+      setError(body?.detail || "Could not delete.");
+      setConfirming(false);
+      return;
+    }
+    setConfirming(false);
+    closeForm();
+    router.push(listHref);
+    await load().catch(() => {});
   }
 
   const fieldClass = "mt-1 min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-3 text-base outline-none focus:border-2 focus:border-ink";
   const moneyClass = "min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface py-3 pl-7 pr-3 text-base outline-none focus:border-2 focus:border-ink";
+  const errorLine = error ? (
+    <p role="alert" className="text-meta font-medium text-warn" data-field={field}>
+      {error}
+    </p>
+  ) : null;
 
-  const goalForm = (
-    <form id="goal-add" key={formKey} onSubmit={save} className="space-y-4">
+  function moneyInput(id: string, value: string, onChange: (value: string) => void, hint: "next" | "done", autoFocus = false) {
+    return (
+      <div className="relative mt-1">
+        <span aria-hidden="true" data-prefix="$" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-muted">$</span>
+        <input id={id} inputMode="decimal" enterKeyHint={hint} value={value} onChange={(event) => onChange(event.target.value)} autoComplete="off" data-autofocus={autoFocus ? "true" : undefined} className={moneyClass} />
+      </div>
+    );
+  }
+
+  const addForm = (
+    <form id="goal-add" onSubmit={(event) => void saveAdd(event)} className="space-y-4">
       <div>
         <label className="block text-meta font-medium" htmlFor="goal-name">Name</label>
-        <input id="goal-name" data-autofocus="true" value={draft.name} onChange={(event) => editDraft({ name: event.target.value })} enterKeyHint="next" autoComplete="off" className={fieldClass} />
+        <input id="goal-name" data-autofocus="true" value={draft.name} onChange={(event) => changeDraft({ name: event.target.value })} enterKeyHint="next" autoComplete="off" className={fieldClass} />
       </div>
       <div>
         <label className="block text-meta font-medium" htmlFor="goal-kind">Type</label>
-        <select id="goal-kind" value={draft.kind} onChange={(event) => editDraft({ kind: event.target.value })} className={fieldClass}>
+        <select id="goal-kind" value={draft.kind} onChange={(event) => changeDraft({ kind: event.target.value })} className={fieldClass}>
           <option>Savings</option>
           <option>Debt</option>
         </select>
@@ -383,30 +434,26 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-meta font-medium" htmlFor="goal-saved">Saved</label>
-          <input id="goal-saved" inputMode="decimal" enterKeyHint="next" value={draft.saved} onChange={(event) => editDraft({ saved: event.target.value })} autoComplete="off" className={fieldClass} />
+          {moneyInput("goal-saved", draft.saved, (value) => changeDraft({ saved: value }), "next")}
         </div>
         <div>
           <label className="block text-meta font-medium" htmlFor="goal-target">Target</label>
-          <input id="goal-target" inputMode="decimal" enterKeyHint="next" value={draft.target} onChange={(event) => editDraft({ target: event.target.value })} autoComplete="off" className={fieldClass} />
+          {moneyInput("goal-target", draft.target, (value) => changeDraft({ target: value }), "next")}
         </div>
       </div>
       <div>
-        <label className="block text-meta font-medium" htmlFor="goal-note">Note</label>
-        <input id="goal-note" value={draft.note} onChange={(event) => editDraft({ note: event.target.value })} enterKeyHint="next" autoComplete="off" className={fieldClass} />
+        <label className="block text-meta font-medium" htmlFor="goal-monthly">Monthly</label>
+        {moneyInput("goal-monthly", draft.monthly, (value) => changeDraft({ monthly: value }), "next")}
       </div>
       <div>
         <label className="block text-meta font-medium" htmlFor="goal-account">In account</label>
-        <input id="goal-account" value={draft.account} onChange={(event) => editDraft({ account: event.target.value })} enterKeyHint="next" autoComplete="off" className={fieldClass} />
+        <input id="goal-account" value={draft.account} onChange={(event) => changeDraft({ account: event.target.value })} enterKeyHint="next" autoComplete="off" className={fieldClass} />
       </div>
       <div>
-        <label className="block text-meta font-medium" htmlFor="goal-monthly">Monthly</label>
-        <input id="goal-monthly" inputMode="decimal" enterKeyHint="done" value={draft.monthly} onChange={(event) => editDraft({ monthly: event.target.value })} autoComplete="off" className={fieldClass} />
+        <label className="block text-meta font-medium" htmlFor="goal-note">Note</label>
+        <input id="goal-note" value={draft.note} onChange={(event) => changeDraft({ note: event.target.value })} enterKeyHint="done" autoComplete="off" className={fieldClass} />
       </div>
-      {error ? (
-        <p role="alert" className="text-meta font-medium text-warn" data-field={field}>
-          {error}
-        </p>
-      ) : null}
+      {errorLine}
     </form>
   );
 
@@ -425,263 +472,299 @@ export function FinanceGoals({ goals, slug, failed }: { goals: Goal[] | null; sl
         editMonthly !== (Number.isInteger(selected.monthlyCents) ? selected.monthlyCents : null)),
   );
   const editValid = Boolean(edit && edit.name.trim() && editSaved != null && editTarget != null && editTarget > 0 && (edit.monthly.trim() === "" || editMonthly != null));
-  const canSaveEdit = editDirty && editValid;
+  const addTarget = centsFromInput(draft.target);
+  const canSave = !saving && !panelOffline && (mode === "edit" ? editDirty && editValid : draft.name.trim().length > 0 && addTarget != null && addTarget > 0);
 
+  // Saved comes first: adding to a goal is the edit Joe makes most.
   const editForm = edit ? (
-    <form id="goal-edit" onSubmit={saveEdit} className="space-y-4">
+    <form id="goal-edit" onSubmit={(event) => void saveEdit(event)} className="space-y-4">
+      <div>
+        <label className="block text-meta font-medium" htmlFor="goal-edit-saved">Saved</label>
+        {moneyInput("goal-edit-saved", edit.saved, (value) => changeEdit({ saved: value }), "next", true)}
+      </div>
+      <div>
+        <label className="block text-meta font-medium" htmlFor="goal-edit-target">Target</label>
+        {moneyInput("goal-edit-target", edit.target, (value) => changeEdit({ target: value }), "next")}
+      </div>
+      <div>
+        <label className="block text-meta font-medium" htmlFor="goal-edit-monthly">Monthly</label>
+        {moneyInput("goal-edit-monthly", edit.monthly, (value) => changeEdit({ monthly: value }), "done")}
+      </div>
       <div>
         <label className="block text-meta font-medium" htmlFor="goal-edit-name">Name</label>
         <input id="goal-edit-name" value={edit.name} onChange={(event) => changeEdit({ name: event.target.value })} enterKeyHint="next" autoComplete="off" className={fieldClass} />
       </div>
       <div>
-        <label className="block text-meta font-medium" htmlFor="goal-edit-target">Target</label>
-        <div className="relative mt-1">
-          <span aria-hidden="true" data-prefix="$" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-muted">$</span>
-          <input id="goal-edit-target" inputMode="decimal" enterKeyHint="next" value={edit.target} onChange={(event) => changeEdit({ target: event.target.value })} autoComplete="off" className={moneyClass} />
-        </div>
-      </div>
-      <div>
-        <label className="block text-meta font-medium" htmlFor="goal-edit-saved">Saved</label>
-        <div className="relative mt-1">
-          <span aria-hidden="true" data-prefix="$" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-muted">$</span>
-          <input id="goal-edit-saved" inputMode="decimal" enterKeyHint="next" value={edit.saved} onChange={(event) => changeEdit({ saved: event.target.value })} autoComplete="off" className={moneyClass} />
-        </div>
-      </div>
-      <div>
-        <label className="block text-meta font-medium" htmlFor="goal-edit-status">Status</label>
-        <select id="goal-edit-status" value={edit.status} onChange={(event) => changeEdit({ status: event.target.value })} className={fieldClass}>
-          <option value="active">Active</option>
-          <option value="not_started">Not started</option>
-          <option value="paused">Paused</option>
-          <option value="inactive">Inactive</option>
-        </select>
-      </div>
-      <div>
-        <label className="block text-meta font-medium" htmlFor="goal-edit-period">Period</label>
-        <select id="goal-edit-period" value={edit.period} onChange={(event) => changeEdit({ period: event.target.value })} className={fieldClass}>
-          <option value="none">None</option>
-          <option value="yearly">Yearly</option>
-        </select>
-      </div>
-      <div>
         <label className="block text-meta font-medium" htmlFor="goal-edit-date">Target date</label>
-        <input id="goal-edit-date" type="date" enterKeyHint="next" value={edit.targetDate} onChange={(event) => changeEdit({ targetDate: event.target.value })} className={fieldClass} />
+        <input id="goal-edit-date" type="date" value={edit.targetDate} onChange={(event) => changeEdit({ targetDate: event.target.value })} className={fieldClass} />
       </div>
-      <div>
-        <label className="block text-meta font-medium" htmlFor="goal-edit-monthly">Monthly</label>
-        <div className="relative mt-1">
-          <span aria-hidden="true" data-prefix="$" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-muted">$</span>
-          <input id="goal-edit-monthly" inputMode="decimal" enterKeyHint="done" value={edit.monthly} onChange={(event) => changeEdit({ monthly: event.target.value })} autoComplete="off" className={moneyClass} />
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-meta font-medium" htmlFor="goal-edit-status">Status</label>
+          <select id="goal-edit-status" value={edit.status} onChange={(event) => changeEdit({ status: event.target.value })} className={fieldClass}>
+            <option value="active">Active</option>
+            <option value="not_started">Not started</option>
+            <option value="paused">Paused</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-meta font-medium" htmlFor="goal-edit-period">Period</label>
+          <select id="goal-edit-period" value={edit.period} onChange={(event) => changeEdit({ period: event.target.value })} className={fieldClass}>
+            <option value="none">None</option>
+            <option value="yearly">Yearly</option>
+          </select>
         </div>
       </div>
-      {error ? (
-        <p role="alert" className="text-meta font-medium text-warn" data-field={field}>
-          {error}
-        </p>
-      ) : null}
-      <button type="button" className="flex min-h-11 items-center text-body font-medium text-warn" onClick={() => setConfirming(true)}>
-        Delete
-      </button>
+      {errorLine}
     </form>
   ) : null;
 
-  const offlineBanner = (placed: "list" | "panel") =>
-    overlayOn && panelOffline ? (
-      <p role="status" data-state="offline" className={`${placed === "list" ? `mb-3 ${wide ? "" : "mx-5"}` : "mt-4"} rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10`}>
-        You are offline.
-      </p>
-    ) : null;
+  const offlineBanner = panelOffline ? (
+    <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+      You are offline.
+    </p>
+  ) : null;
 
-  const list = bones ? (
-    <GoalsSkeleton wide={wide} />
-  ) : failed ? (
-    <p className="reveal px-5 pt-16 text-center text-body">Goals didn’t load.</p>
-  ) : empty ? (
-    <div className="reveal">
-      {offlineBanner("list")}
-      <div className="mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
-        <h2 className="text-section font-medium text-ink">No goals yet</h2>
-        <button type="button" className="mt-5 inline-flex min-h-11 min-w-[180px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand" onClick={openAdd}>
-          Add a goal
-        </button>
+  const selectedFigures = selected ? goalFigures(selected) : null;
+  const selectedPercent = selected ? goalPercent(selected) : 0;
+  const overlayBody =
+    overlayHold === "error" ? (
+      <LoadError onRetry={() => void load().catch(() => {})} />
+    ) : overlayHold === "skel" ? (
+      <div data-skeleton="goal" aria-busy="true" className="px-5 py-4">
+        <TextLine height={24} width={150} />
+        <TextLine height={12} width={180} className="mt-3" />
+        <TextLine height={12} width={140} className="mt-3" />
       </div>
-    </div>
-  ) : (
-    <div className="reveal" data-reveal="goals">
-      {offlineBanner("list")}
-      {monthly != null ? <p className={wide ? "text-meta text-muted" : "px-5 text-meta text-muted"}>{money(monthly)} / mo</p> : null}
-      <ul className={`space-y-2.5 ${wide ? "mt-2" : "mt-2.5 px-5"}`}>
-        {shown.map((goal, index) => {
-          const current = goal.slug === slug;
-          return (
-            <li key={goal.slug}>
-              <Link
-                href={`/finance/goals/${goal.slug}`}
-                data-goal={goal.slug}
-                aria-current={current ? "page" : undefined}
-                className={`card flex min-h-11 items-center gap-4 p-4 text-left text-ink hover:text-ink focus:text-ink ${overlayOn && current ? "row-selected" : ""}`}
-              >
-                <Ring value={goal.value} color={goal.color || FALLBACK[index % FALLBACK.length]} size={72} stroke={8} label={`${goal.name} ${goal.value} percent`} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-section font-medium text-ink">{goal.name}</span>
-                  {goal.note ? <span className="mt-0.5 block text-meta text-muted">{goal.note}</span> : null}
-                  {goal.targetDate ? <span className="mt-0.5 block text-meta text-muted">{formatDate(goal.targetDate)}</span> : null}
-                  <span className="mt-1 block text-body font-medium tabular-nums text-ink">
-                    {goal.amount} <span className="font-normal text-muted">of {goal.target}</span>
-                    {goal.period === "yearly" ? <> <span className="text-meta font-normal text-muted" data-yearly="true">yearly</span></> : null}
-                  </span>
-                </span>
-                <Icon name="chevron" size={18} className="shrink-0 text-inactive" />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      {hidden.length ? (
-        <button
-          type="button"
-          data-hidden-toggle="true"
-          aria-pressed={showHidden}
-          className={`mt-1 inline-flex min-h-11 min-w-11 items-center text-meta text-muted ${wide ? "px-1" : "px-5"}`}
-          onClick={() => setShowHidden((value) => !value)}
-        >
-          {showHidden ? "Hide" : `Show ${hidden.length} hidden`}
-        </button>
-      ) : null}
-    </div>
-  );
+    ) : mode === "add" ? (
+      <div className="px-5 py-4">{addForm}</div>
+    ) : mode === "edit" ? (
+      <div className="px-5 py-4">
+        {editForm}
+        <DeleteRow onClick={() => { if (!panelOffline) setConfirming(true); }} disabled={panelOffline} />
+      </div>
+    ) : selected && selectedFigures ? (
+      <div className="px-5 py-4" data-goal-detail={selected.slug}>
+        <div className="flex items-center gap-5">
+          <Ring value={selectedPercent} label={`${selected.name} ${selectedPercent} percent`} />
+          <div className="min-w-0">
+            <p className="text-title font-medium tabular-nums text-ink">{selectedFigures.saved}</p>
+            <p className="mt-1 text-body text-muted">
+              of {selectedFigures.target}
+              {selected.period === "yearly" ? <> <span data-yearly="true">yearly</span></> : null}
+            </p>
+          </div>
+        </div>
+        <FieldGroup label="facts" className="mt-5">
+          <FactRow icon="income" label="Monthly" fact="monthly">
+            {Number.isInteger(selected.monthlyCents) ? money(selected.monthlyCents as number) : "None"}
+          </FactRow>
+          <FactRow icon="calendar" label="Target date" fact="date">
+            {goalDateShort(selected.targetDate) || "None"}
+          </FactRow>
+          <FactRow icon="status" label="Status" fact="status">
+            {statusLabel(goalStatus(selected))}
+          </FactRow>
+          <FactRow icon="flag" label="Type" fact="type">
+            {selected.kind || "Savings"}
+          </FactRow>
+          {selected.account ? (
+            <FactRow icon="finance" label="In account" fact="account">
+              <span className="truncate">{selected.account}</span>
+            </FactRow>
+          ) : null}
+        </FieldGroup>
+        {selected.note ? (
+          <p className="mt-4 text-body text-muted" data-goal-note="">
+            {selected.note}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="mt-4 text-meta font-medium text-warn">
+            {error}
+          </p>
+        ) : null}
+        {offlineBanner}
+      </div>
+    ) : goals ? (
+      <p className="px-5 py-16 text-center text-body text-muted">That goal is not here.</p>
+    ) : (
+      <div data-skeleton="goal" aria-busy="true" className="px-5 py-4">
+        <TextLine height={24} width={150} />
+        <TextLine height={12} width={180} className="mt-3" />
+      </div>
+    );
 
-  const targetCents = centsFromInput(draft.target);
-  const canSaveGoal = draft.name.trim().length > 0 && targetCents != null && targetCents > 0;
-
-  const detailBody = selected ? (
-    <div className="px-5 py-4" data-goal-detail="true">
-      <Detail goal={selected} panel showPercent={!wide} showTarget={!wide} onEdit={panelOffline ? undefined : openEdit} />
-      {offlineBanner("panel")}
-    </div>
-  ) : (
-    <p className="px-5 py-4 text-body text-ink">That goal is not here.</p>
-  );
-
-  const detailPanel = (panelWide: boolean) =>
-    slug ? (
-      <OverlayPanel wide={panelWide} title={selected?.name || "Goal"} onClose={closeOverlay}>
-        {detailBody}
-      </OverlayPanel>
-    ) : null;
-
-  const saveAction = (
-    <button type="submit" form="goal-edit" disabled={!canSaveEdit || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+  const panelAction = mode ? (
+    <button type="submit" form={mode === "edit" ? "goal-edit" : "goal-add"} disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
       <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
     </button>
-  );
-
-  const deleteAction = (
-    <button type="button" disabled={saving || panelOffline} onClick={() => void remove()} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-      <span className="inline-flex h-8 items-center justify-center rounded-xl bg-warn px-3.5 text-body font-medium text-on-warn">{saving ? "Deleting…" : "Delete"}</span>
+  ) : selected && !panelOffline ? (
+    <button type="button" data-goal-action="edit" onClick={openEdit} className="inline-flex h-11 items-center px-2 text-body font-medium text-accent">
+      Edit
     </button>
-  );
+  ) : null;
 
-  const editPanel = (panelWide: boolean) => (
-    <OverlayPanel
-      wide={panelWide}
-      title={confirming ? "Delete" : "Edit"}
-      onClose={closeEdit}
-      onBack={confirming ? () => setConfirming(false) : undefined}
-      form
-      confirming={confirming}
-      slim
-      sheet
-      action={confirming ? deleteAction : saveAction}
-    >
-      <div className="px-5 py-4">
-        {confirming ? (
-          <p data-delete-confirm="true" className="text-body text-ink">Delete goal?</p>
-        ) : (
-          editForm
-        )}
-      </div>
-    </OverlayPanel>
-  );
+  const panelOpen = Boolean(selectedSlug || mode);
+  const panelTitle = mode === "add" ? "Add a goal" : mode === "edit" ? "Edit goal" : selected?.name || "Goal";
 
-  const addPanel = (panelWide: boolean) => (
-    <OverlayPanel
-      wide={panelWide}
-      title="Add a goal"
-      onClose={() => setAdding(false)}
-      form
-      slim
-      sheet
-      action={
-        <button type="submit" form="goal-add" disabled={!canSaveGoal || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-          <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
-        </button>
-      }
-    >
-      <div className="px-5 py-4">{goalForm}</div>
-    </OverlayPanel>
-  );
+  function panel(panelWide: boolean) {
+    return (
+      <OverlayPanel
+        wide={panelWide}
+        depth={mode ? 1 : 0}
+        title={panelTitle}
+        onClose={selectedSlug && mode !== "add" ? closeOverlay : closeForm}
+        onBack={mode === "edit" ? closeForm : undefined}
+        form={Boolean(mode)}
+        confirming={confirming}
+        slim={Boolean(mode)}
+        sheet={Boolean(mode)}
+        action={panelAction}
+      >
+        {overlayBody}
+      </OverlayPanel>
+    );
+  }
+
+  // One kind of row: name and saved of target, a thin progress line, one muted line, chevron.
+  function goalRow(goal: Goal, hidden: boolean) {
+    const current = goal.slug === selectedSlug;
+    const figures = goalFigures(goal);
+    const percent = goalPercent(goal);
+    return (
+      <li key={goal.slug} className={`border-b border-line ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}>
+        <Link
+          href={`/finance/goals/${goal.slug}${suffix}`}
+          data-goal={goal.slug}
+          aria-current={current ? "page" : undefined}
+          className="flex min-h-[72px] min-w-0 items-center gap-3 py-3 text-ink hover:text-ink focus:text-ink"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className={`min-w-0 truncate text-body ${hidden ? "text-muted" : "text-ink"}`}>{goal.name}</span>
+              <span className="shrink-0 text-body font-medium tabular-nums">
+                {figures.saved} <span className="font-normal text-muted">of {figures.target}</span>
+              </span>
+            </span>
+            <span className="mt-2 block h-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
+              <span data-goal-bar={percent} className="block h-full rounded-full" style={{ width: `${percent}%`, background: hidden ? "var(--inactive)" : "var(--muted)" }} />
+            </span>
+            <span className="mt-1.5 block truncate text-meta text-muted" data-goal-line="">
+              {goalLine(goal)}
+            </span>
+          </span>
+          <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+        </Link>
+      </li>
+    );
+  }
+
+  const monthly = view.monthlyCents;
 
   return (
-    <div className="finance-type min-w-0 text-ink" data-ready={failed ? "error" : "true"} data-goals={failed ? "error" : bones ? "skeleton" : empty ? "empty" : "list"} data-layout={wide ? "panel" : "sheet"}>
-      {detailOnly ? (
-        <header className="flex items-center gap-1 px-2 pt-2">
-          <Link href="/finance/goals" aria-label="Back" className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
-            <Icon name="back" size={20} />
-          </Link>
-          <h1 className="min-w-0 flex-1 truncate text-title font-medium text-ink">{selected?.name || "Goal"}</h1>
-        </header>
-      ) : (
-        <>
-          <header className="px-5 pt-2">
-            <p className="text-meta text-muted"><Wordmark /></p>
-            <h1 className="text-title font-medium">Finance</h1>
-          </header>
-          <div className="mt-3">
-            <FinanceTabs />
-          </div>
-        </>
-      )}
-      <div className={wide ? "mt-4 flex min-w-0 items-start gap-6 px-5" : "mt-4"}>
-        {wide || !detailOnly ? <div className="min-w-0 flex-1">{list}</div> : null}
-        {overlayOn && adding ? addPanel(wide) : null}
-        {overlayOn && editing ? editPanel(wide) : null}
-        {overlayOn && !adding && !editing && wide && slug ? detailPanel(true) : null}
-        {!overlayOn && wide && !adding && !editing && selected ? (
-          <aside className="card w-[420px] shrink-0 p-5">
-            <Detail goal={selected} titled onEdit={panelOffline ? undefined : openEdit} />
-          </aside>
-        ) : null}
-        {!overlayOn && !wide && detailOnly ? (
-          selected ? <Detail goal={selected} boxed onEdit={panelOffline ? undefined : openEdit} /> : <p className="px-5 pt-16 text-center text-body">That goal is not here.</p>
-        ) : null}
+    <main
+      className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink"
+      data-ready={showError ? "error" : goals && !(skeletonOn && phase === "skeleton" && hold !== "skel") ? "true" : undefined}
+      data-goals={showError ? "error" : bones ? "skeleton" : empty ? "empty" : "list"}
+      data-layout={wide ? "panel" : "sheet"}
+    >
+      <header className="relative flex items-center justify-between px-5 pt-2 lg:max-w-[600px]">
+        {showBar ? <RefreshBar /> : null}
+        <div>
+          <p className="text-meta text-muted"><Wordmark /></p>
+          <h1 className="text-title font-medium">Finance</h1>
+        </div>
+        <button type="button" aria-label="Add a goal" aria-disabled={blocked || undefined} onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-accent"}`}>
+          Add
+        </button>
+      </header>
+      <div className="mt-3">
+        <FinanceTabs />
       </div>
-      {overlayOn && !wide && !adding && !editing && slug ? detailPanel(false) : null}
-      {!overlayOn && adding ? (
-        <Sheet title="Add a goal" onClose={() => setAdding(false)} formId="goal-add" header="slim" dock={wide ? "panel" : "sheet"} saveDisabled={saving}>
-          {goalForm}
-        </Sheet>
-      ) : null}
-      {!overlayOn && editing ? (
-        <Sheet
-          title={confirming ? "Delete" : "Edit"}
-          onClose={confirming ? () => setConfirming(false) : closeEdit}
-          formId={confirming ? "goal-delete" : "goal-edit"}
-          header="slim"
-          dock={wide ? "panel" : "sheet"}
-          saveLabel={confirming ? "Delete" : saving ? "Saving…" : "Save"}
-          saveTone={confirming ? "warn" : "ink"}
-          saveDisabled={confirming ? saving || panelOffline : !canSaveEdit || saving || panelOffline}
-        >
-          {confirming ? (
-            <form id="goal-delete" onSubmit={remove}>
-              <p data-delete-confirm="true" className="text-body text-ink">Delete goal?</p>
-            </form>
-          ) : (
-            editForm
-          )}
-        </Sheet>
-      ) : null}
-    </div>
+
+      <div className={wide && panelOpen ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+        <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
+          {blocked ? (
+            <p role="status" data-offline="true" className="mx-5 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
+              Offline
+            </p>
+          ) : null}
+          {notice ? (
+            <p role="status" className="mx-5 mt-3 text-body">
+              {notice}
+            </p>
+          ) : null}
+
+          {showError ? <LoadError onRetry={retryLoad} /> : null}
+          {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No goals.</p> : null}
+          {bones && !showError && !showEmptyHold ? <GoalsSkeleton /> : null}
+          {!goals && !skeletonOn && !failed ? <p className="px-5 py-8 text-body text-muted">Loading goals…</p> : null}
+          {!goals && !skeletonOn && failed ? <LoadError onRetry={retryLoad} /> : null}
+          {goals && !bones && !showError && !showEmptyHold && empty ? (
+            <div className="reveal px-5 py-16 text-center" data-empty="true" data-state="empty">
+              <p className="text-section font-medium">No goals yet</p>
+              <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
+                Add a goal
+              </button>
+            </div>
+          ) : null}
+          {showList ? (
+            <div className="reveal px-5" data-reveal="goals">
+              <section className="pt-6" data-headline="goals" data-monthly={monthly ?? ""} data-saved={view.savedCents} data-target={view.targetCents} data-count={view.count}>
+                {monthly != null ? (
+                  <>
+                    <p className="text-meta text-muted">Going to goals</p>
+                    <p className="mt-2 leading-none tabular-nums text-ink">
+                      <span className="text-ui-40 tracking-tight">{wholeDollars(monthly)}</span>
+                      <span className="text-section text-muted">
+                        {monthly % 100 ? `.${String(monthly % 100).padStart(2, "0")}` : ""} a month
+                      </span>
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-meta text-muted">Saved toward goals</p>
+                    <p className="mt-2 leading-none tabular-nums text-ink">
+                      <span className="text-ui-40 tracking-tight">{wholeDollars(view.savedCents)}</span>
+                      <span className="text-section text-muted"> of {money(view.targetCents)}</span>
+                    </p>
+                  </>
+                )}
+                <p className="mt-2 text-meta text-muted" data-summary="">
+                  {goalsSummary(view)}
+                </p>
+              </section>
+              {view.active.length ? <ul className="mt-6 border-t border-line">{view.active.map((goal) => goalRow(goal, false))}</ul> : null}
+              {view.hidden.length ? (
+                showHidden ? (
+                  <section className="mt-7" data-group="hidden">
+                    <h2 className="flex items-baseline justify-between gap-3 text-meta text-muted">
+                      <span>Hidden</span>
+                      <span>Paused or inactive, not counted</span>
+                    </h2>
+                    <ul className="mt-1 border-t border-line">{view.hidden.map((goal) => goalRow(goal, true))}</ul>
+                    <button type="button" data-hidden-toggle="true" aria-pressed="true" className="mt-1 inline-flex min-h-11 min-w-11 items-center text-meta text-muted" onClick={() => setShowHidden(false)}>
+                      Hide
+                    </button>
+                  </section>
+                ) : (
+                  <button type="button" data-hidden-toggle="true" aria-pressed="false" className="mt-2 inline-flex min-h-11 min-w-11 items-center text-meta text-muted" onClick={() => setShowHidden(true)}>
+                    Show {view.hidden.length} hidden
+                  </button>
+                )
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {wide && panelOpen ? panel(true) : null}
+      </div>
+
+      {!wide && panelOpen ? panel(false) : null}
+
+      {confirming ? <ConfirmDialog title="Delete this goal?" detail={selected ? selected.name : undefined} onCancel={() => setConfirming(false)} onConfirm={() => void remove()} confirmDisabled={saving} /> : null}
+    </main>
   );
 }

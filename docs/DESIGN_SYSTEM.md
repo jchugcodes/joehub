@@ -19,7 +19,7 @@ Defined once in `web/app/globals.css` (light, then redefined once for dark) and 
 - **Every use of the brand fill:** (1) the one primary action on a view: Add, Save, Retry, Continue, Sign in, and the round add buttons on Tasks and Grocery; (2) the selected nav state: the tab pill at 14%, the Finance tab underline, and Spending's category filter underline; (3) a switch that is on (Paid, Hide from net worth); (4) the selected-row wash (`--selected-row`, 10% light and 16% dark); (5) progress: Overview's pace bar under Spent this month (warn once over plan), a bot's progress bar on a task, and the 2px refresh bar; (6) the bot card wash on a task a bot is working on (`bg-brand/[0.12]`); (7) the mark. Anything else in Tangerine is a bug.
 - Older names point at the roles, so screens built on them follow: `finance-primary` is accent, `finance-positive` is gain, `finance-dining` and `finance-warning` are warn, `--chart-positive` is gain, `--chart-negative` is warn. New code uses the role names.
 - Every text role is at least 4.5:1 on the page and on surfaces in both themes, and every fill has a text color that passes on it. `web/tests/brand.test.mjs` checks this.
-- Category colors (buckets, goals, account types) are a data palette, not roles. Some of them are green (Groceries, cash accounts, one goal color). That overlap is known and is revisited screen by screen in the Finance calm-down.
+- Category colors (buckets, goals, account types) are a data palette, not roles. Some of them are green (Groceries, cash accounts, one goal color). That overlap is known and is revisited screen by screen in the Finance calm-down. Accounts and Goals no longer show theirs (Goals since Dec 6: progress is muted ink).
 
 ## Type, spacing, surfaces
 

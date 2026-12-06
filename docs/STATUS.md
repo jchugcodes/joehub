@@ -11,11 +11,11 @@ Last updated: Dec 6, 2026
 
 ## In review
 
-- Nothing open.
+- FO Goals (PR #96): the monthly total going to goals leads, one row style with a thin progress line, details and Edit in the panel, no goal colors; the list loads in the browser with the shared skeleton.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR: Goals next, then Caps, Transactions (Overview, Spending, Accounts, Bills done).
+1. Finance calm-down (FO), one screen per PR: Goals in review, then Caps, Transactions (Overview, Spending, Accounts, Bills done).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -29,8 +29,8 @@ Last updated: Dec 6, 2026
 - From #86 review, still open: the overview API's unused recent/previousWeek/nextWeek fields.
 - From #87 review: versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
-- From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.
-- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); Goals renders on the server, so switching to it waits with the old screen up; fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
+- From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO (Accounts and Goals no longer show them).
+- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 
 ## Waiting on Joe
 

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
+import { pinAsOfScript } from "./support/as-of.mjs";
 import { pointerClick, pressLabel } from "./support/pointer.mjs";
+import { goalsSummary, goalsView } from "../lib/goals-view.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const SHOTS = "/tmp/goals-ui";
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
 const skip = chromeBin ? false : "google-chrome is not installed";
 
@@ -38,7 +38,6 @@ async function boot(extra = {}) {
       NODE_ENV: "development",
       JOEHUB_DEV_AUTH: "1",
       JOEHUB_SESSION_SECRET: "goals-browser-secret-value",
-      JOEHUB_SCREENSHOTS: "1",
       ...extra,
     },
   });
@@ -96,13 +95,6 @@ async function waitFor(send, expression, label, budget = 45000) {
   throw new Error(`timed out waiting for ${label}; last=${last}; body=${body}`);
 }
 
-async function shot(send, name) {
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  const image = await send("Page.captureScreenshot", { format: "png" });
-  mkdirSync(SHOTS, { recursive: true });
-  writeFileSync(`${SHOTS}/${name}`, Buffer.from(image.result.data, "base64"));
-}
-
 async function open(send, path, width, height) {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
   await send("Page.navigate", { url: `${base()}${path}` });
@@ -144,115 +136,180 @@ async function attach(cookie) {
   await send("Page.enable");
   await send("Network.enable");
   await send("Runtime.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: pinAsOfScript() });
   const cooked = await send("Network.setCookie", { name: "joehub_session", value: cookie, url: `${base()}/`, httpOnly: true });
   assert.equal(cooked.result?.success, true);
   return { send, ws };
 }
 
-test("goals list, detail, add, and the desktop split match the frames", { skip }, async () => {
+const settled = `(() => {
+  const panel = document.querySelector("[data-overlay='panel']");
+  if (!panel || panel.getAttribute("data-state") !== "open") return "";
+  return panel.getAnimations({ subtree: true }).some((animation) => animation.playState === "running") ? "" : "yes";
+})()`;
+
+const fits = "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'fit' : String(document.documentElement.scrollWidth)";
+const ready = "document.querySelector('main[data-ready=\"true\"] [data-reveal=\"goals\"] [data-headline=\"goals\"]') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''";
+
+// Every figure on the screen, read from the page: the headline, its line, and the rows.
+const READ = `(() => {
+  const head = document.querySelector('[data-headline="goals"]');
+  return JSON.stringify({
+    monthly: Number(head.getAttribute('data-monthly')),
+    saved: Number(head.getAttribute('data-saved')),
+    target: Number(head.getAttribute('data-target')),
+    count: Number(head.getAttribute('data-count')),
+    big: head.innerText,
+    summary: head.querySelector('[data-summary]').innerText.trim(),
+    rows: [...document.querySelectorAll('[data-reveal="goals"] > ul [data-goal]')].map((row) => row.getAttribute('data-goal')),
+    lines: [...document.querySelectorAll('[data-reveal="goals"] > ul [data-goal-line]')].map((el) => el.innerText.trim()),
+    bars: [...document.querySelectorAll('[data-reveal="goals"] > ul [data-goal-bar]')].map((el) => el.getAttribute('data-goal-bar')),
+    rings: document.querySelectorAll('[data-reveal="goals"] svg circle').length,
+    cards: document.querySelectorAll('[data-reveal="goals"] .card').length,
+    colored: [...document.querySelectorAll('[data-reveal="goals"] [style]')].map((el) => el.getAttribute('style')).filter((style) => /#[0-9a-f]{3,6}/i.test(style)).length,
+    text: document.querySelector('main').innerText,
+  });
+})()`;
+
+const API = "fetch('/api/finance/goals', { cache: 'no-store' }).then((r) => r.json()).then((body) => JSON.stringify(body))";
+
+// FO, Dec 6: Goals answers "am I on track?" The monthly total going to goals leads, saved of target is the
+// line under it, then one list of rows (saved of target, a thin progress line, one muted line). The ring
+// lives in the goal's panel. Paused and inactive goals stay behind "Show N hidden".
+test("goals: the monthly headline reconciles with the rows, one row style, a row opens its panel, both widths", { skip, timeout: 240000 }, async () => {
   const cookie = await boot();
   try {
     const { send, ws } = await attach(cookie);
-    await open(send, "/finance/goals", 390, 900);
-    await waitFor(send, "document.body.innerText.includes('$740 / mo') && document.body.innerText.includes('Loan payoff') && document.body.innerText.includes('$12,400') && document.body.innerText.includes('Extra payments') && document.body.innerText.includes('$8,400') && document.body.innerText.includes('3 months of expenses') && document.body.innerText.includes('NYC move') && document.body.innerText.includes('Aug 2027') && document.body.innerText.includes('Lake cabin') && document.querySelector(\"[data-goal='lake-cabin'] [data-yearly]\")?.textContent === 'yearly' && document.body.innerText.includes('Show 1 hidden') && !document.body.innerText.includes('Travel — Japan') ? 'yes' : ''", "list");
-    await evalPage(send, "document.querySelector('[data-hidden-toggle]')?.click()");
-    await waitFor(send, "document.body.innerText.includes('Travel — Japan') && document.body.innerText.includes('Paused') && document.body.innerText.includes('Hide') ? 'yes' : ''", "hidden goals");
-    const hideBox = JSON.parse(await evalPage(send, "(() => { const box = document.querySelector('[data-hidden-toggle]')?.getBoundingClientRect(); return JSON.stringify({ w: box ? box.width : 0, h: box ? box.height : 0 }); })()"));
-    assert.ok(hideBox.w >= 44 && hideBox.h >= 44, `hide hit area ${hideBox.w}x${hideBox.h}`);
-    await evalPage(send, "document.querySelector('[data-hidden-toggle]')?.click()");
-    await waitFor(send, "document.body.innerText.includes('Show 1 hidden') && !document.body.innerText.includes('Travel — Japan') ? 'yes' : ''", "hidden again");
-    const toggle = JSON.parse(await evalPage(send, "(() => { const box = document.querySelector('[data-hidden-toggle]')?.getBoundingClientRect(); return JSON.stringify({ w: box ? box.width : 0, h: box ? box.height : 0 }); })()"));
-    assert.ok(toggle.w >= 44 && toggle.h >= 44, `hidden toggle hit area ${toggle.w}x${toggle.h}`);
-    assert.equal(await evalPage(send, "document.querySelector('[data-goals]')?.getAttribute('data-goals')"), "list");
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('nav[aria-label=\"Finance sections\"] a')].map((el) => el.textContent.trim()).join(',')"), "Overview,Spending,Goals,Accounts,Debts,Bills");
-    assert.equal(await evalPage(send, `(() => {
-      const row = document.querySelector('nav[aria-label="Finance sections"] .finance-tab-row');
-      if (!row) return 'no';
-      const keep = new Set(['Overview', 'Spending', 'Accounts', 'Bills']);
-      const links = [...row.querySelectorAll('a')].filter((el) => keep.has((el.textContent || '').trim()));
-      if (links.length !== 4) return 'no';
-      const gap = parseFloat(getComputedStyle(row).columnGap || '0') || 0;
-      const width = links.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + gap * (links.length - 1);
-      if (width <= row.clientWidth + 1) return 'yes';
-      const selected = row.querySelector('[aria-current="page"]');
-      if (!selected || row.scrollWidth <= row.clientWidth + 1) return 'no';
-      const view = row.getBoundingClientRect();
-      const box = selected.getBoundingClientRect();
-      return box.left >= view.left - 1 && box.right <= view.right + 1 ? 'yes' : 'no';
-    })()`), "yes");
-    assert.equal(await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'yes' : 'no'"), "yes");
-    await shot(send, "G01-app.png");
+    await open(send, "/finance/goals", 390, 844);
+    await waitFor(send, ready, "goals");
+    const view = JSON.parse(await evalPage(send, READ));
+    const goals = JSON.parse(await evalPage(send, API));
+    const expected = goalsView(goals);
 
+    assert.match(view.big, /^Going to goals/);
+    assert.match(view.big, /\$740 a month/);
+    assert.equal(view.monthly, expected.monthlyCents);
+    assert.equal(view.monthly, 74_000);
+    // The counted rows' monthly amounts add up to the headline.
+    const monthlyOf = (slug) => goals.find((goal) => goal.slug === slug).monthlyCents ?? 0;
+    assert.equal(view.rows.reduce((sum, slug) => sum + monthlyOf(slug), 0), view.monthly);
+    assert.equal(view.saved, expected.savedCents);
+    assert.equal(view.target, expected.targetCents);
+    assert.equal(view.summary, goalsSummary(expected));
+    assert.equal(view.summary, "$24,240 saved of $46,600 · 4 goals");
+    assert.deepEqual(view.rows, ["student-loan-payoff", "emergency-fund", "nyc-move-fund", "lake-cabin"]);
+    assert.equal(view.lines[1], "67% · $220 a month");
+    assert.equal(view.lines[3], "20% · Yearly");
+    assert.deepEqual(view.bars, ["62", "67", "28", "20"]);
+    // No rings, cards, or category colors on the list.
+    assert.equal(view.rings, 0);
+    assert.equal(view.cards, 0);
+    assert.equal(view.colored, 0);
+    assert.doesNotMatch(view.text, /Travel — Japan/);
+    assert.match(view.text, /Show 1 hidden/);
+    assert.equal(await evalPage(send, fits), "fit");
+
+    // The hidden goal shows under its own heading and stays out of the totals.
+    await pointerClick(send, evalPage, "document.querySelector('[data-hidden-toggle]')");
+    await waitFor(send, "document.querySelector('[data-group=\"hidden\"] [data-goal=\"travel-japan\"]') ? 'yes' : ''", "hidden shown");
+    const hiddenLine = String(await evalPage(send, "document.querySelector('[data-group=\"hidden\"] [data-goal-line]').innerText"));
+    assert.equal(hiddenLine, "15% · Paused");
+    assert.equal(Number(await evalPage(send, "document.querySelector('[data-headline=\"goals\"]').getAttribute('data-monthly')")), 74_000);
+    const toggle = JSON.parse(await evalPage(send, "(() => { const box = document.querySelector('[data-hidden-toggle]').getBoundingClientRect(); return JSON.stringify({ w: box.width, h: box.height }); })()"));
+    assert.ok(toggle.w >= 44 && toggle.h >= 44, JSON.stringify(toggle));
+    await pointerClick(send, evalPage, "document.querySelector('[data-hidden-toggle]')");
+    await waitFor(send, "!document.querySelector('[data-group=\"hidden\"]') && document.body.innerText.includes('Show 1 hidden') ? 'yes' : ''", "hidden again");
+
+    // A row opens the goal's panel: the ring, saved of target, and the facts.
     await pointerClick(send, evalPage, "document.querySelector(\"a[data-goal='emergency-fund']\")");
-    await waitFor(send, "document.body.innerText.includes('Type') && document.body.innerText.includes('Savings') && document.body.innerText.includes('Target') && document.body.innerText.includes('$12,600') && document.body.innerText.includes('In account') && document.body.innerText.includes('Emergency savings') && document.body.innerText.includes('Monthly') && document.body.innerText.includes('$220') ? 'yes' : ''", "detail");
-    assert.equal(await evalPage(send, "document.body.innerText.includes('Transfer') || document.body.innerText.includes('Mark complete') ? 'yes' : 'no'"), "no");
-    await shot(send, "G03-app.png");
-    const overlay = await evalPage(send, "document.querySelector(\"[data-overlay='panel'] [aria-label='Close']\") ? 'yes' : ''");
-    if (overlay === "yes") await evalPage(send, "document.querySelector(\"[data-overlay='panel'] [aria-label='Close']\").click()");
-    else await pressLabel(send, evalPage, "Back");
-    await waitFor(send, "document.body.innerText.includes('$740 / mo') && document.querySelector('[data-goals]')?.getAttribute('data-goals') === 'list' && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "back");
+    await waitFor(send, settled, "goal panel");
+    await waitFor(send, "document.querySelector(\"[data-overlay='panel'] [data-goal-detail='emergency-fund']\") ? 'yes' : ''", "goal detail");
+    const detail = JSON.parse(await evalPage(send, `(() => {
+      const panel = document.querySelector("[data-overlay='panel']");
+      return JSON.stringify({
+        title: panel.querySelector("h2")?.textContent || "",
+        ring: panel.querySelector("[data-ring]")?.getAttribute("data-ring") || "",
+        facts: [...panel.querySelectorAll("[data-fact]")].map((el) => (el.innerText || "").replace(/\\s+/g, " ").trim()),
+        controls: [...panel.querySelectorAll("button")].map((el) => (el.getAttribute("aria-label") || el.innerText || "").trim()),
+        text: panel.innerText,
+      });
+    })()`));
+    assert.equal(detail.title, "Emergency fund");
+    assert.equal(detail.ring, "67");
+    assert.match(detail.text, /\$8,400/);
+    assert.match(detail.text, /of \$12,600/);
+    assert.match(detail.text, /3 months of expenses/);
+    assert.deepEqual(detail.facts, ["Monthly $220", "Target date None", "Status Active", "Type Savings", "In account Emergency savings"]);
+    assert.deepEqual(detail.controls, ["Close", "Edit"]);
+    assert.match(String(await evalPage(send, "location.pathname")), /\/finance\/goals\/emergency-fund$/);
+    assert.equal(await evalPage(send, "document.querySelector(\"[data-goal='emergency-fund']\").closest('li').classList.contains('row-selected') ? 'yes' : 'no'"), "yes");
+    await pressLabel(send, evalPage, "Close");
+    await waitFor(send, "location.pathname === '/finance/goals' && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "closed");
 
+    // Desktop: the 600px column, the panel opening to its right, Add reachable with it open, no sideways scroll.
     await open(send, "/finance/goals", 1280, 900);
-    await waitFor(send, "document.body.innerText.includes('$740 / mo') && document.body.innerText.includes('Lake cabin') && document.querySelector(\"[data-goal='lake-cabin'] [data-yearly]\")?.textContent === 'yearly' && !document.body.innerText.includes('Select a goal') ? 'yes' : ''", "desktop list");
-    assert.equal(await evalPage(send, "(() => { const row = document.querySelector('.finance-tab-row'); return row && row.scrollWidth <= row.clientWidth + 1 ? 'yes' : 'no'; })()"), "yes");
-    assert.equal(await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'yes' : 'no'"), "yes");
-    await shot(send, "G04-empty-app.png");
-    await pointerClick(send, evalPage, "document.querySelector(\"a[data-goal='emergency-fund']\")");
-    await waitFor(send, "document.body.innerText.includes('Emergency fund') && document.body.innerText.includes('Emergency savings') && document.body.innerText.includes('$220') && !document.body.innerText.includes('Select a goal') ? 'yes' : ''", "desktop detail");
-    assert.equal(await evalPage(send, "document.body.innerText.includes('Target') ? 'yes' : 'no'"), "no");
-    await shot(send, "G04-app.png");
+    await waitFor(send, ready, "desktop goals");
+    assert.equal(await evalPage(send, fits), "fit");
+    const column = await evalPage(send, "Math.round(document.querySelector('[data-reveal=\"goals\"]').parentElement.getBoundingClientRect().width)");
+    assert.ok(column <= 600, `column ${column}px`);
+    await pointerClick(send, evalPage, "document.querySelector(\"a[data-goal='nyc-move-fund']\")");
+    await waitFor(send, settled, "desktop panel");
+    await waitFor(send, "document.querySelector(\"[data-goal-detail='nyc-move-fund']\") ? 'yes' : ''", "desktop detail");
+    const sideBySide = JSON.parse(
+      await evalPage(
+        send,
+        "(() => { const list = document.querySelector('[data-reveal=\"goals\"]').getBoundingClientRect(); const panel = document.querySelector(\"[data-overlay='panel']\").getBoundingClientRect(); const add = document.querySelector(\"[aria-label='Add a goal']\").getBoundingClientRect(); return JSON.stringify({ listRight: list.right, panelLeft: panel.left, panelRight: panel.right, addRight: add.right, width: window.innerWidth }); })()",
+      ),
+    );
+    assert.ok(sideBySide.panelLeft >= sideBySide.listRight - 1, JSON.stringify(sideBySide));
+    assert.ok(sideBySide.panelRight <= sideBySide.width + 1, JSON.stringify(sideBySide));
+    assert.ok(sideBySide.addRight <= sideBySide.panelLeft, JSON.stringify(sideBySide));
+    assert.equal(await evalPage(send, fits), "fit");
+    await pressLabel(send, evalPage, "Add a goal");
+    await waitFor(send, "(() => { const panel = document.querySelector(\"[data-overlay='panel']\"); return panel && panel.innerText.includes('Add a goal') && document.getElementById('goal-name') === document.activeElement ? 'yes' : ''; })()", "desktop add with a panel open");
+    assert.equal(await evalPage(send, fits), "fit");
     ws.close();
   } finally {
     await shutdown();
   }
 });
 
-test("an empty goals response shows the add action and not the seed", { skip }, async () => {
+test("an empty goals list offers Add, and a new goal saves and leads the headline", { skip, timeout: 240000 }, async () => {
   const cookie = await boot({ JOEHUB_SEED_GOALS: "0" });
   try {
     const { send, ws } = await attach(cookie);
-    await open(send, "/finance/goals", 390, 900);
-    await waitFor(send, "document.body.innerText.includes('No goals yet') ? 'yes' : ''", "empty");
+    await open(send, "/finance/goals", 390, 844);
+    await waitFor(send, "document.querySelector('main[data-ready=\"true\"] [data-empty]') && document.body.innerText.includes('No goals yet') ? 'yes' : ''", "empty");
     assert.equal(await evalPage(send, "document.querySelector('[data-goals]')?.getAttribute('data-goals')"), "empty");
     assert.equal(await evalPage(send, "document.body.innerText.includes('$740') || document.body.innerText.includes('Emergency fund') ? 'yes' : 'no'"), "no");
     const height = await evalPage(send, "document.querySelector('[data-empty] button')?.getBoundingClientRect().height || 0");
     assert.ok(height >= 44);
-    await shot(send, "G02-app.png");
-    await pressLabel(send, evalPage, "Add a goal");
-    await waitFor(send, "(() => { const panel = document.querySelector('[data-sheet]'); if (!panel || !document.getElementById('goal-name')) return ''; if (!panel.hasAttribute('data-state')) return 'yes'; const busy = panel.getAnimations({ subtree: true }).some((animation) => animation.playState === 'running'); return !busy && panel.getAttribute('data-state') === 'open' ? 'yes' : ''; })()", "add sheet");
-    const header = await evalPage(send, `(() => {
-      const sheet = document.querySelector('[data-sheet]');
-      const buttons = [...sheet.querySelectorAll('button')].filter((el) => ['Cancel', 'Save'].includes((el.innerText || '').trim()));
-      const name = document.getElementById('goal-name');
-      const saved = document.getElementById('goal-saved');
-      const tops = buttons.map((el) => Math.round(el.getBoundingClientRect().top));
-      return {
-        labels: buttons.map((el) => (el.innerText || '').trim()),
-        sameRow: Math.max(...tops) - Math.min(...tops) < 8,
-        nameSize: name ? parseFloat(getComputedStyle(name).fontSize) : 0,
-        savedMode: saved ? saved.getAttribute('inputmode') : '',
-        savedHint: saved ? saved.getAttribute('enterkeyhint') : '',
-        monthlyHint: document.getElementById('goal-monthly')?.getAttribute('enterkeyhint') || '',
-      };
-    })()`);
-    assert.deepEqual(header.labels, ["Cancel", "Save"]);
-    assert.equal(header.sameRow, true);
-    assert.ok(header.nameSize >= 16);
+    await pointerClick(send, evalPage, "document.querySelector('[data-empty] button')");
+    await waitFor(send, `${settled} && document.getElementById('goal-name') ? 'yes' : ''`, "add sheet");
+    const header = JSON.parse(await evalPage(send, `(() => {
+      const panel = document.querySelector("[data-overlay='panel']");
+      const save = [...panel.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Save");
+      return JSON.stringify({
+        title: panel.querySelector("h2")?.textContent || "",
+        disabled: Boolean(save?.disabled),
+        savedMode: document.getElementById("goal-saved")?.getAttribute("inputmode") || "",
+        nameSize: parseFloat(getComputedStyle(document.getElementById("goal-name")).fontSize),
+      });
+    })()`));
+    assert.equal(header.title, "Add a goal");
+    assert.equal(header.disabled, true);
     assert.equal(header.savedMode, "decimal");
-    assert.equal(header.savedHint, "next");
-    assert.equal(header.monthlyHint, "done");
+    assert.ok(header.nameSize >= 16);
     await evalPage(send, setField("goal-name", "Cabin fund"));
     await evalPage(send, setField("goal-target", "500"));
     await pressLabel(send, evalPage, "Save");
-    await waitFor(send, "document.body.innerText.includes('Enter an amount.') ? 'yes' : ''", "blank amount");
-    await evalPage(send, setField("goal-name", "Cabin fund"));
+    await waitFor(send, "document.querySelector(\"[role='alert'][data-field='saved']\")?.innerText.includes('Enter an amount.') ? 'yes' : ''", "blank amount");
     await evalPage(send, setField("goal-saved", "100"));
-    await evalPage(send, setField("goal-target", "500"));
-    await evalPage(send, setField("goal-note", "Later"));
     await evalPage(send, setField("goal-monthly", "10"));
-    await shot(send, "G02-add-app.png");
     await pressLabel(send, evalPage, "Save");
-    await waitFor(send, "document.body.innerText.includes('Cabin fund') && document.body.innerText.includes('$100') && document.body.innerText.includes('$10 / mo') && !document.querySelector('[data-sheet]') ? 'yes' : ''", "saved");
+    // Saving opens the new goal's panel; the list behind it leads with its monthly amount.
+    await waitFor(send, "document.querySelector(\"[data-goal-detail='cabin-fund']\") && document.querySelector('[data-headline=\"goals\"]')?.innerText.includes('$10 a month') ? 'yes' : ''", "saved");
+    assert.equal(String(await evalPage(send, "document.querySelector('[data-summary]').innerText")), "$100 saved of $500 · 1 goal");
     ws.close();
   } finally {
     await shutdown();

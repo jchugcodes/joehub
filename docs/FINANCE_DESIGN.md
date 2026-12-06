@@ -15,7 +15,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 7. **Accuracy is shown by things adding up.** Prefer a total that visibly reconciles ("$2,350 in · $1,126 spent = +$1,224") over more numbers. A row's figure matches the screen it opens.
 8. **No control that does nothing.** If a row can't go anywhere, it has no chevron. Unfinished features stay hidden.
 9. **Keep the machinery.** Loading skeletons, empty and error states with retry, offline banners, dark mode, and the production gates in `web/lib/live-pages.mjs` stay as they are.
-10. **One column width on desktop.** Overview, Spending, Accounts, and Bills are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. The other screens still use the full width and converge on this rule as each is rebuilt.
+10. **One column width on desktop.** Overview, Spending, Accounts, Bills, and Goals are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. The other screens still use the full width and converge on this rule as each is rebuilt.
 
 ## Screen by screen
 
@@ -59,10 +59,13 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Overview's Bills row says the same: the monthly cost, "a month · next Internet (example), Nov 20" (`billsRowSummary` in `web/lib/overview-rows.mjs`, built on the same view).
 - Gone: the bordered cards around each group, the colored category marks, the Paid switch and any paid check, the Overdue and Paid groups, and the overdue warn line.
 
-**Goals**
-- Top: the monthly total going to goals.
-- Rows: each goal with saved of target and a thin progress line. The big ring moves to the goal's panel.
-- Drop the per-goal cards.
+**Goals** (rebuilt Dec 6, FO)
+- Answers "am I on track?" The title is Finance, with Add as the header's one action. On desktop the column is 600px wide, with a goal's panel opening to its right. The list loads in the browser with the shared skeleton, like Bills, so switching to Goals no longer waits on the server with the old screen up.
+- Top: one headline in Overview's style: a muted "Going to goals" label, the monthly total going to goals ("$740 a month", `goalMonthlyCents`), and one muted line, "$24,240 saved of $46,600 · 4 goals". Each row's line shows its own monthly amount, so the rows add up to the headline (`web/lib/goals-view.mjs`). With no monthly amounts at all, the headline is saved of target instead.
+- One kind of row: name and "saved of target", a 4px progress line in muted ink, one muted line ("67% · $220 a month · by Aug 2027", plus Yearly, Not started, Paused or Inactive), chevron. No rings, cards or goal colors on the list.
+- Paused and inactive goals count nowhere. They stay behind a quiet "Show N hidden" at the bottom, then sit under a muted Hidden heading.
+- Behind a tap: the goal's panel with the ring (ink, no color), saved of target, the facts (Monthly, Target date, Status, Type, In account) and the note; Edit in the panel header. Edit puts Saved first, since adding to a goal is the most common change; Delete is the warn row at the bottom and asks in the shared dialog. Add stays in the header.
+- Gone: the per-goal cards, the colored rings on the list, the "$740 / mo" label, and the desktop card beside the list. The stored goal colors remain in the data but no screen shows them, so none of them clash with gain green.
 
 **Caps and categories**
 - Caps editing becomes part of Spending's week view instead of a separate page. Since Nov 30, the caps page opened from Spending returns to Spending's week view; opened anywhere else, it returns to Overview.
