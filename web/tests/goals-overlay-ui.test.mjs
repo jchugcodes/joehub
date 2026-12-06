@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
+import { pinAsOfScript } from "./support/as-of.mjs";
+import { pointerClick } from "./support/pointer.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
@@ -81,6 +83,7 @@ async function openPage(cookie) {
   await send("Page.enable");
   await send("Network.enable");
   await send("Runtime.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: pinAsOfScript() });
   const cooked = await send("Network.setCookie", {
     name: "joehub_session",
     value: cookie,
@@ -104,7 +107,7 @@ async function evalPage(send, expression) {
 }
 
 async function waitFor(send, expression, label) {
-  const deadline = Date.now() + 20000;
+  const deadline = Date.now() + 45000;
   let last = "";
   while (Date.now() < deadline) {
     try {
@@ -126,7 +129,24 @@ async function size(send, width, height) {
 
 const settled = `(() => { const panel = document.querySelector("[data-overlay='panel']"); if (!panel) return ""; const box = panel.getBoundingClientRect(); const busy = panel.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"); return !busy && panel.getAttribute("data-state") === "open" && box.width > 200 ? "yes" : ""; })()`;
 
-test("goals overlay is a read-only detail and an empty-state add", { timeout: 180000, skip }, async () => {
+const fill = (values) => `(() => {
+  const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  for (const [id, value] of Object.entries(${JSON.stringify(values)})) {
+    const el = document.getElementById(id);
+    set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  return "yes";
+})()`;
+
+const ready = "document.querySelector('main[data-ready=\"true\"] [data-headline=\"goals\"]') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''";
+const headline = "JSON.stringify((() => { const head = document.querySelector('[data-headline=\"goals\"]'); return { monthly: Number(head.getAttribute('data-monthly')), saved: Number(head.getAttribute('data-saved')), count: Number(head.getAttribute('data-count')) }; })())";
+const panelButtons = `[...document.querySelector("[data-overlay='panel']").querySelectorAll("button")].map((el) => (el.innerText || el.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim()).filter(Boolean)`;
+const saveButton = `[...document.querySelector("[data-overlay='panel']").querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Save")`;
+
+// Money and deletes (FO, Dec 6). Adding to a goal is an edit of Saved; the row, the panel, and the headline's
+// saved figure all follow it. Delete is the warn row at the bottom of Edit and asks in the shared dialog.
+test("editing a goal's saved amount updates the row and the headline, and delete asks first", { timeout: 240000, skip }, async () => {
   let page = null;
   try {
     const cookie = await boot();
@@ -134,100 +154,100 @@ test("goals overlay is a read-only detail and an empty-state add", { timeout: 18
     const { send } = page;
     await size(send, 390, 844);
     await send("Page.navigate", { url: `${base()}/finance/goals` });
-    await waitFor(send, "document.querySelector(\"[data-ready='true'] h1\")?.textContent === 'Finance' ? 'yes' : ''", "goals");
-    await waitFor(send, "document.body.innerText.includes('$740 / mo') && document.body.innerText.includes('Loan payoff') ? 'yes' : ''", "goal list");
-    const listed = await evalPage(send, "document.body.innerText");
-    assert.match(listed, /\$12,400/);
-    assert.match(listed, /\$8,400/);
-    assert.doesNotMatch(listed, /4,204/);
-    assert.doesNotMatch(listed, /147,184/);
-    assert.equal(await evalPage(send, "document.querySelector(\"[data-goal='emergency-fund']\")?.classList.contains('row-selected') ? 'yes' : 'no'"), "no");
+    await waitFor(send, ready, "goals");
+    const before = JSON.parse(await evalPage(send, headline));
+    assert.deepEqual(before, { monthly: 74_000, saved: 2_424_000, count: 4 });
 
-    await evalPage(send, "document.querySelector(\"[data-goal='emergency-fund']\")?.click()");
-    await waitFor(send, `${settled} && document.querySelector("[data-goal-detail]") ? "yes" : ""`, "goal detail");
-    const detail = JSON.parse(await evalPage(send, `(() => {
-      const panel = document.querySelector("[data-overlay='panel']");
-      const heading = panel?.querySelector("h2");
-      const body = panel?.querySelector("[data-stack]")?.firstElementChild;
-      const close = panel?.querySelector("[aria-label='Close']");
-      const row = document.querySelector("[data-goal='emergency-fund']");
-      const name = row?.querySelector(".text-section");
-      const rows = [...(panel?.querySelectorAll("dl div") || [])].map((el) => (el.innerText || "").replace(/\\s+/g, " ").trim());
-      const controls = [...(panel?.querySelectorAll("button") || [])].map((el) => (el.getAttribute("aria-label") || el.innerText || "").replace(/\\s+/g, " ").trim());
+    await pointerClick(send, evalPage, "document.querySelector(\"a[data-goal='emergency-fund']\")");
+    await waitFor(send, `${settled} && document.querySelector("[data-goal-action='edit']") ? "yes" : ""`, "detail");
+    await pointerClick(send, evalPage, "document.querySelector(\"[data-goal-action='edit']\")");
+    await waitFor(send, `${settled} && document.getElementById("goal-edit-saved") ? "yes" : ""`, "edit sheet");
+    const untouched = JSON.parse(await evalPage(send, `(() => {
+      const save = ${saveButton};
+      const field = (id) => document.getElementById(id);
+      const prefix = (id) => field(id)?.parentElement?.querySelector("[data-prefix]")?.textContent || "";
       return JSON.stringify({
-        title: heading ? heading.textContent : "",
-        align: heading ? getComputedStyle(heading).textAlign : "",
-        titleColor: heading ? getComputedStyle(heading).color : "",
-        width: panel ? Math.round(panel.getBoundingClientRect().width) : 0,
-        pad: body ? getComputedStyle(body).paddingLeft : "",
-        padY: body ? getComputedStyle(body).paddingTop : "",
-        rows,
-        controls,
-        text: panel?.innerText || "",
-        focusRing: close?.matches(":focus-visible") ? "yes" : "no",
-        row: row?.classList.contains("row-selected") ? "yes" : "no",
-        rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
-        nameColor: name ? getComputedStyle(name).color : "",
+        title: document.querySelector("[data-overlay='panel'] h2")?.textContent || "",
+        disabled: Boolean(save?.disabled),
+        saveH: save ? Math.round(save.getBoundingClientRect().height) : 0,
+        saved: field("goal-edit-saved").value,
+        focused: document.activeElement === field("goal-edit-saved"),
+        modes: ["goal-edit-saved", "goal-edit-target", "goal-edit-monthly"].map((id) => field(id).getAttribute("inputmode")),
+        prefixes: ["goal-edit-saved", "goal-edit-target", "goal-edit-monthly"].map(prefix),
+        sizes: ["goal-edit-saved", "goal-edit-name"].map((id) => parseFloat(getComputedStyle(field(id)).fontSize)),
+        deleteRow: Boolean(document.querySelector("[data-delete-row]")),
+        buttons: ${panelButtons},
       });
     })()`));
-    assert.equal(detail.title, "Emergency fund");
-    assert.equal(detail.align, "left");
-    assert.equal(detail.titleColor, "rgb(31, 42, 36)");
-    assert.equal(detail.width, 342);
-    assert.equal(detail.pad, "20px");
-    assert.equal(detail.padY, "16px");
-    assert.deepEqual(detail.rows, ["Type Savings", "Target $12,600", "In account Emergency savings", "Monthly $220"]);
-    assert.deepEqual(detail.controls, ["Close", "Edit"]);
-    assert.match(detail.text, /\$8,400/);
-    assert.match(detail.text, /of \$12,600/);
-    assert.doesNotMatch(detail.text, /Delete|Transfer|Mark complete|4,204/);
-    assert.equal(detail.focusRing, "no");
-    assert.equal(detail.row, "yes");
-    assert.ok(detail.rowH >= 44);
-    assert.equal(detail.nameColor, "rgb(31, 42, 36)");
+    assert.equal(untouched.title, "Edit goal");
+    assert.equal(untouched.disabled, true, "Save waits for a change");
+    assert.equal(untouched.saveH, 44);
+    assert.equal(untouched.saved, "8400");
+    assert.equal(untouched.focused, true, "Saved is focused first");
+    assert.deepEqual(untouched.modes, ["decimal", "decimal", "decimal"]);
+    assert.deepEqual(untouched.prefixes, ["$", "$", "$"]);
+    assert.ok(untouched.sizes.every((value) => value >= 16), JSON.stringify(untouched.sizes));
+    assert.equal(untouched.deleteRow, true);
+    assert.ok(untouched.buttons.includes("Save") && untouched.buttons.includes("Delete"), JSON.stringify(untouched.buttons));
 
+    // A zero target can't save; a bad amount can't save.
+    await evalPage(send, fill({ "goal-edit-target": "0" }));
+    assert.equal(await evalPage(send, `${saveButton}.disabled ? "yes" : "no"`), "yes");
+    await evalPage(send, fill({ "goal-edit-target": "12600", "goal-edit-saved": "12.345" }));
+    assert.equal(await evalPage(send, `${saveButton}.disabled ? "yes" : "no"`), "yes");
+
+    // Add $250.50 to the fund.
+    await evalPage(send, fill({ "goal-edit-saved": "8650.50" }));
+    assert.equal(await evalPage(send, `${saveButton}.disabled ? "yes" : "no"`), "no");
+    await pointerClick(send, evalPage, saveButton);
+    await waitFor(send, "document.querySelector(\"[data-goal-detail='emergency-fund']\")?.innerText.includes('$8,650.50') ? 'yes' : ''", "saved in panel");
+    await waitFor(send, "document.querySelector(\"a[data-goal='emergency-fund']\")?.innerText.includes('$8,650.50') ? 'yes' : ''", "saved in row");
+    const after = JSON.parse(await evalPage(send, headline));
+    assert.deepEqual(after, { monthly: 74_000, saved: 2_424_000 + 25_050, count: 4 });
+    const stored = await evalPage(send, "fetch('/api/finance/goals', { cache: 'no-store' }).then((r) => r.json()).then((rows) => rows.find((goal) => goal.slug === 'emergency-fund').savedCents)");
+    assert.equal(stored, 865_050);
+    assert.equal(await evalPage(send, "document.querySelector(\"[data-goal-detail='emergency-fund'] [data-ring]\").getAttribute('data-ring')"), "69");
+
+    // Delete: the row asks in the dialog; Cancel keeps the goal.
+    await pointerClick(send, evalPage, "document.querySelector(\"[data-goal-action='edit']\")");
+    await waitFor(send, `${settled} && document.querySelector("[data-delete-row]") ? "yes" : ""`, "edit again");
+    await pointerClick(send, evalPage, "document.querySelector('[data-delete-row]')");
+    await waitFor(send, "document.querySelector('[role=alertdialog]')?.innerText.includes('Delete this goal?') ? 'yes' : ''", "confirm");
+    await pointerClick(send, evalPage, "[...document.querySelectorAll('[role=alertdialog] button')].find((el) => el.innerText.trim() === 'Cancel')");
+    await waitFor(send, "!document.querySelector('[role=alertdialog]') && document.getElementById('goal-edit-saved') ? 'yes' : ''", "cancelled");
+    assert.equal(JSON.parse(await evalPage(send, headline)).count, 4);
+
+    await pointerClick(send, evalPage, "document.querySelector('[data-delete-row]')");
+    await waitFor(send, "document.querySelector('[role=alertdialog]') ? 'yes' : ''", "confirm again");
+    await pointerClick(send, evalPage, "[...document.querySelectorAll('[role=alertdialog] button')].find((el) => el.innerText.trim() === 'Delete')");
+    await waitFor(send, "location.pathname === '/finance/goals' && !document.querySelector(\"[data-overlay='panel']\") && !document.querySelector(\"a[data-goal='emergency-fund']\") ? 'yes' : ''", "deleted");
+    await waitFor(send, `(() => { const h = ${headline}; return JSON.parse(h).count === 3 ? "yes" : ""; })()`, "headline after delete");
+    assert.deepEqual(JSON.parse(await evalPage(send, headline)), { monthly: 74_000 - 22_000, saved: 2_424_000 - 840_000, count: 3 });
+  } finally {
+    if (page) await page.close();
+    await stopProcess(chrome);
+    await stopProcess(child);
+    await release();
+  }
+});
+
+test("offline, the goal's panel says so and offers no Edit; a failed load offers Retry", { timeout: 180000, skip }, async () => {
+  let page = null;
+  try {
+    const cookie = await boot();
+    page = await openPage(cookie);
+    const { send } = page;
     await size(send, 390, 844);
     await send("Page.navigate", { url: `${base()}/finance/goals/emergency-fund?xe=offline` });
     await waitFor(send, `${settled} && document.querySelector("[data-overlay='panel'] [data-state='offline']") ? "yes" : ""`, "offline banner");
-    const offline = JSON.parse(await evalPage(send, `(() => {
-      const panel = document.querySelector("[data-overlay='panel']");
-      const banner = panel?.querySelector("[data-state='offline']");
-      const controls = [...(panel?.querySelectorAll("button") || [])].map((el) => (el.innerText || el.getAttribute("aria-label") || "").trim());
-      return JSON.stringify({ banner: banner?.textContent?.trim() || "", controls });
-    })()`));
+    const offline = JSON.parse(await evalPage(send, `(() => JSON.stringify({ banner: document.querySelector("[data-overlay='panel'] [data-state='offline']").textContent.trim(), buttons: ${panelButtons} }))()`));
     assert.equal(offline.banner, "You are offline.");
-    assert.deepEqual(offline.controls, ["Close"]);
+    assert.deepEqual(offline.buttons, ["Close"]);
 
-    await size(send, 1280, 800);
-    await send("Page.navigate", { url: `${base()}/finance/goals/emergency-fund` });
-    await waitFor(send, `${settled} && document.querySelector("[data-overlay='desktop']") ? "yes" : ""`, "desktop pin");
-    const desktop = JSON.parse(await evalPage(send, `(() => {
-      const panel = document.querySelector("[data-overlay='panel']");
-      const heading = panel?.querySelector("h2");
-      const pin = document.querySelector("[data-overlay='desktop']");
-      const rows = [...(panel?.querySelectorAll("dl div") || [])].map((el) => (el.innerText || "").replace(/\\s+/g, " ").trim());
-      const name = document.querySelector("[data-goal='nyc-move-fund'] .text-section");
-      const box = name ? name.getBoundingClientRect() : null;
-      return JSON.stringify({
-        title: heading ? heading.textContent : "",
-        align: heading ? getComputedStyle(heading).textAlign : "",
-        titleColor: heading ? getComputedStyle(heading).color : "",
-        pin: pin ? "yes" : "",
-        rows,
-        nameColor: name ? getComputedStyle(name).color : "",
-        x: box ? box.x + box.width / 2 : 0,
-        y: box ? box.y + Math.min(12, box.height / 2) : 0,
-      });
-    })()`));
-    assert.equal(desktop.title, "Emergency fund");
-    assert.equal(desktop.align, "left");
-    assert.equal(desktop.titleColor, "rgb(31, 42, 36)");
-    assert.equal(desktop.pin, "yes");
-    assert.deepEqual(desktop.rows, ["Type Savings", "In account Emergency savings", "Monthly $220"]);
-    assert.equal(desktop.nameColor, "rgb(31, 42, 36)");
-    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: desktop.x, y: desktop.y });
-    const hovered = await evalPage(send, "getComputedStyle(document.querySelector(\"[data-goal='nyc-move-fund'] .text-section\")).color");
-    assert.equal(hovered, "rgb(31, 42, 36)");
+    // A failed load shows Retry in place of the list (the error hold).
+    await send("Page.navigate", { url: `${base()}/finance/goals?xd=error` });
+    await waitFor(send, "document.querySelector(\"main[data-ready='error'] [data-state='error']\")?.innerText.includes('Retry') ? 'yes' : ''", "error state");
+    assert.equal(await evalPage(send, "document.querySelector('[data-headline]') ? 'yes' : 'no'"), "no");
   } finally {
     if (page) await page.close();
     await stopProcess(chrome);
@@ -236,7 +256,7 @@ test("goals overlay is a read-only detail and an empty-state add", { timeout: 18
   }
 });
 
-test("adding a goal from the empty state uses the overlay save header", { timeout: 180000, skip }, async () => {
+test("add goal Save stays disabled until the name and target are valid", { timeout: 180000, skip }, async () => {
   let page = null;
   try {
     const cookie = await boot({ JOEHUB_SEED_GOALS: "0" });
@@ -244,63 +264,18 @@ test("adding a goal from the empty state uses the overlay save header", { timeou
     const { send } = page;
     await size(send, 390, 844);
     await send("Page.navigate", { url: `${base()}/finance/goals` });
-    await waitFor(send, "document.querySelector(\"[data-ready='true']\") && document.querySelector(\"[data-hydrated]\") && document.body.innerText.includes('No goals yet') ? 'yes' : ''", "empty");
-    await evalPage(send, "[...document.querySelectorAll('button')].find((el) => (el.innerText || '').trim() === 'Add a goal')?.click()");
-    await waitFor(send, `${settled} && document.getElementById('goal-name') ? "yes" : ""`, "add form");
-    const header = JSON.parse(await evalPage(send, `(() => {
-      const panel = document.querySelector("[data-overlay='panel']");
-      const buttons = [...panel.querySelectorAll("button")].map((el) => (el.innerText || el.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim()).filter(Boolean);
-      return JSON.stringify({ title: panel.querySelector("h2")?.textContent || "", buttons, text: panel.innerText || "" });
-    })()`));
-    assert.equal(header.title, "Add a goal");
-    assert.deepEqual(header.buttons, ["Cancel", "Save"]);
-    assert.doesNotMatch(header.text, /Delete|4,204/);
-    await evalPage(send, `(() => {
-      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      const fill = (id, value) => { const el = document.getElementById(id); set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); };
-      fill("goal-name", "Cabin fund");
-      fill("goal-saved", "100");
-      fill("goal-target", "500");
-      fill("goal-monthly", "10");
-      return "yes";
-    })()`);
-    await evalPage(send, "[...document.querySelectorAll('button')].find((el) => (el.innerText || '').trim() === 'Save')?.click()");
-    await waitFor(send, "document.body.innerText.includes('Cabin fund') && document.body.innerText.includes('$100') && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "saved goal");
-    const saved = await evalPage(send, "document.body.innerText");
-    assert.match(saved, /\$100/);
-    assert.doesNotMatch(saved, /4,204/);
-  } finally {
-    if (page) await page.close();
-    await stopProcess(chrome);
-    await stopProcess(child);
-    await release();
-  }
-});
-
-test("add goal save stays disabled until the name and target are valid", { timeout: 180000, skip }, async () => {
-  let page = null;
-  try {
-    const cookie = await boot({ JOEHUB_SEED_GOALS: "0" });
-    page = await openPage(cookie);
-    const { send } = page;
-    await size(send, 390, 844);
-    await send("Page.navigate", { url: `${base()}/finance/goals` });
-    await waitFor(send, "document.querySelector(\"[data-ready='true']\") && document.querySelector(\"[data-hydrated]\") && document.body.innerText.includes('No goals yet') ? 'yes' : ''", "empty");
-    await evalPage(send, "[...document.querySelectorAll('button')].find((el) => (el.innerText || '').trim() === 'Add a goal')?.click()");
+    await waitFor(send, "document.querySelector(\"main[data-ready='true']\") && document.querySelector('[data-hydrated]') && document.body.innerText.includes('No goals yet') ? 'yes' : ''", "empty");
+    await pointerClick(send, evalPage, "document.querySelector(\"[aria-label='Add a goal']\")");
     await waitFor(send, `${settled} && document.getElementById('goal-name') ? "yes" : ""`, "add form");
     const measure = `(() => {
-      const panel = document.querySelector("[data-overlay='panel']");
-      const save = [...panel.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Save");
+      const save = ${saveButton};
       const pill = save?.querySelector("span");
-      const pillBox = pill?.getBoundingClientRect();
-      const saveBox = save?.getBoundingClientRect();
       return JSON.stringify({
         disabled: Boolean(save?.disabled),
         opacity: save ? getComputedStyle(save).opacity : "",
-        buttonH: saveBox ? Math.round(saveBox.height) : 0,
-        pillH: pillBox ? Math.round(pillBox.height) : 0,
+        buttonH: save ? Math.round(save.getBoundingClientRect().height) : 0,
+        pillH: pill ? Math.round(pill.getBoundingClientRect().height) : 0,
         pillBg: pill ? getComputedStyle(pill).backgroundColor : "",
-        pillColor: pill ? getComputedStyle(pill).color : "",
       });
     })()`;
     const empty = JSON.parse(await evalPage(send, measure));
@@ -309,129 +284,12 @@ test("add goal save stays disabled until the name and target are valid", { timeo
     assert.equal(empty.buttonH, 44);
     assert.equal(empty.pillH, 32);
     assert.equal(empty.pillBg, "rgb(255, 122, 0)");
-    assert.equal(empty.pillColor, "rgb(31, 42, 36)");
-    await evalPage(send, `(() => {
-      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      const fill = (id, value) => { const el = document.getElementById(id); set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); };
-      fill("goal-name", "   ");
-      fill("goal-target", "0");
-      return "yes";
-    })()`);
+    await evalPage(send, fill({ "goal-name": "   ", "goal-target": "0" }));
     assert.equal(JSON.parse(await evalPage(send, measure)).disabled, true);
-    await evalPage(send, `(() => {
-      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      const fill = (id, value) => { const el = document.getElementById(id); set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); };
-      fill("goal-name", "Cabin fund");
-      fill("goal-target", "500");
-      return "yes";
-    })()`);
+    await evalPage(send, fill({ "goal-name": "Cabin fund", "goal-target": "500" }));
     const ready = JSON.parse(await evalPage(send, measure));
     assert.equal(ready.disabled, false);
     assert.equal(ready.opacity, "1");
-    assert.equal(ready.pillH, 32);
-  } finally {
-    if (page) await page.close();
-    await stopProcess(chrome);
-    await stopProcess(child);
-    await release();
-  }
-});
-
-test("editing a goal keeps save disabled until a change, then delete asks inside the sheet", { timeout: 180000, skip }, async () => {
-  let page = null;
-  try {
-    const cookie = await boot();
-    page = await openPage(cookie);
-    const { send } = page;
-    await size(send, 390, 844);
-    await send("Page.navigate", { url: `${base()}/finance/goals` });
-    await waitFor(send, "document.body.innerText.includes('Show 1 hidden') && !document.body.innerText.includes('Travel — Japan') && document.querySelector(\"[data-goal='lake-cabin'] [data-yearly]\")?.textContent === 'yearly' ? 'yes' : ''", "hidden trip");
-    await evalPage(send, "document.querySelector(\"[data-goal='emergency-fund']\")?.click()");
-    await waitFor(send, `${settled} && document.querySelector("[data-goal-action='edit']") ? "yes" : ""`, "detail edit");
-    await evalPage(send, "document.querySelector(\"[data-goal-action='edit']\").click()");
-    await waitFor(send, `${settled} && document.getElementById("goal-edit-name") ? "yes" : ""`, "edit sheet");
-    const saveState = `(() => {
-      const panel = document.querySelector("[data-overlay='panel']");
-      const save = [...panel.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Save");
-      const name = document.getElementById("goal-edit-name");
-      const target = document.getElementById("goal-edit-target");
-      const saved = document.getElementById("goal-edit-saved");
-      const monthly = document.getElementById("goal-edit-monthly");
-      const prefix = (input) => input?.parentElement?.querySelector("[data-prefix]")?.textContent || "";
-      return JSON.stringify({
-        disabled: Boolean(save?.disabled),
-        height: save ? Math.round(save.getBoundingClientRect().height) : 0,
-        nameSize: name ? parseFloat(getComputedStyle(name).fontSize) : 0,
-        targetSize: target ? parseFloat(getComputedStyle(target).fontSize) : 0,
-        targetMode: target ? target.getAttribute("inputmode") : "",
-        savedMode: saved ? saved.getAttribute("inputmode") : "",
-        monthlyMode: monthly ? monthly.getAttribute("inputmode") : "",
-        targetHint: target ? target.getAttribute("enterkeyhint") : "",
-        savedHint: saved ? saved.getAttribute("enterkeyhint") : "",
-        monthlyHint: monthly ? monthly.getAttribute("enterkeyhint") : "",
-        prefixes: [prefix(target), prefix(saved), prefix(monthly)],
-        labels: [...panel.querySelectorAll("button")].map((el) => (el.innerText || "").replace(/\\s+/g, " ").trim()).filter(Boolean),
-      });
-    })()`;
-    const untouched = JSON.parse(await evalPage(send, saveState));
-    assert.equal(untouched.disabled, true);
-    assert.equal(untouched.height, 44);
-    assert.ok(untouched.nameSize >= 16);
-    assert.ok(untouched.targetSize >= 16);
-    assert.equal(untouched.targetMode, "decimal");
-    assert.equal(untouched.savedMode, "decimal");
-    assert.equal(untouched.monthlyMode, "decimal");
-    assert.equal(untouched.targetHint, "next");
-    assert.equal(untouched.savedHint, "next");
-    assert.equal(untouched.monthlyHint, "done");
-    assert.deepEqual(untouched.prefixes, ["$", "$", "$"]);
-    assert.deepEqual(untouched.labels, ["Cancel", "Save", "Delete"]);
-    await evalPage(send, `(() => {
-      const input = document.getElementById("goal-edit-target");
-      const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      proto.call(input, "0");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      return "yes";
-    })()`);
-    const zeroed = JSON.parse(await evalPage(send, saveState));
-    assert.equal(zeroed.disabled, true);
-    await evalPage(send, `(() => {
-      const input = document.getElementById("goal-edit-target");
-      const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      proto.call(input, "12600");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      return "yes";
-    })()`);
-    await evalPage(send, `(() => {
-      const period = document.getElementById("goal-edit-period");
-      period.value = "yearly";
-      period.dispatchEvent(new Event("change", { bubbles: true }));
-      return "yes";
-    })()`);
-    assert.equal(JSON.parse(await evalPage(send, saveState)).disabled, false);
-    await evalPage(send, "[...document.querySelectorAll('button')].find((el) => (el.innerText || '').trim() === 'Save')?.click()");
-    await waitFor(send, "document.querySelector(\"[data-goal='emergency-fund'] [data-yearly]\")?.textContent === 'yearly' && document.querySelector(\"[data-goal-detail]\") ? 'yes' : ''", "yearly label");
-    await evalPage(send, "document.querySelector(\"[data-goal='emergency-fund']\")?.click()");
-    await waitFor(send, `${settled} && document.querySelector("[data-goal-action='edit']") ? "yes" : ""`, "detail again");
-    await evalPage(send, "document.querySelector(\"[data-goal-action='edit']\").click()");
-    await waitFor(send, `${settled} && document.getElementById("goal-edit-name") ? "yes" : ""`, "edit again");
-    await evalPage(send, "[...document.querySelectorAll('button')].find((el) => (el.innerText || '').trim() === 'Delete')?.click()");
-    await waitFor(send, `${settled} && document.querySelector("[data-delete-confirm]") ? "yes" : ""`, "delete confirm");
-    const confirm = JSON.parse(await evalPage(send, `(() => {
-      const panel = document.querySelector("[data-overlay='panel']");
-      const danger = [...panel.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Delete");
-      const chip = danger?.querySelector("span");
-      return JSON.stringify({
-        text: document.querySelector("[data-delete-confirm]")?.textContent || "",
-        labels: [...panel.querySelectorAll("button")].map((el) => (el.innerText || "").replace(/\\s+/g, " ").trim()).filter(Boolean),
-        bg: chip ? getComputedStyle(chip).backgroundColor : "",
-      });
-    })()`));
-    assert.equal(confirm.text, "Delete goal?");
-    assert.deepEqual(confirm.labels, ["Cancel", "Delete"]);
-    assert.notEqual(confirm.bg, "rgb(31, 42, 36)");
-    await evalPage(send, "[...document.querySelectorAll('button')].find((el) => (el.innerText || '').trim() === 'Delete')?.click()");
-    await waitFor(send, "!document.body.innerText.includes('Emergency fund') && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "deleted");
   } finally {
     if (page) await page.close();
     await stopProcess(chrome);

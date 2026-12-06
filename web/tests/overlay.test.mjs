@@ -148,7 +148,7 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.doesNotMatch(debtsUi, /4,204/);
   assert.match(debtsUi, /hover:text-ink focus:text-ink/);
   const goalsUi = readFileSync(new URL("components/FinanceGoals.tsx", root), "utf8");
-  assert.match(goalsUi, /useOverlays\(\)/);
+  // Goals (FO, Dec 6) follows Bills: panels are always on, Delete is a row that asks in the shared confirm dialog.
   assert.match(goalsUi, /readOverlayHold\(search, useOverlayHolds\(\)\)/);
   assert.match(goalsUi, /OverlayPanel/);
   assert.match(goalsUi, /px-5 py-4/);
@@ -157,12 +157,11 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.match(goalsUi, /text-left text-body text-ink/);
   assert.match(goalsUi, /You are offline\./);
   assert.match(goalsUi, /Add a goal/);
-  assert.match(goalsUi, /showTarget=\{!wide\}/);
   assert.match(goalsUi, /draft\.name\.trim\(\)/);
   assert.match(goalsUi, /h-8 items-center justify-center rounded-xl bg-brand px-3\.5 text-body font-medium text-on-brand/);
   assert.match(goalsUi, /disabled:opacity-50/);
-  assert.doesNotMatch(goalsUi, /ConfirmDialog/);
-  assert.doesNotMatch(goalsUi, /Delete this goal/);
+  assert.match(goalsUi, /DeleteRow/);
+  assert.match(goalsUi, /ConfirmDialog title="Delete this goal\?"/);
   assert.doesNotMatch(goalsUi, /overlay-flag/);
   assert.doesNotMatch(goalsUi, /NEXT_PUBLIC_/);
   assert.doesNotMatch(goalsUi, /4,204/);

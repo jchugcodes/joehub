@@ -402,32 +402,45 @@ export function GrocerySkeleton() {
 }
 
 /** The monthly total, then goal cards: the ring, the name, a muted line, and saved of target. */
-export function GoalsSkeleton({ wide = false }: { wide?: boolean }) {
-  const inset = wide ? "" : "px-5";
+/** One goal row: name and saved of target, the thin progress line, a muted line, and room for the chevron. */
+function GoalBone() {
   return (
-    <div data-skeleton="goals" aria-busy="true">
-      <Line size="meta" className={inset}>
-        <TextLine height={12} width={72} />
-      </Line>
-      <div className={`mt-2.5 space-y-2.5 ${inset}`}>
-        {[0, 1, 2, 3].map((index) => (
-          <Card key={index} className="flex min-h-11 items-center gap-4 p-4">
-            <Circle size={72} />
-            <span className="min-w-0 flex-1">
-              <Line size="section">
-                <TextLine height={17} width={140} />
-              </Line>
-              <Line size="meta" className="mt-0.5">
-                <TextLine height={10} width={108} />
-              </Line>
-              <Line size="body" className="mt-1">
-                <TextLine height={13} width={168} />
-              </Line>
-            </span>
-            <span aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
-          </Card>
-        ))}
+    <li className="border-b border-line">
+      <span className="flex min-h-[72px] min-w-0 items-center gap-3 py-3">
+        <span className="min-w-0 flex-1">
+          <Line size="body">
+            <TextLine height={13} width="40%" />
+            <TextLine height={13} width={120} />
+          </Line>
+          <span className="mt-2 block h-1 rounded-full bg-line" />
+          <Line size="meta" className="mt-1.5">
+            <TextLine height={10} width="52%" />
+          </Line>
+        </span>
+        <span aria-hidden="true" className="h-4 w-4 shrink-0" />
+      </span>
+    </li>
+  );
+}
+
+/** Goals' calm layout: the monthly headline and its saved-of-target line, then one list of goal rows. */
+export function GoalsSkeleton() {
+  return (
+    <div data-skeleton="goals" aria-busy="true" className="px-5 pb-10">
+      <div className="pt-6" data-skeleton-card="headline">
+        <Line size="meta">
+          <TextLine height={12} width={96} />
+        </Line>
+        <Block height={40} width={160} className="mt-2 block" />
+        <Line size="meta" className="mt-2">
+          <TextLine height={10} width={220} />
+        </Line>
       </div>
+      <ul className="mt-6 border-t border-line">
+        {[0, 1, 2, 3].map((index) => (
+          <GoalBone key={index} />
+        ))}
+      </ul>
     </div>
   );
 }

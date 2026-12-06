@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 2, 2026
+Last updated: Dec 6, 2026
 
 ## Where things stand
 
@@ -11,11 +11,11 @@ Last updated: Dec 2, 2026
 
 ## In review
 
-- Calm Bills (FO), reworked Dec 2 from Joe: a list of recurring autopay bills with no manual paid tracking. The monthly cost and next autopay lead and match Overview's Bills row; groups by next autopay (This week, Later this month, Next month, Later); 600px column on desktop. PR #95.
+- FO Goals (PR #96): the monthly total going to goals leads, one row style with a thin progress line, details and Edit in the panel, no goal colors; the list loads in the browser with the shared skeleton.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR: Goals next, then Caps, Transactions (Overview, Spending, Accounts done; Bills in review).
+1. Finance calm-down (FO), one screen per PR: Goals in review, then Caps, Transactions (Overview, Spending, Accounts, Bills done).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -29,8 +29,8 @@ Last updated: Dec 2, 2026
 - From #86 review, still open: the overview API's unused recent/previousWeek/nextWeek fields.
 - From #87 review: versions follow PR-open order, so they can go down if PRs merge out of order.
 - FN-7 follow-ups: Hide/Show on a bucket can double-send on a quick double tap, and one bucket browser test may be flaky under load.
-- From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO.
-- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); Goals renders on the server, so switching to it waits with the old screen up; fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
+- From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO (Accounts and Goals no longer show them).
+- From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 
 ## Waiting on Joe
 
@@ -41,6 +41,7 @@ Last updated: Dec 2, 2026
 
 ## Recently done
 
+- Dec 6: calm Bills merged (PR #95, v0.95): a list of recurring autopay bills with no manual paid tap; the monthly cost and next autopay match Overview. Also fixed an Accounts Add-sheet test race (the sheet waits off-screen for a frame before sliding in). Small open: the shared sheet header puts Cancel 0.5px above the top of the screen.
 - Dec 2: small-fixes bundle merged (PR #94, v0.94): taller Notes, empty Due reads "None", Overview panels close on back, Bills uses live buckets, release workflow hardened, dead Accounts code removed. The Spending selected-row clip didn't reproduce in Chrome; ask Joe if he sees it in Safari.
 - Dec 2: calm Accounts merged (PR #93, v0.93): net worth reconciles with groups and Overview, quiet Stale with one summary line, hide errors shown in the panel, and on desktop the header sits in the 600px column so panels never cover its actions.
 - Dec 2: calm Spending merged (PR #92, v0.92): honest week total (capped vs caps, plus everything spent), one row style, Manage at the bottom. Fixed two test-timing flakes along the way (headline swipe settle, Manage row scroll). Open from review: an old bucket week bookmark without period= opens Month.

@@ -84,7 +84,9 @@ function readyExpression(path) {
   if (value.startsWith("/jobs") || value === "/finance" || value.startsWith("/finance/caps") || /\/goals\/[^/?]+/.test(value)) {
     return `document.querySelector('h1') && ${laidOut} ? 'yes' : ''`;
   }
-  return `document.querySelector("[aria-label='Finance sections'] [data-hydrated='true']") && ${laidOut} ? 'yes' : ''`;
+  // Goals loads its list in the browser (FO, Dec 6), so wait for it to land before measuring.
+  const landed = value === "/finance/goals" ? `document.querySelector("main[data-ready] [data-reveal='goals'], main[data-ready] [data-state]") && ` : "";
+  return `${landed}document.querySelector("[aria-label='Finance sections'] [data-hydrated='true']") && ${laidOut} ? 'yes' : ''`;
 }
 
 test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
@@ -112,6 +114,14 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
       accept: (response) => response.status === 200 && (response.headers.get("content-type") || "").includes("text/html"),
     });
     await waitForChrome(cdp, chrome);
+    // Signed in, so screens that load their data in the browser (Goals) show it rather than an error.
+    const logged = await fetch(`${base()}/api/session/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "synthetic", password: "synthetic", device_label: "overflow" }),
+    });
+    const setCookies = typeof logged.headers.getSetCookie === "function" ? logged.headers.getSetCookie() : [];
+    const session = (setCookies.find((row) => row.startsWith("joehub_session=")) || "").split(";", 1)[0].slice("joehub_session=".length);
     const cases = [
       ["/finance/goals", 320, 700, false],
       ["/finance/accounts", 320, 700, false],
@@ -143,6 +153,7 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
           ws.send(JSON.stringify({ id, method, params }));
         });
       await send("Page.enable");
+      if (session) await send("Network.setCookie", { name: "joehub_session", value: session, url: `${base()}/`, httpOnly: true });
       await send("Page.navigate", { url: `${base()}${path}` });
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
       let laidOut = false;
