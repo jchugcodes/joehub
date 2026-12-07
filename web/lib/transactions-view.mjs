@@ -8,7 +8,9 @@
  *
  * Rows are grouped by day, newest first. Each row is the name, the amount, and one muted line: what it
  * is (its bucket, Income, Transfer, Uncategorized), with a quiet Corrected when Joe corrected Ledger, and
- * Ledger updated when a later import disagrees with that correction. The date is the group heading, so it is not repeated on the row.
+ * Ledger updated when a later import disagrees with that correction. FN-8 adds a quiet Excluded (the row
+ * stays listed but adds nothing to spending; spendCents drops it) and how often it recurs (Monthly, …) when a bill
+ * was made from it. The date is the group heading, so it is not repeated on the row.
  */
 import { countsInTotals, money, spendCents } from "./finance.mjs";
 
@@ -60,6 +62,8 @@ function kindOf(row) {
 export function txnLine(row, hidden = new Set()) {
   const parts = [kindOf(row)];
   if (hiddenRow(row, hidden)) parts.push("Hidden");
+  if (row && row.excluded === true) parts.push("Excluded");
+  if (row && row.recurring) parts.push(row.recurring);
   if (row && row.corrected) parts.push("Corrected");
   if (hasConflict(row)) parts.push("Ledger updated");
   return parts.join(" · ");

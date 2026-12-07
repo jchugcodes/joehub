@@ -11,13 +11,12 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- Nothing open.
+- FN-8 part 2: exclude a transaction from spending, and mark it recurring (creates a linked bill on Bills).
 
 ## Up next
 
-1. FN-8 part 2: exclude from variable spending and mark as recurring.
-2. History by name.
-3. AE.
+1. History by name.
+2. AE.
 
 ## Open issues and feedback
 
