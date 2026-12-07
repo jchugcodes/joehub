@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
 import { pinAsOfScript } from "./support/as-of.mjs";
-import { pointerClick, pressLabel } from "./support/pointer.mjs";
+import { controlFinder, pointerClick, pressLabel } from "./support/pointer.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
@@ -241,6 +241,86 @@ test("review: looks good, undo, swipe, keys and Fix open the existing sheet; Can
     await pressLabel(send, evalPage, "Cancel");
     await waitFor(send, `${closed}`, "sheet closed by key");
     assert.equal(await queued(send), 2);
+    ws.close();
+  } finally {
+    await shutdown();
+  }
+});
+
+const position = "(document.querySelector('[data-review-position]')?.innerText.trim() || '')";
+const status = "(document.querySelector('[data-review-status]')?.innerText.replace(/\\s+/g, ' ').trim() || '')";
+const cardBox = "(() => { const b = document.querySelector('[data-review-card]').getBoundingClientRect(); return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width }); })()";
+const hint = "(document.querySelector('[data-review-hint]') ? 'shown' : 'gone')";
+const cardAtRest = `(!document.querySelector('[data-review-card]').style.transform && ${still}) ? 'yes' : ''`;
+
+async function drag(send, from, steps, release = true) {
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from.x, y: from.y });
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: from.x, y: from.y, button: "left", clickCount: 1 });
+  for (const step of steps) {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from.x + step, y: from.y, button: "left" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  if (release) await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: from.x + steps[steps.length - 1], y: from.y, button: "left", clickCount: 1 });
+}
+
+test("review: swipe tracks the finger, shows direction, confirms with Undo, and teaches itself once", { timeout: 240000, skip }, async () => {
+  const cookie = await boot();
+  try {
+    const { send, ws } = await attach(cookie);
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
+    await showsCard(send, "fin-shell", 2);
+
+    // First use: the hint, the buttons, "1 of 2", and a card peeking underneath.
+    assert.equal(await evalPage(send, "document.querySelector('[data-review-hint]')?.innerText.trim() || ''"), "Swipe right if it looks right, left to fix it.");
+    assert.equal(await evalPage(send, position), "1 of 2");
+    assert.equal(await evalPage(send, "document.querySelector('[data-review-peek]') ? 'yes' : ''"), "yes");
+    await onScreen(send, controlFinder("Looks good"), "Looks good button");
+    await onScreen(send, controlFinder("Fix"), "Fix button");
+
+    // A short drag follows the finger, shows the direction, tilts a little, and springs back marking nothing.
+    let at = JSON.parse(await evalPage(send, cardBox));
+    await drag(send, at, [10, 20, 30], false);
+    await waitFor(send, "document.querySelector('[data-review-card]').style.transform.includes('translate3d(30px') ? 'yes' : ''", "card follows the finger");
+    const tint = JSON.parse(await evalPage(send, "JSON.stringify({ good: Number(document.querySelector('[data-review-tint=good]').style.opacity), fix: Number(document.querySelector('[data-review-tint=fix]').style.opacity), transform: document.querySelector('[data-review-card]').style.transform })"));
+    assert.ok(tint.good > 0 && tint.good < 1 && tint.fix === 0, `right tint ${JSON.stringify(tint)}`);
+    const tilt = Number(/rotate\((-?[\d.]+)deg/.exec(tint.transform)?.[1]);
+    assert.ok(tilt > 0 && tilt <= 6, `tilt ${tilt}`);
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x + 30, y: at.y, button: "left", clickCount: 1 });
+    await waitFor(send, cardAtRest, "spring back");
+    assert.equal(await evalPage(send, topCard), "fin-shell");
+    assert.equal(await evalPage(send, count), "2 to review");
+    assert.equal(await evalPage(send, status), "");
+    assert.equal(await queued(send), 2);
+
+    // Dragging left shows Fix, not Looks good, and also springs back when short.
+    at = JSON.parse(await evalPage(send, cardBox));
+    await drag(send, at, [-10, -25], false);
+    await waitFor(send, "Number(document.querySelector('[data-review-tint=fix]').style.opacity) > 0 ? 'yes' : ''", "fix tint");
+    assert.equal(await evalPage(send, "document.querySelector('[data-review-tint=good]').style.opacity"), "0");
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x - 25, y: at.y, button: "left", clickCount: 1 });
+    await waitFor(send, cardAtRest, "spring back left");
+    assert.equal(await queued(send), 2);
+    assert.equal(await evalPage(send, hint), "shown");
+
+    // A drag past the threshold marks it reviewed and says so, with Undo; the hint is gone and the count moves on.
+    at = JSON.parse(await evalPage(send, cardBox));
+    await drag(send, at, [40, 90, 150]);
+    await showsCard(send, "fin-payroll", 1);
+    assert.match(String(await evalPage(send, status)), /^Marked reviewed: Shell \(example\) .*22\.18.*Undo$/);
+    assert.equal(await evalPage(send, position), "2 of 2");
+    assert.equal(await evalPage(send, hint), "gone");
+    assert.equal(await queued(send), 1);
+
+    // The hint stays gone after a reload. Undo on the confirmation brings the card back.
+    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
+    await showsCard(send, "fin-payroll", 1);
+    assert.equal(await evalPage(send, hint), "gone");
+    await pressLabel(send, evalPage, "Looks good");
+    await waitFor(send, `${status}.startsWith('Marked reviewed: ') ? 'yes' : ''`, "confirmation");
+    await pressLabel(send, evalPage, "Undo");
+    await showsCard(send, "fin-payroll", 1);
+    assert.equal(await evalPage(send, status), "");
     ws.close();
   } finally {
     await shutdown();
