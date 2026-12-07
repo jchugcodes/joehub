@@ -24,7 +24,7 @@ Last updated: Dec 7, 2026
 
 ## Up next
 
-Batch 4: Debts go-live (waiting on Joe to confirm loan and card balances are current). After that: Archer's write path for Investments (save functions, then turn on `JOEHUB_SHOW_INVESTMENTS` once real data is in).
+Proposed batch 5 (waiting on Joe's OK): 1) Debts in Accounts: Loans, Cards and Owed groups with detail on tap, retire the hidden Debts page (SA change); 2) Installments and schedules on Bills: every 2 weeks, ends after N payments or on a date, link to an Owed debt (BB change); 3) Payoff plans from the Debt total (SB). Later: Archer's write path for Investments; Turso cutover (needs Joe's account).
 
 ## Open issues and feedback
 
