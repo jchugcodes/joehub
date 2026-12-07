@@ -12,6 +12,7 @@ import { readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { CategoryMark } from "./CategoryMark";
 import { type CategoryDetail } from "./FinanceCategory";
+import { FinanceCompare } from "./FinanceCompare";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
 import { useOverlayHolds, useOverlays, useProductionNav, useSkeletonHolds, useSkeletons } from "./LivePages";
@@ -193,6 +194,7 @@ export function FinanceSpending() {
   const [panelTxn, setPanelTxn] = useState("");
   const [buckets, setBuckets] = useState<Bucket[]>([]);
   const [bucketsOpen, setBucketsOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [bucketMode, setBucketMode] = useState<"list" | "add" | "rename">("list");
   const [bucketSlug, setBucketSlug] = useState("");
   const [bucketName, setBucketName] = useState("");
@@ -855,6 +857,13 @@ export function FinanceSpending() {
     </OverlayPanel>
   );
 
+  const comparePanel = (panelWide: boolean) => (
+    <OverlayPanel wide={panelWide} title="Compare" onClose={() => setCompareOpen(false)}>
+      <FinanceCompare key={period} period={period} startAnchor={period === "week" && isRealYmd(weekParam) ? weekStart(weekParam) : ""} asOf={asOf} />
+    </OverlayPanel>
+  );
+  const comparing = overlayOn && compareOpen && !selectedId && !bucketsOpen && !capsOpen && !cat && !budgetsOpen;
+
   const detail = selected ? (
     <>
       <p className={`text-title font-medium tabular-nums ${selected.amountCents > 0 ? "text-gain" : "text-ink"}`}>{txnMoney(selected.amountCents)}</p>
@@ -1279,6 +1288,17 @@ export function FinanceSpending() {
     );
   };
 
+  const compareRow = overlayOn ? (
+    <li className="border-b border-line">
+      <button type="button" data-open-compare="true" className="flex min-h-[64px] w-full items-center gap-3 py-3 text-left text-ink transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={() => setCompareOpen(true)}>
+        <span className="min-w-0 flex-1">
+          <span className="block text-body text-ink">Compare</span>
+          <span className="mt-0.5 block text-meta text-muted">{period === "week" ? "This week against the one before" : "This month against earlier months"}</span>
+        </span>
+        <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+      </button>
+    </li>
+  ) : null;
   const manageRow = (
     <li className="border-b border-line">
       <button type="button" data-open-buckets="true" aria-label="Manage buckets" className="flex min-h-[64px] w-full items-center gap-3 py-3 text-left text-ink transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={openBuckets}>
@@ -1312,7 +1332,7 @@ export function FinanceSpending() {
       <div className="mt-3">
         <FinanceTabs />
       </div>
-      <div className={wide && overlayOn && (selectedId || cat || budgetsOpen || bucketsOpen || (capsOpen && showBody)) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+      <div className={wide && overlayOn && (selectedId || cat || budgetsOpen || bucketsOpen || comparing || (capsOpen && showBody)) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
         <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
           <div data-period-track="true" className="mx-5 mt-4 grid h-11 grid-cols-2 rounded-full border border-line bg-surface p-1" role="group" aria-label="Budget period">
             {(["week", "month"] as const).map((item) => (
@@ -1415,6 +1435,7 @@ export function FinanceSpending() {
                             <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
                           </Link>
                         </li>
+                        {compareRow}
                         {manageRow}
                       </ul>
                     </>
@@ -1427,7 +1448,7 @@ export function FinanceSpending() {
                       ) : (
                         <p className="py-16 text-center text-body" data-state="empty">No spending this month.</p>
                       )}
-                      <ul className={rows.length ? "" : "border-t border-line"}>{manageRow}</ul>
+                      <ul className={rows.length ? "" : "border-t border-line"}>{compareRow}{manageRow}</ul>
                       {rows.length ? (
                         <section className="mt-8" data-list-spent={listSpent}>
                           <h2 className="flex items-baseline justify-between gap-3 text-meta text-muted">
@@ -1477,11 +1498,13 @@ export function FinanceSpending() {
         {overlayOn && wide && !selectedId && bucketsOpen ? bucketPanel(true) : null}
         {overlayOn && wide && !selectedId && !bucketsOpen && capsOpen && showBody ? capsPanel(true) : null}
         {overlayOn && wide && !selectedId && !bucketsOpen && !capsOpen && (cat || budgetsOpen) ? categoryPanel(true) : null}
+        {wide && comparing ? comparePanel(true) : null}
       </div>
       {overlayOn && !wide && selectedId ? panel(false) : null}
       {overlayOn && !wide && !selectedId && bucketsOpen ? bucketPanel(false) : null}
       {overlayOn && !wide && !selectedId && !bucketsOpen && capsOpen && showBody ? capsPanel(false) : null}
       {overlayOn && !wide && !selectedId && !bucketsOpen && !capsOpen && (cat || budgetsOpen) ? categoryPanel(false) : null}
+      {!wide && comparing ? comparePanel(false) : null}
       {removeSlug ? (
         <div ref={confirmRef} data-remove-dialog="true">
           <ConfirmDialog

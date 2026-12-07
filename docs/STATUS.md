@@ -11,11 +11,11 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- PR #102, FE search and filter transactions: a search field and Bucket/Kind filters on Transactions, across all time, grouped by month; empty state clears in one tap. Waiting for Joe's look at the preview.
+- FF compare periods: a Compare row on Spending's Week and Month opens a panel with this period against the previous one (months also last year), totals and per-bucket changes, "No data" where nothing is recorded. Waiting for Joe's look at the preview.
 
 ## Up next
 
-Batch 2: FE search (in review, #102), then FF compare periods, then FI swipe review. Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
+FI swipe review. Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
 
 ## Open issues and feedback
 
@@ -43,6 +43,7 @@ Batch 2: FE search (in review, #102), then FF compare periods, then FI swipe rev
 
 ## Recently done
 
+- Dec 7: search and filter merged (PR #102, v0.102): search across all time plus Bucket and Kind filters on Transactions.
 - Dec 7: group and hide accounts merged (PR #101, v0.101): own groups, student loans start grouped by account type, hiding a group drops it from every net worth, cash and debt total. Review caught a one-member-group save bug, fixed before merge. Open: a group's panel isn't in the URL; hiding steps the chart on that day.
 - Dec 7: history by name merged (PR #100, v0.100): a transaction's panel shows a 12-month spend chart and every transaction under that name, by month; Spending's week rows show Excluded.
 - Dec 7: FN-8 part 2 merged (PR #99, v0.99): exclude from spending (the row stays listed, adds nothing to any total) and make recurring (creates a bill on Bills seeded from the transaction).

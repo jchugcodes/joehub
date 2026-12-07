@@ -27,6 +27,7 @@ import {
   accountsSnapshot,
   bucketsSnapshot,
   categoriesSnapshot,
+  comparePeriods,
 } from "./finance.mjs";
 import { StoreError } from "./store-upstash.mjs";
 
@@ -438,6 +439,10 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     async financeCategories(now, period, week = "") {
       const current = await state();
       return categoriesSnapshot(current.transactions, now, period, current.caps, current.categories, current.budgetsSaved, week);
+    },
+    async financeCompare(now, period, anchor = "") {
+      const current = await state();
+      return comparePeriods(current.transactions, now, period, anchor, current.caps, current.categories, current.budgetsSaved);
     },
     async financeSpendingMonth(now, month = "") {
       const current = await state();
