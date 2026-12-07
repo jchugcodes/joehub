@@ -1,4 +1,6 @@
 import { loadFixtures } from "./fixtures.mjs";
+import { exportRange, transactionsCsv } from "./csv-export.mjs";
+import { detroitYmd } from "./finance.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import { forecastCashflow } from "./forecast.mjs";
 import {
@@ -858,6 +860,23 @@ export async function handleFinanceTransactions(headers, env, store, limiter, no
     return await store.financeTransactions(query.now, query.week, query.accountId, query.name, query.filters);
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+/** FH: every transaction as CSV (read-only). A success carries `csv` and `filename`; a failure is the usual JSON result. */
+export async function handleFinanceExport(headers, env, store, limiter, now, ip, url = "") {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  const range = exportRange(url ? new URL(url).searchParams : new URLSearchParams());
+  if (range.error) return { status: 400, body: { detail: range.error, field: range.field } };
+  try {
+    if (!store || typeof store.financeBundle !== "function") return { status: 503, body: { detail: "unavailable" } };
+    const bundle = await store.financeBundle();
+    const csv = transactionsCsv(bundle.transactions, bundle.manualAccounts, { from: range.from, to: range.to, categories: bundle.categories });
+    return { status: 200, csv, filename: `joehub-transactions-${detroitYmd(now)}.csv` };
+  } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
 }

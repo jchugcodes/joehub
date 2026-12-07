@@ -2597,6 +2597,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (accountId && !knownIds().has(accountId)) return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
     return transactionsForWeek(rows, now, week, accountId, categoryRows, name, filters);
   };
+  store.financeBundle = async () => ({ transactions: rows, categories: categoryRows, manualAccounts });
   store.financeTransaction = async (id) => {
     const row = rows.find((item) => item.id === id);
     return row ? { status: 200, body: presentTransaction(row, categoryRows) } : { status: 404, body: { detail: "That transaction is not here." } };

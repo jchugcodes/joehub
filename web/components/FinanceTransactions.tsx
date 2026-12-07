@@ -1,5 +1,6 @@
 "use client";
 
+import { ExportCsv } from "./ExportCsv";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { cadence, billDay, nextAutopay } from "../lib/bills-view.mjs";
@@ -1089,6 +1090,7 @@ export function FinanceTransactions() {
                   )}
                 </div>
               )}
+              <ExportCsv offline={offline} />
             </div>
           ) : null}
         </div>
