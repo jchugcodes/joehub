@@ -15,7 +15,7 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 7. **Accuracy is shown by things adding up.** Prefer a total that visibly reconciles ("$2,350 in · $1,126 spent = +$1,224") over more numbers. A row's figure matches the screen it opens.
 8. **No control that does nothing.** If a row can't go anywhere, it has no chevron. Unfinished features stay hidden.
 9. **Keep the machinery.** Loading skeletons, empty and error states with retry, offline banners, dark mode, and the production gates in `web/lib/live-pages.mjs` stay as they are.
-10. **One column width on desktop.** Overview, Spending, Accounts, Bills, and Goals are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. The other screens still use the full width and converge on this rule as each is rebuilt.
+10. **One column width on desktop.** Overview, Spending (with its caps sheet), Accounts, Bills, and Goals are a single column up to 600px wide, with panels opening to their right; the header and its action (Settings, Edit caps or budgets, Add) sit in that column too, so an open panel never covers them. The other screens still use the full width and converge on this rule as each is rebuilt.
 
 ## Screen by screen
 
@@ -67,8 +67,15 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Behind a tap: the goal's panel with the ring (ink, no color), saved of target, the facts (Monthly, Target date, Status, Type, In account) and the note; Edit in the panel header. Edit puts Saved first, since adding to a goal is the most common change; Delete is the warn row at the bottom and asks in the shared dialog. Add stays in the header.
 - Gone: the per-goal cards, the colored rings on the list, the "$740 / mo" label, and the desktop card beside the list. The stored goal colors remain in the data but no screen shows them, so none of them clash with gain green.
 
-**Caps and categories**
-- Caps editing becomes part of Spending's week view instead of a separate page. Since Nov 30, the caps page opened from Spending returns to Spending's week view; opened anywhere else, it returns to Overview.
+**Caps** (rebuilt Dec 6, FO)
+- Answers "how is my week's money split?" There is no separate caps page any more: Edit caps, the week view's one header action (in the 600px column on desktop), opens a "Weekly caps" sheet over Spending's week, and the sheet opens to the column's right on desktop. `/finance/caps` redirects there (`period=week&edit=caps`, keeping the week and asOf), and the open sheet lives in the URL, so back closes it.
+- Top: one lead in the sheet: a muted "Each week" label, the caps total ("$390"), and one muted line, "6 buckets · move money between them". The caps are one envelope (the server keeps the total), so this is the same figure Spending's week headline ("of $390 caps") and Overview's This week row compare against. A hidden bucket keeps its cap but counts on neither screen, so then the line says what hidden buckets hold ("6 buckets · $120 in hidden buckets"), and shown plus hidden is the total (`web/lib/caps-view.mjs`).
+- While Joe types, the same line reconciles the draft: "$380 placed · $10 left to place", or "$400 placed · $10 over" in warn. A save that doesn't balance gets the server's "That total has to stay $390."; a field that can't be read is named before anything is sent.
+- One kind of row: the bucket's name (with a muted Hidden), and its cap in a right-aligned field, over hairlines. A $0 cap shows blank. No category colors. The rows are every bucket in the envelope, from the buckets API (which now carries each bucket's weekly cap), not a fixed list, so hidden buckets are included and saves send every cap. A bucket added later has no cap; the sheet says so.
+- Save closes the sheet and the week shows the new caps. Cancel, Close, back, and Escape leave it unsaved. Empty: "No buckets have a weekly cap." Offline: fields and Save are off, with the offline note.
+- Manage buckets (Hide, Rename, Remove, Add) is unchanged, except that Hide/Show now waits for its answer, so a quick double tap sends one change.
+
+**Categories**
 - The category drill keeps its panel; its title card becomes a plain headline.
 
 **Transactions** (no tab of its own; reached from Overview's Transactions row and from a bucket's transaction list)

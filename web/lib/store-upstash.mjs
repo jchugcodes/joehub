@@ -865,7 +865,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeBuckets(now = Date.now()) {
       const state = await this.financeBundle();
-      return bucketsSnapshot(state.categories, state.transactions, now);
+      return bucketsSnapshot(state.categories, state.transactions, now, state.caps);
     },
     async financeCreateCategory(body, key = "") {
       const state = await this.financeBundle();

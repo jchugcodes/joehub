@@ -439,7 +439,7 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     },
     async financeBuckets(now = Date.now()) {
       const current = await state();
-      return bucketsSnapshot(current.categories, current.transactions, now);
+      return bucketsSnapshot(current.categories, current.transactions, now, current.caps);
     },
     async financeAccounts(now = Date.now(), options = {}) {
       const current = await state();

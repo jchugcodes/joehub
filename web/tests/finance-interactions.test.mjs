@@ -9,6 +9,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
 const skip = chromeBin ? false : "google-chrome is not installed";
 const AS_OF = "2026-11-10T15:00:00-05:00";
+// The caps sheet is up and still: open, no finite animation running, the sheet on screen, and the fields filled.
+const capsSettled = `(() => { const panel = document.querySelector("[data-overlay='panel'][data-state='open'][data-sheet]"); if (!panel || !document.querySelector("[data-caps='sheet']") || !document.getElementById('cap-dining-out')?.value) return ""; if (document.getAnimations().some((animation) => animation.playState === "running" && animation.effect && animation.effect.getTiming().iterations !== Infinity)) return ""; const box = panel.getBoundingClientRect(); return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : ""; })()`;
 const panelSettled = `(() => { const panel = document.querySelector("[data-overlay='panel'][data-state='open']"); if (!panel) return ""; const box = panel.getBoundingClientRect(); return box.width > 200 && box.right <= window.innerWidth + 2 && Math.abs(new DOMMatrix(getComputedStyle(panel).transform).m41) < 1 ? "yes" : ""; })()`;
 
 let port = 0;
@@ -230,12 +232,14 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await waitFor(send, "document.body.innerText.includes('Emergency fund') && document.body.innerText.includes('$8,400') ? 'yes' : ''", `goals ${width}`);
       await pointerClick(send, evalPage, "document.querySelector(\"a[href='/finance/goals/emergency-fund']\")");
       await waitFor(send, "document.body.innerText.includes('Emergency savings') && document.body.innerText.includes('$220') ? 'yes' : ''", `goal ${width}`);
-      // Edit caps lives on Spending's week view now (checked in its own test); open the caps page directly to stay under the API rate limit.
+      // Caps are a sheet over Spending's week view (FO, Dec 6); the old caps link opens it there, keeping the week.
       await navigateTo(send, `${base()}/finance/caps?asOf=${encodeURIComponent(AS_OF)}&week=2026-11-09`);
-      await waitFor(send, "document.getElementById('cap-dining-out')?.value ? 'yes' : ''", `caps form ${width}`);
-      const capsBack = String(await evalPage(send, "document.querySelector(\"[aria-label='Back to overview']\")?.getAttribute('href') || ''"));
-      assert.match(capsBack, /^\/finance\?asOf=/);
-      assert.doesNotMatch(capsBack, /week=/);
+      await waitFor(send, capsSettled, `caps sheet ${width}`);
+      assert.equal(await evalPage(send, "location.pathname"), "/finance/spending");
+      const capsSearch = new URLSearchParams(String(await evalPage(send, "location.search")));
+      assert.equal(capsSearch.get("period"), "week");
+      assert.equal(capsSearch.get("edit"), "caps");
+      assert.equal(capsSearch.get("week"), "2026-11-09");
       const diningNow = Number(await evalPage(send, "document.getElementById('cap-dining-out').value"));
       const groceriesNow = Number(await evalPage(send, "document.getElementById('cap-groceries').value"));
       const movedDining = String(diningNow - 10);
@@ -244,11 +248,12 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await replaceCap(send, "cap-groceries", movedGroceries);
       await pressLabel(send, evalPage, "Save");
       const over = `$${92 - Number(movedDining)} over`;
-      await waitFor(send, `document.body.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `saved ${width}`);
-      await reloadPage(send);
-      await waitFor(send, `document.querySelector('[data-row="week"]')?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `reloaded ${width}`);
+      // Save closes the sheet on Spending's week, which now shows the new cap; Overview's This week row agrees.
+      await waitFor(send, `!document.querySelector('[data-caps]') && !location.search.includes('edit=') && document.querySelector("[data-rows='capped']")?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `saved ${width}`);
+      await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
+      await waitFor(send, `document.querySelector('[data-row="week"]')?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `overview after save ${width}`);
       await navigateTo(send, `${base()}/finance/caps?asOf=${encodeURIComponent(AS_OF)}&week=2026-11-09`);
-      await waitFor(send, "document.getElementById('cap-dining-out')?.value ? 'yes' : ''", `caps again ${width}`);
+      await waitFor(send, capsSettled, `caps again ${width}`);
       await replaceCap(send, "cap-dining-out", String(Number(movedDining) + 20));
       await pressLabel(send, evalPage, "Save");
       await waitFor(send, "document.body.innerText.includes('That total has to stay $390.') ? 'yes' : ''", `over move ${width}`);
@@ -259,7 +264,8 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await pressLabel(send, evalPage, "Save");
       await waitFor(send, "document.body.innerText.includes('Can’t be negative.') ? 'yes' : ''", `negative ${width}`);
       await pressLabel(send, evalPage, "Cancel");
-      await waitFor(send, `document.body.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `cancel ${width}`);
+      await waitFor(send, `!document.querySelector('[data-caps]') && location.pathname === '/finance/spending' && !location.search.includes('edit=') && document.querySelector("[data-rows='capped']")?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `cancel ${width}`);
+      await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
       await waitFor(send, "document.querySelector('[data-ready=\"true\"]') && document.body.innerText.includes('Dining Out') ? 'yes' : ''", `overview again ${width}`);
       await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
       await evalPage(send, "window.dispatchEvent(new Event('offline')); 'yes'");
@@ -567,12 +573,12 @@ test("overview ignores a week link, bills refresh on a later refresh, and spendi
     await pressLabel(send, evalPage, "Next week");
     await waitFor(send, "document.querySelector('[data-week=\"2026-11-09\"]') && document.body.innerText.includes('This week') ? 'yes' : ''", "back to this week");
 
-    // Caps opened from Spending returns to Spending, not to Overview.
+    // Edit caps opens its sheet over the week view, and Cancel leaves the week view as it was.
     await pressLabel(send, evalPage, "Edit caps");
-    await waitFor(send, "document.getElementById('cap-dining-out')?.value ? 'yes' : ''", "caps from spending");
-    assert.match(String(await evalPage(send, "document.querySelector(\"[aria-label='Back to Spending']\")?.getAttribute('href') || ''")), /^\/finance\/spending\?.*period=week/);
+    await waitFor(send, capsSettled, "caps from spending");
+    assert.match(String(await evalPage(send, "location.search")), /(^\?|&)edit=caps(&|$)/);
     await pressLabel(send, evalPage, "Cancel");
-    await waitFor(send, "location.pathname === '/finance/spending' && document.querySelector('[data-period-option=\"week\"]')?.getAttribute('aria-pressed') === 'true' ? 'yes' : ''", "caps back to spending");
+    await waitFor(send, "!document.querySelector('[data-caps]') && location.pathname === '/finance/spending' && !location.search.includes('edit=') && document.querySelector('[data-week=\"2026-11-09\"]') && document.querySelector('[data-period-option=\"week\"]')?.getAttribute('aria-pressed') === 'true' ? 'yes' : ''", "caps back to spending");
     ws.close();
   } finally {
     await stopProcess(chrome);

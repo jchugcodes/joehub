@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, hiddenBucketsLabel, isRealYmd, money, removeBucketDetail, spendCents, weekLabel, weekStart } from "../lib/finance.mjs";
 import { showMonthBudget } from "../lib/live-pages.mjs";
+import { capField, capsDraftLine, capsPayload, capsView } from "../lib/caps-view.mjs";
 import { categoryBar, OVER_FILL } from "../lib/spending-bars.mjs";
 import { weekSplit, weekTotalLine } from "../lib/spending-week.mjs";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
@@ -60,6 +61,8 @@ type Bucket = {
   name: string;
   color?: string;
   hidden: boolean;
+  /** The bucket's weekly cap when it is in the caps envelope, else null. */
+  weeklyCapCents?: number | null;
   spentCents?: number;
   movedCents?: number;
 };
@@ -154,6 +157,8 @@ export function FinanceSpending() {
   const explicitPeriod = search.get("period");
   const weekParam = search.get("week") || "";
   const period = explicitPeriod === "week" ? "week" : "month";
+  // Edit caps is a sheet over the week view, kept in the URL so /finance/caps can open it and back closes it.
+  const capsOpen = period === "week" && search.get("edit") === "caps";
   const production = useProductionNav();
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
@@ -192,6 +197,15 @@ export function FinanceSpending() {
   const [bucketError, setBucketError] = useState("");
   const [bucketSaving, setBucketSaving] = useState(false);
   const [removeSlug, setRemoveSlug] = useState("");
+  // Hide/Show waits for its answer; a second tap on the same bucket meanwhile does nothing (no double send).
+  const [hiding, setHiding] = useState<Set<string>>(() => new Set());
+  const hidingRef = useRef<Set<string>>(new Set());
+  const [capFields, setCapFields] = useState<Record<string, string>>({});
+  const [capsError, setCapsError] = useState("");
+  const [capsField, setCapsField] = useState("");
+  const [capsSaving, setCapsSaving] = useState(false);
+  const capsSeeded = useRef(false);
+  const capsIdem = useRef("");
   const idempotency = useRef("");
   const bucketIdem = useRef("");
   const confirmRef = useRef<HTMLDivElement>(null);
@@ -539,6 +553,9 @@ export function FinanceSpending() {
   }
 
   async function setHidden(slug: string, hidden: boolean) {
+    if (hidingRef.current.has(slug)) return;
+    hidingRef.current.add(slug);
+    setHiding(new Set(hidingRef.current));
     setBucketError("");
     try {
       const response = await fetch(categoryUrl(slug), {
@@ -554,6 +571,9 @@ export function FinanceSpending() {
       await load();
     } catch {
       setBucketError("Couldn’t save.");
+    } finally {
+      hidingRef.current.delete(slug);
+      setHiding(new Set(hidingRef.current));
     }
   }
 
@@ -612,6 +632,83 @@ export function FinanceSpending() {
     }
   }
 
+  const caps = capsView(buckets);
+  const capsLine = capsDraftLine(caps, capFields);
+
+  // Fill the fields once per opening, from the caps the buckets came with (hidden buckets included).
+  useEffect(() => {
+    if (!capsOpen) {
+      capsSeeded.current = false;
+      return;
+    }
+    if (capsSeeded.current || !snapshot || !buckets.length) return;
+    capsSeeded.current = true;
+    const next: Record<string, string> = {};
+    for (const bucket of capsView(buckets).rows) next[bucket.slug] = capField(bucket.weeklyCapCents ?? 0);
+    setCapFields(next);
+    setCapsError("");
+    setCapsField("");
+  }, [capsOpen, snapshot, buckets]);
+
+  function openCaps() {
+    if (!snapshot || panelOffline) return;
+    setBucketsOpen(false);
+    setPanelTxn("");
+    go((next) => {
+      next.set("edit", "caps");
+      next.delete("cat");
+      next.delete("txn");
+    });
+  }
+
+  function closeCaps() {
+    if (capsSaving) return;
+    setCapsError("");
+    setCapsField("");
+    const next = new URLSearchParams(window.location.search);
+    next.delete("edit");
+    const query = next.toString();
+    router.replace(query ? `/finance/spending?${query}` : "/finance/spending", { scroll: false });
+  }
+
+  async function saveCaps(event: FormEvent) {
+    event.preventDefault();
+    if (capsSaving || panelOffline) return;
+    const payload = capsPayload(caps, capFields);
+    if (!payload.ok) {
+      setCapsError(payload.detail || "Enter an amount.");
+      setCapsField(payload.field || "");
+      document.getElementById(`cap-${payload.field}`)?.focus();
+      return;
+    }
+    setCapsSaving(true);
+    setCapsError("");
+    try {
+      const response = await fetch("/api/finance/caps", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "idempotency-key": capsIdem.current || (capsIdem.current = crypto.randomUUID()) },
+        body: JSON.stringify({ caps: payload.caps }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { detail?: string; field?: string };
+      if (!response.ok) {
+        setCapsError(body.detail || "Couldn’t save.");
+        setCapsField(body.field || "");
+        if (body.field) document.getElementById(`cap-${body.field}`)?.focus();
+        return;
+      }
+      capsIdem.current = "";
+      await load();
+      const next = new URLSearchParams(window.location.search);
+      next.delete("edit");
+      const query = next.toString();
+      router.replace(query ? `/finance/spending?${query}` : "/finance/spending", { scroll: false });
+    } catch {
+      setCapsError("Couldn’t save.");
+    } finally {
+      setCapsSaving(false);
+    }
+  }
+
   async function saveBudgets(event: FormEvent) {
     event.preventDefault();
     if (budgetSaving) return;
@@ -658,7 +755,7 @@ export function FinanceSpending() {
   const budgetForm = (
     <form id="budget-form" onSubmit={saveBudgets}>
       <p className="text-meta text-muted">Estimates come from the weekly cap. Saving them is the monthly plan.</p>
-      {budgetError ? <p className="mt-3 text-body text-finance-dining">{budgetError}</p> : null}
+      {budgetError ? <p className="mt-3 text-body text-warn">{budgetError}</p> : null}
       <div className="mt-4 space-y-3">
         {budgetRows.map((item) => (
           <label key={item.slug} className="block" htmlFor={`budget-${item.slug}`}>
@@ -897,7 +994,7 @@ export function FinanceSpending() {
         />
       </label>
       {error ? (
-        <p role="alert" className="text-body text-finance-dining">
+        <p role="alert" className="text-body text-warn">
           {error}
         </p>
       ) : null}
@@ -977,7 +1074,7 @@ export function FinanceSpending() {
       }
     >
       <div className="min-w-0 px-5 py-4" data-buckets={bucketMode}>
-        {bucketError ? <p role="alert" className="mb-3 text-body text-finance-dining">{bucketError}</p> : null}
+        {bucketError ? <p role="alert" className="mb-3 text-body text-warn">{bucketError}</p> : null}
         {bucketMode === "list" ? (
           <ul>
             {buckets.map((item) => (
@@ -987,7 +1084,7 @@ export function FinanceSpending() {
                   {item.hidden ? <span className="shrink-0 text-meta text-muted">Hidden</span> : null}
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  <button type="button" data-bucket-action="hide" className="inline-flex h-11 min-w-11 items-center px-2 text-body text-ink" onClick={() => void setHidden(item.slug, !item.hidden)}>
+                  <button type="button" data-bucket-action="hide" aria-busy={hiding.has(item.slug) || undefined} disabled={hiding.has(item.slug) || panelOffline} className="inline-flex h-11 min-w-11 items-center px-2 text-body text-ink disabled:opacity-50" onClick={() => void setHidden(item.slug, !item.hidden)}>
                     {item.hidden ? "Show" : "Hide"}
                   </button>
                   <button type="button" data-bucket-action="rename" className="inline-flex h-11 min-w-11 items-center px-2 text-body text-ink" onClick={() => { setBucketSlug(item.slug); setBucketName(item.name); setBucketError(""); setBucketMode("rename"); }}>
@@ -1030,11 +1127,78 @@ export function FinanceSpending() {
     </OverlayPanel>
   );
 
-  const capsQuery = new URLSearchParams();
-  if (asOf) capsQuery.set("asOf", asOf);
-  if (weekParam) capsQuery.set("week", weekParam);
-  capsQuery.set("from", "spending");
-  const capsHref = `/finance/caps?${capsQuery.toString()}`;
+  const capsPanel = (panelWide: boolean) => (
+    <OverlayPanel
+      wide={panelWide}
+      title="Weekly caps"
+      onClose={closeCaps}
+      form
+      slim
+      sheet
+      action={
+        caps.count ? (
+          <button type="submit" form="caps-form" disabled={capsSaving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+            <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{capsSaving ? "Saving…" : "Save"}</span>
+          </button>
+        ) : null
+      }
+    >
+      <div className="min-w-0 px-5 py-4" data-caps="sheet">
+        {caps.count ? (
+          <form id="caps-form" onSubmit={saveCaps}>
+            <section data-caps-total={caps.totalCents} data-caps-shown={caps.shownCents} data-caps-draft={capsLine.draftCents}>
+              <p className="text-meta text-muted">Each week</p>
+              <p className="mt-1 text-title font-medium tabular-nums">{money(caps.totalCents)}</p>
+              <p className="mt-1 text-meta" data-caps-line={capsLine.tone} style={capsLine.tone === "over" ? { color: "var(--chart-negative)" } : undefined}>
+                <span className={capsLine.tone === "over" ? "" : "text-muted"}>{capsLine.text}</span>
+              </p>
+            </section>
+            {capsError ? <p role="alert" className="mt-3 text-body text-warn">{capsError}</p> : null}
+            <ul className="mt-4 border-t border-line">
+              {caps.rows.map((bucket) => (
+                <li key={bucket.slug} className="border-b border-line" data-cap={bucket.slug}>
+                  <label className="flex min-h-[56px] items-center gap-3 py-2" htmlFor={`cap-${bucket.slug}`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body text-ink">{bucket.name}</span>
+                      {bucket.hidden ? <span className="block text-meta text-muted">Hidden</span> : null}
+                    </span>
+                    <span className="relative w-28 shrink-0">
+                      <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-muted">$</span>
+                      <input
+                        id={`cap-${bucket.slug}`}
+                        inputMode="decimal"
+                        enterKeyHint="done"
+                        autoComplete="off"
+                        placeholder="0"
+                        value={capFields[bucket.slug] ?? ""}
+                        disabled={panelOffline}
+                        aria-invalid={capsField === bucket.slug}
+                        className="h-11 w-full min-w-0 rounded-xl border border-line bg-page pl-6 pr-3 text-right text-base tabular-nums outline-none focus:border-2 focus:border-ink aria-[invalid=true]:border-warn"
+                        onChange={(event) => {
+                          setCapFields((current) => ({ ...current, [bucket.slug]: event.target.value }));
+                          setCapsField("");
+                          setCapsError("");
+                        }}
+                      />
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-meta text-muted">The total stays {money(caps.totalCents)}. A new bucket has no cap.</p>
+          </form>
+        ) : (
+          <p className="py-10 text-center text-body text-muted" data-state="empty">No buckets have a weekly cap.</p>
+        )}
+        {panelOffline ? (
+          <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+            You are offline.
+          </p>
+        ) : null}
+      </div>
+    </OverlayPanel>
+  );
+
   // Week arrows work from the week in the URL, not the last week that loaded, so they never go dead mid-step.
   const thisWeek = snapshot?.thisWeek || (snapshot?.nextWeek === null && snapshot?.weekStart ? snapshot.weekStart : "");
   const urlWeek = isRealYmd(weekParam) ? weekStart(weekParam) : "";
@@ -1138,19 +1302,19 @@ export function FinanceSpending() {
             Edit budgets
           </button>
         ) : (
-          <Link href={capsHref} className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-accent">
+          <button type="button" data-open-caps="true" className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-accent transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={openCaps}>
             Edit caps
-          </Link>
+          </button>
         )}
       </header>
       <div className="mt-3">
         <FinanceTabs />
       </div>
-      <div className={wide && overlayOn && (selectedId || cat || budgetsOpen || bucketsOpen) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+      <div className={wide && overlayOn && (selectedId || cat || budgetsOpen || bucketsOpen || (capsOpen && showBody)) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
         <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
           <div data-period-track="true" className="mx-5 mt-4 grid h-11 grid-cols-2 rounded-full border border-line bg-surface p-1" role="group" aria-label="Budget period">
             {(["week", "month"] as const).map((item) => (
-              <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-ink text-page" : "text-ink"}`} onClick={() => go((next) => next.set("period", item))}>
+              <button key={item} type="button" data-period-option={item} aria-pressed={period === item} className={`rounded-full text-body font-medium ${period === item ? "bg-ink text-page" : "text-ink"}`} onClick={() => go((next) => { next.set("period", item); next.delete("edit"); })}>
                 {item === "week" ? "Week" : "Month"}
               </button>
             ))}
@@ -1308,11 +1472,13 @@ export function FinanceSpending() {
         </div>
         {overlayOn && wide && selectedId ? panel(true) : null}
         {overlayOn && wide && !selectedId && bucketsOpen ? bucketPanel(true) : null}
-        {overlayOn && wide && !selectedId && !bucketsOpen && (cat || budgetsOpen) ? categoryPanel(true) : null}
+        {overlayOn && wide && !selectedId && !bucketsOpen && capsOpen && showBody ? capsPanel(true) : null}
+        {overlayOn && wide && !selectedId && !bucketsOpen && !capsOpen && (cat || budgetsOpen) ? categoryPanel(true) : null}
       </div>
       {overlayOn && !wide && selectedId ? panel(false) : null}
       {overlayOn && !wide && !selectedId && bucketsOpen ? bucketPanel(false) : null}
-      {overlayOn && !wide && !selectedId && !bucketsOpen && (cat || budgetsOpen) ? categoryPanel(false) : null}
+      {overlayOn && !wide && !selectedId && !bucketsOpen && capsOpen && showBody ? capsPanel(false) : null}
+      {overlayOn && !wide && !selectedId && !bucketsOpen && !capsOpen && (cat || budgetsOpen) ? categoryPanel(false) : null}
       {removeSlug ? (
         <div ref={confirmRef} data-remove-dialog="true">
           <ConfirmDialog
