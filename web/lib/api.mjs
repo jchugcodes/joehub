@@ -385,6 +385,7 @@ function financeWhen(now, url) {
     range: params.get("range") || "",
     accountId: params.get("accountId") || "",
     name: params.get("name") || "",
+    filters: { q: params.get("q") || "", bucket: params.get("bucket") || "", kind: params.get("kind") || "" },
   };
 }
 
@@ -825,7 +826,7 @@ export async function handleFinanceTransactions(headers, env, store, limiter, no
   try {
     if (!store || typeof store.financeTransactions !== "function") return { status: 503, body: { detail: "unavailable" } };
     const query = financeWhen(now, url);
-    return await store.financeTransactions(query.now, query.week, query.accountId, query.name);
+    return await store.financeTransactions(query.now, query.week, query.accountId, query.name, query.filters);
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
     return { status: 503, body: { detail: "unavailable" } };

@@ -18,6 +18,7 @@ import { LoadError, RefreshBar, TextLine, TransactionsSkeleton } from "./Skeleto
 import { Wordmark } from "./Brand";
 import Link from "next/link";
 import { historyHref } from "../lib/history-view.mjs";
+import { searchActive, TransactionSearch } from "./TransactionSearch";
 
 type LedgerValue = { amountCents: number; category: string | null; payee?: string };
 
@@ -147,6 +148,10 @@ export function FinanceTransactions() {
   const asOf = search.get("asOf") || "";
   const weekParam = search.get("week") || "";
   const selectedId = search.get("txn") || "";
+  const searchQ = search.get("q") || "";
+  const searchBucket = search.get("bucket") || "";
+  const searchKind = search.get("kind") || "";
+  const searching = searchActive(searchQ, searchBucket, searchKind);
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
   const hold = readSkeletonHold(search, holdsOn);
@@ -888,11 +893,12 @@ export function FinanceTransactions() {
               Can’t edit offline
             </p>
           ) : null}
-          {bones ? <TransactionsSkeleton /> : null}
-          {showError ? <LoadError onRetry={retry} /> : null}
-          {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No transactions this week</p> : null}
-          {!week && !skeletonOn && !failed ? <p className="px-5 py-8 text-body text-muted">Loading…</p> : null}
-          {showBody && week ? (
+          <TransactionSearch q={searchQ} bucket={searchBucket} kind={searchKind} asOf={asOf} buckets={buckets} offline={offline} />
+          {bones && !searching ? <TransactionsSkeleton /> : null}
+          {showError && !searching ? <LoadError onRetry={retry} /> : null}
+          {showEmptyHold && !searching ? <p className="px-5 py-16 text-center text-body" data-state="empty">No transactions this week</p> : null}
+          {!week && !skeletonOn && !failed && !searching ? <p className="px-5 py-8 text-body text-muted">Loading…</p> : null}
+          {showBody && week && !searching ? (
             <div className="reveal px-5" data-reveal="transactions" data-week={week.weekStart}>
               <div className="-mx-3 mt-3 flex items-center justify-between gap-2" data-week-nav="true">
                 <button type="button" aria-label="Previous week" className="grid h-11 w-11 shrink-0 place-items-center" onClick={() => stepWeek(week.previousWeek)}>

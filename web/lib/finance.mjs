@@ -1775,7 +1775,49 @@ export function transactionsByName(rows, now = Date.now(), name = "", categories
   };
 }
 
-export function transactionsForWeek(rows, now = Date.now(), week = "", accountId = "", categories = CATEGORIES, name = "") {
+export const SEARCH_LIMIT = 200;
+export const SEARCH_KINDS = ["expense", "income", "transfer", "refund"];
+
+/** Search text as typed: lower case, "$" and thousands commas dropped, spaces collapsed. */
+export function searchKey(value) {
+  return String(value || "").toLowerCase().replace(/[$,]/g, "").replace(/\s+/g, " ").trim();
+}
+
+/** Does the text (name after renames, note, tags, amount as 12.50) hold every word typed? */
+export function matchesSearch(presented, query) {
+  const key = searchKey(query);
+  if (!key) return true;
+  const hay = searchKey([presented.payee, presented.note || "", ...(presented.tags || []), (Math.abs(presented.amountCents) / 100).toFixed(2)].join(" "));
+  return key.split(" ").every((word) => hay.includes(word));
+}
+
+/**
+ * Search across all time (FE): q matches the name (renames applied), note, tags and amount, case ignored;
+ * bucket (a slug, or "uncategorized") and kind narrow it. Newest first, capped at SEARCH_LIMIT.
+ * Excluded rows are listed, as everywhere; the screen leaves them out of its figures.
+ */
+export function searchTransactions(rows, now = Date.now(), filters = {}, categories = CATEGORIES) {
+  const q = String(filters.q || "").slice(0, 80);
+  const bucket = String(filters.bucket || "");
+  const kind = String(filters.kind || "");
+  if (kind && !SEARCH_KINDS.includes(kind)) return { status: 400, body: { detail: "Choose a kind.", field: "kind" } };
+  const found = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const shown = presentTransaction(row, categories);
+    if (kind && shown.type !== kind) continue;
+    if (bucket && (bucket === "uncategorized" ? shown.category : shown.category !== bucket)) continue;
+    if (!matchesSearch(shown, q)) continue;
+    found.push({ shown, createdAt: row.createdAt || 0 });
+  }
+  found.sort((a, b) => (a.shown.date < b.shown.date ? 1 : a.shown.date > b.shown.date ? -1 : b.createdAt - a.createdAt));
+  return {
+    status: 200,
+    body: { q, bucket, kind, today: detroitYmd(now), hidden: [...hiddenSlugSet(categories)], total: found.length, rows: found.slice(0, SEARCH_LIMIT).map((item) => item.shown) },
+  };
+}
+
+export function transactionsForWeek(rows, now = Date.now(), week = "", accountId = "", categories = CATEGORIES, name = "", filters = null) {
+  if (filters && (filters.q || filters.bucket || filters.kind)) return searchTransactions(rows, now, filters, categories);
   if (name) return transactionsByName(rows, now, name, categories);
   const today = detroitYmd(now);
   const start = week && week.length === 10 ? weekStart(week) : weekStart(today);
@@ -2401,9 +2443,9 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (result.status === 200) goals = result.goals;
     return { status: result.status, body: result.body };
   };
-  store.financeTransactions = async (now = Date.now(), week = "", accountId = "", name = "") => {
+  store.financeTransactions = async (now = Date.now(), week = "", accountId = "", name = "", filters = null) => {
     if (accountId && !knownIds().has(accountId)) return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
-    return transactionsForWeek(rows, now, week, accountId, categoryRows, name);
+    return transactionsForWeek(rows, now, week, accountId, categoryRows, name, filters);
   };
   store.financeTransaction = async (id) => {
     const row = rows.find((item) => item.id === id);
