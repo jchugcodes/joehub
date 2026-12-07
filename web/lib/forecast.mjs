@@ -25,12 +25,17 @@ function isCash(account) {
   return Boolean(account) && account.group === "Banking" && !account.closed && !account.hiddenFromNetWorth && !account.groupHidden && Number.isInteger(account.balanceCents);
 }
 
-/** Every autopay of one bill from `today` through `end`, each anchored on the stored due date (Jan 31 → Feb 28 → Mar 31). */
+/**
+ * Every autopay of one bill from `today` through `end`, each anchored on the stored due date (Jan 31 → Feb 28 → Mar 31).
+ * An installment stops at its end date or after its remaining payments (nextAutopay returns null past the date). A
+ * paid installment's current period is already counted in endsAfter, so that date is skipped.
+ */
 function charges(bill, today, end) {
   const out = [];
   let date = nextAutopay(bill, today);
+  if (Number.isInteger(bill.endsAfter) && bill.paid && date === bill.dueDate) date = nextAutopay(bill, addDays(date, 1));
   let guard = 0;
-  while (date && date <= end && guard < 400) {
+  while (date && date <= end && guard < 400 && !(Number.isInteger(bill.endsAfter) && out.length >= bill.endsAfter)) {
     out.push(date);
     date = nextAutopay(bill, addDays(date, 1));
     guard += 1;
@@ -51,6 +56,8 @@ export function forecastCashflow(accounts, bills, now = Date.now(), days = FOREC
   const cashIds = new Set(cash.map((account) => account.id));
   const unknowns = [];
   const raw = [];
+  // An Owed item that a live installment pays off is forecast by that bill's schedule, never by its balance too.
+  const paidByBills = new Set((Array.isArray(bills) ? bills : []).filter((bill) => bill && bill.owedId && nextAutopay(bill, today)).map((bill) => bill.owedId));
 
   for (const bill of Array.isArray(bills) ? bills : []) {
     if (!bill || !dated(bill.dueDate)) continue;
@@ -79,6 +86,10 @@ export function forecastCashflow(accounts, bills, now = Date.now(), days = FOREC
   for (const account of Array.isArray(accounts) ? accounts : []) {
     if (!account || account.type !== "owed" || account.group !== "Owed" || account.closed) continue;
     if (!Number.isInteger(account.balanceCents) || account.balanceCents <= 0) continue;
+    if (paidByBills.has(account.id)) {
+      unknowns.push({ kind: "installments", owedId: account.id, name: account.name, detail: "Paid by installments" });
+      continue;
+    }
     if (!dated(account.nextDue)) {
       unknowns.push({ kind: "due", owedId: account.id, name: account.name, detail: "No due date, so it is not counted" });
       continue;

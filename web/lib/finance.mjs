@@ -1,6 +1,6 @@
 /** Synthetic Finance read model. Money is integer cents. Weeks are Monday–Sunday in America/Detroit. */
 
-import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid } from "./bills.mjs";
+import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { productionNav } from "./live-pages.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
 import { investmentsSnapshot } from "./investments.mjs";
@@ -2583,7 +2583,10 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   };
   store.financeDeleteAccount = async (id) => {
     const result = removeAccount(manualAccounts, id, rows);
-    if (result.status === 200) manualAccounts = result.accounts;
+    if (result.status === 200) {
+      manualAccounts = result.accounts;
+      bills = unlinkOwed(bills, id);
+    }
     return { status: result.status, body: result.body };
   };
   store.financeDebts = async (now = Date.now()) => debtsSnapshot(grouped().accounts, now);
@@ -2616,6 +2619,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     const result = toggling ? setBillPaid(bills, rows, manualAccounts, id, body.paid, now) : patchBill(bills, rows, manualAccounts, id, body, now, categoryRows);
     if (result.bills) bills = result.bills;
     if (result.rows) rows = result.rows;
+    if (result.accounts) manualAccounts = result.accounts;
     return { status: result.status, body: result.body };
   };
   store.financeDeleteBill = async (id) => {

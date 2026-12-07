@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { billMoney } from "../lib/bills.mjs";
-import { billDay, billLine, billsView, cadence, nextAutopay, nextLine } from "../lib/bills-view.mjs";
+import { billDay, billDone, billLine, billsView, cadence, endLabel, nextAutopay, nextLine } from "../lib/bills-view.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { BillsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
@@ -22,7 +22,11 @@ type Bill = {
   name: string;
   amountCents: number | null;
   dueDate: string;
-  recurrence: "monthly" | "weekly" | "yearly";
+  recurrence: "monthly" | "weekly" | "biweekly" | "yearly";
+  endsAfter?: number | null;
+  endsOn?: string | null;
+  owedId?: string | null;
+  owedName?: string;
   category: string | null;
   categoryName: string;
   accountId: string;
@@ -35,13 +39,20 @@ type Bill = {
   payments: Payment[];
 };
 type AccountOption = { id: string; name: string };
-type Snapshot = { updatedAt: string | null; empty?: boolean; today?: string; bills: Bill[]; accounts: AccountOption[] };
+type Snapshot = { updatedAt: string | null; empty?: boolean; today?: string; bills: Bill[]; accounts: AccountOption[]; owed?: AccountOption[] };
+type EndsMode = "never" | "after" | "on";
 
 const REPEATS = [
   { id: "monthly", name: "Monthly" },
   { id: "weekly", name: "Weekly" },
+  { id: "biweekly", name: "Every 2 weeks" },
   { id: "yearly", name: "Yearly" },
 ] as const;
+const ENDS: { id: EndsMode; name: string }[] = [
+  { id: "never", name: "Never" },
+  { id: "after", name: "After N payments" },
+  { id: "on", name: "On a date" },
+];
 // Used only until the live bucket list loads (or if it can't), like the transaction picker.
 const FALLBACK_BUCKETS: Bucket[] = [
   { slug: "dining-out", name: "Dining Out" },
@@ -58,6 +69,11 @@ const FALLBACK_BUCKETS: Bucket[] = [
 const UNCATEGORIZED: Bucket = { slug: "", name: "Uncategorized" };
 
 type Bucket = { slug: string; name: string };
+
+// Only a bill with an end or a debt to pay off needs a hand-marked payment; the rest autopay.
+function isInstallment(bill: Bill) {
+  return Number.isInteger(bill.endsAfter) || Boolean(bill.endsOn) || Boolean(bill.owedId);
+}
 
 function money(cents: number | null | undefined) {
   return billMoney(cents);
@@ -124,6 +140,10 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const [category, setCategory] = useState("utilities");
   const [buckets, setBuckets] = useState<Bucket[]>(FALLBACK_BUCKETS);
   const [accountId, setAccountId] = useState("acct-checking");
+  const [endsMode, setEndsMode] = useState<EndsMode>("never");
+  const [endsAfter, setEndsAfter] = useState("");
+  const [endsOn, setEndsOn] = useState("");
+  const [owedId, setOwedId] = useState("");
   const idem = useRef("");
   const savingRef = useRef(false);
   const backTimer = useRef<number | null>(null);
@@ -275,6 +295,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const canSave = name.trim().length > 0 && amountOk && !saving && !blocked;
   const panelOffline = overlayHold === "offline" || blocked;
   const today = snapshot?.today || "";
+  const owedOptions = snapshot?.owed ?? [];
 
   // A bill whose bucket was removed since keeps showing it while being edited, so the choice is visible.
   const keptBucket = category && !buckets.some((item) => item.slug === category) && selected?.category === category ? [{ slug: category, name: selected.categoryName }] : [];
@@ -301,6 +322,10 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     setRecurrence("monthly");
     setCategory(buckets.some((item) => item.slug === "utilities") ? "utilities" : "");
     setAccountId(accounts[0]?.id || "acct-checking");
+    setEndsMode("never");
+    setEndsAfter("");
+    setEndsOn("");
+    setOwedId("");
     setError("");
     setConfirming(false);
     setMode("add");
@@ -317,6 +342,10 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     setRecurrence(bill.recurrence);
     setCategory(bill.category || "");
     setAccountId(bill.accountId);
+    setEndsMode(Number.isInteger(bill.endsAfter) ? "after" : bill.endsOn ? "on" : "never");
+    setEndsAfter(Number.isInteger(bill.endsAfter) ? String(bill.endsAfter) : "");
+    setEndsOn(bill.endsOn || "");
+    setOwedId(bill.owedId || "");
     setError("");
     setConfirming(false);
     window.setTimeout(() => setMode("edit"), 0);
@@ -369,11 +398,28 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       setError("Enter a valid date.");
       return;
     }
+    const editing = mode === "edit" && selected;
+    // The end: Never clears both, After sends the count (left out when unchanged, so a Done bill can still be edited).
+    let ends: { endsAfter?: number | null; endsOn?: string | null } = { endsAfter: null, endsOn: null };
+    if (endsMode === "after") {
+      const count = Number(endsAfter);
+      const same = Boolean(editing) && endsAfter.trim() !== "" && count === selected?.endsAfter;
+      if (!same && (!/^\d+$/.test(endsAfter.trim()) || count < 1 || count > 999)) {
+        setError("Enter how many payments are left.");
+        return;
+      }
+      ends = same ? { endsOn: null } : { endsAfter: count, endsOn: null };
+    } else if (endsMode === "on") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(endsOn) || endsOn < dueDate) {
+        setError(endsOn ? "The end date can’t be before the due date." : "Enter an end date.");
+        return;
+      }
+      ends = { endsAfter: null, endsOn };
+    }
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError("");
-    const editing = mode === "edit" && selected;
     const body = {
       name: name.trim(),
       amountCents: cents,
@@ -381,6 +427,8 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       recurrence,
       category: category || null,
       accountId,
+      ...ends,
+      owedId: owedId || null,
     };
     const response = await fetch(clockQuery(editing ? `/api/finance/bills/${selected.id}` : "/api/finance/bills"), {
       method: editing ? "PATCH" : "POST",
@@ -397,6 +445,26 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     const saved = (await response.json()) as Bill;
     closeForm();
     if (!editing) router.push(`/finance/bills/${saved.id}${suffix}`);
+    await load();
+  }
+
+  async function setPaid(paid: boolean) {
+    if (!selected) return;
+    if (blocked || overlayHold === "offline") {
+      setNotice("Can’t edit offline");
+      return;
+    }
+    const response = await fetch(clockQuery(`/api/finance/bills/${selected.id}`), {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ paid }),
+    });
+    if (!response.ok) {
+      const failed = (await response.json().catch(() => null)) as { detail?: string } | null;
+      setNotice(failed?.detail || "Couldn’t update that bill.");
+      return;
+    }
+    setNotice("");
     await load();
   }
 
@@ -487,6 +555,66 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           </button>
         ))}
       </div>
+      <p className="mb-2 text-body">Ends</p>
+      <div className="mb-4 flex flex-wrap gap-2" data-field="ends">
+        {ENDS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={endsMode === item.id}
+            onClick={() => {
+              setEndsMode(item.id);
+              setError("");
+            }}
+            className={`inline-flex min-h-11 items-center rounded-full border px-4 text-body font-medium ${endsMode === item.id ? "border-ink bg-ink text-page" : "border-line text-muted"}`}
+          >
+            {item.name}
+          </button>
+        ))}
+        {endsMode === "after" ? (
+          <input
+            value={endsAfter}
+            onChange={(event) => {
+              setEndsAfter(event.target.value);
+              setError("");
+            }}
+            aria-label="Payments left"
+            placeholder="Payments left"
+            inputMode="numeric"
+            className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+          />
+        ) : null}
+        {endsMode === "on" ? (
+          <input
+            type="date"
+            value={endsOn}
+            onChange={(event) => {
+              setEndsOn(event.target.value);
+              setError("");
+            }}
+            aria-label="Ends on"
+            className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+          />
+        ) : null}
+      </div>
+      {owedOptions.length ? (
+        <>
+          <p className="mb-2 text-body">Pays off</p>
+          <div className="mb-4 flex flex-wrap gap-2" data-field="owed">
+            {[{ id: "", name: "None" }, ...owedOptions].map((item) => (
+              <button
+                key={item.id || "none"}
+                type="button"
+                aria-pressed={owedId === item.id}
+                onClick={() => setOwedId(item.id)}
+                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-body font-medium ${owedId === item.id ? "border-ink bg-ink text-page" : "border-line text-muted"}`}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
       <p className="mb-2 text-body">Category</p>
       <div className="mb-4 flex flex-wrap gap-2">
         {pickerBuckets.map((item) => (
@@ -550,7 +678,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   ) : selected ? (
     <div className="px-5 py-4" data-bill-detail={selected.id}>
       <p className="text-title font-medium tabular-nums">{money(selected.amountCents)}</p>
-      <p className="mt-1 text-meta text-muted">{selectedNext ? `Autopays ${billDay(selectedNext, today)}` : ""}</p>
+      <p className="mt-1 text-meta text-muted">{selectedNext ? `Autopays ${billDay(selectedNext, today)}` : billDone(selected, today) ? "Done" : ""}</p>
       <FieldGroup label="facts" className="mt-4">
         <FactRow icon="calendar" label="Next autopay" fact="next">
           {billDay(selectedNext || selected.dueDate, today)}
@@ -558,6 +686,16 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
         <FactRow icon="subscriptions" label="Repeats" fact="repeats">
           {cadence(selected.recurrence)}
         </FactRow>
+        {endLabel(selected, today) ? (
+          <FactRow icon="calendar" label="Ends" fact="ends">
+            {endLabel(selected, today)}
+          </FactRow>
+        ) : null}
+        {selected.owedName ? (
+          <FactRow icon="finance" label="Pays off" fact="owed">
+            <span className="truncate">{selected.owedName}</span>
+          </FactRow>
+        ) : null}
         <FactRow icon="hash" label="Category" fact="category">
           <span className="truncate">{categoryLabel(selected)}</span>
         </FactRow>
@@ -565,6 +703,22 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           <span className="truncate">{selected.accountName || "—"}</span>
         </FactRow>
       </FieldGroup>
+      {isInstallment(selected) && (selected.paid || !billDone(selected, today)) ? (
+        <button
+          type="button"
+          data-mark-paid={selected.paid ? "undo" : "paid"}
+          disabled={panelOffline}
+          onClick={() => void setPaid(!selected.paid)}
+          className={`mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-xl text-body font-medium disabled:opacity-50 ${selected.paid ? "border border-line text-ink" : "bg-brand text-on-brand"}`}
+        >
+          {selected.paid ? "Undo paid" : "Mark paid"}
+        </button>
+      ) : null}
+      {notice ? (
+        <p role="status" className="mt-3 text-body">
+          {notice}
+        </p>
+      ) : null}
       {panelHold === "empty" ? <p className="py-6 text-body text-muted" data-state="empty">No payments.</p> : null}
       {panelHold !== "empty" && selected.payments.length ? (
         <>

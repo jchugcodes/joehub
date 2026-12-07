@@ -24,7 +24,7 @@ import {
 } from "./finance.mjs";
 import { parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, patchIncome } from "./income.mjs";
-import { createBill, deleteBill, importLedgerTransaction, patchBill, setBillPaid } from "./bills.mjs";
+import { createBill, deleteBill, importLedgerTransaction, patchBill, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { loadFinanceRaw, writeFinanceBundle } from "./finance-box.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { StoreError } from "./store-upstash.mjs";
@@ -215,6 +215,7 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         const result = removeAccount(account ? [account] : [], id, raw.transactions);
         if (result.status === 200) {
           raw.accounts = raw.accounts.filter((item) => item.id !== id);
+          raw.bills = unlinkOwed(raw.bills, id);
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };
@@ -280,9 +281,11 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
           : patchBill(raw.bills, raw.transactions, raw.accounts, id, body, now, viewOf(raw).categories);
         const billsChanged = Boolean(result.bills && result.bills !== raw.bills);
         const rowsChanged = Boolean(result.rows && result.rows !== raw.transactions);
+        const accountsChanged = Boolean(result.accounts && result.accounts !== raw.accounts);
         if (billsChanged) raw.bills = result.bills;
         if (rowsChanged) raw.transactions = result.rows;
-        if (billsChanged || rowsChanged) await writeFinanceBundle(db, raw);
+        if (accountsChanged) raw.accounts = result.accounts;
+        if (billsChanged || rowsChanged || accountsChanged) await writeFinanceBundle(db, raw);
         return { status: result.status, body: result.body };
       });
     },
