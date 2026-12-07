@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 6, 2026
+Last updated: Dec 7, 2026
 
 ## Where things stand
 
@@ -11,11 +11,11 @@ Last updated: Dec 6, 2026
 
 ## In review
 
-- Calm Caps (FO): Edit caps is a sheet over Spending's week with one reconciling total; `/finance/caps` redirects there; Hide/Show no longer double-sends. PR #97.
+- Nothing open.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR: Transactions next (Overview, Spending, Accounts, Bills, Goals done; Caps in review).
+1. Finance calm-down (FO), one screen per PR: Transactions next (Overview, Spending, Accounts, Bills, Goals, Caps done).
 2. FN-8 part 2, history by name, AE.
 
 ## Open issues and feedback
@@ -32,6 +32,8 @@ Last updated: Dec 6, 2026
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO (Accounts and Goals no longer show them).
 - From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 
+- From Caps (#97) review, small: a reload failure after a good save shows "Couldn't save."; FinanceCategory still links to /finance/caps (works via redirect); if stored caps ever hold an unlisted slug, the sheet total and the server's fixed total disagree (have parseCaps sum listed buckets only); a newly added bucket can't get a cap yet.
+
 ## Waiting on Joe
 
 - Create the Turso account to unblock the cutovers (S6, S8, S12, S13, S14).
@@ -41,6 +43,7 @@ Last updated: Dec 6, 2026
 
 ## Recently done
 
+- Dec 7: calm Caps merged (PR #97, v0.97): Edit caps is a sheet on Spending's week, totals match Spending and Overview, Hide/Show double-send fixed.
 - Dec 6: calm Goals merged (PR #96, v0.96): monthly-to-goals headline that the rows add up to, one row style, details in a panel, Delete confirms, loads in the browser so tab switches don't hang. Open from review: Goals browser tests don't pin asOf (harmless today); desktop first paints the phone layout for a frame. Also fixed a Tasks edit-sheet test race.
 - Dec 6: calm Bills merged (PR #95, v0.95): a list of recurring autopay bills with no manual paid tap; the monthly cost and next autopay match Overview. Also fixed an Accounts Add-sheet test race (the sheet waits off-screen for a frame before sliding in). Small open: the shared sheet header puts Cancel 0.5px above the top of the screen.
 - Dec 2: small-fixes bundle merged (PR #94, v0.94): taller Notes, empty Due reads "None", Overview panels close on back, Bills uses live buckets, release workflow hardened, dead Accounts code removed. The Spending selected-row clip didn't reproduce in Chrome; ask Joe if he sees it in Safari.
