@@ -3,7 +3,7 @@
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const GROUPS = ["Overdue", "This week", "Later"];
-const RECURRENCES = new Set(["monthly", "weekly", "yearly"]);
+const RECURRENCES = new Set(["monthly", "weekly", "biweekly", "yearly"]);
 const LIABILITY = new Set(["credit card", "loan", "installment", "student", "owed"]);
 const STOPWORDS = new Set(["example", "the", "pos", "debit", "card", "payment", "purchase", "ach", "visa", "mastercard"]);
 const BILL_ID = /^bill-[A-Za-z0-9._:-]{1,70}$/;
@@ -109,17 +109,22 @@ function addMonths(ymd, count) {
 export function nextDue(ymd, recurrence) {
   if (!dated(ymd)) return null;
   if (recurrence === "weekly") return addDays(ymd, 7);
+  if (recurrence === "biweekly") return addDays(ymd, 14);
   if (recurrence === "yearly") return addMonths(ymd, 12);
   return addMonths(ymd, 1);
 }
 
-/** A paid bill stays on its due date through that due-week, then the next occurrence becomes the row. */
+/**
+ * A paid bill stays on its due date through that due-week, then the next occurrence becomes the row.
+ * An installment whose last payment is made (endsAfter 0) does not roll: it stays put, paid, as Done.
+ */
 export function rollBill(bill, today) {
   if (!isUpcoming(bill)) return bill;
   let next = { ...bill };
   let guard = 0;
-  while (next.paid && weekEnd(next.dueDate) < today && guard < 240) {
-    next = { ...next, dueDate: nextDue(next.dueDate, next.recurrence), paid: false, paidOn: null };
+  while (next.paid && next.endsAfter !== 0 && weekEnd(next.dueDate) < today && guard < 240) {
+    const { owedApplied: _applied, ...rest } = next;
+    next = { ...rest, dueDate: nextDue(next.dueDate, next.recurrence), paid: false, paidOn: null };
     guard += 1;
   }
   return next;
@@ -164,6 +169,7 @@ function formatWeekday(ymd) {
 function recurrenceLabel(recurrence) {
   if (recurrence === "weekly") return "Weekly";
   if (recurrence === "yearly") return "Yearly";
+  if (recurrence === "biweekly") return "Every 2 weeks";
   return "Monthly";
 }
 
@@ -179,6 +185,11 @@ export function paidFromAccounts(accounts) {
   return accounts
     .filter((account) => !account.hiddenFromNetWorth && !account.closed && !LIABILITY.has(account.type))
     .map((account) => ({ id: account.id, name: account.name }));
+}
+
+/** Owed debts a bill may pay off: manual accounts of type owed that are still open. */
+function owedOptions(accounts) {
+  return accounts.filter((account) => account.type === "owed" && !account.closed).map((account) => ({ id: account.id, name: account.name }));
 }
 
 function presentBill(bill, rows, accounts, today) {
@@ -202,6 +213,10 @@ function presentBill(bill, rows, accounts, today) {
     amountCents: bill.amountCents == null ? null : bill.amountCents,
     dueDate: bill.dueDate,
     recurrence: bill.recurrence,
+    endsAfter: Number.isInteger(bill.endsAfter) ? bill.endsAfter : null,
+    endsOn: bill.endsOn || null,
+    owedId: bill.owedId || null,
+    owedName: bill.owedId ? accounts.find((item) => item.id === bill.owedId)?.name || "" : "",
     category: bill.category,
     categoryName: bill.category ? CATEGORY_NAMES[bill.category] || "Uncategorized" : "Uncategorized",
     accountId: bill.accountId,
@@ -236,6 +251,7 @@ export function billsSnapshot(bills, rows, accounts, now = Date.now()) {
     today,
     bills: shown,
     accounts: paidFromAccounts(accounts),
+    owed: owedOptions(accounts),
   };
 }
 
@@ -251,6 +267,11 @@ function liveBuckets(categories) {
     if (item && item.slug && item.slug !== "uncategorized" && item.removed !== true) live.set(item.slug, item.name || item.slug);
   }
   return live;
+}
+
+function realDate(value) {
+  const parsed = dated(value) ? new Date(`${value}T00:00:00Z`) : null;
+  return Boolean(parsed) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
 function fail(detail, field) {
@@ -275,7 +296,44 @@ function readBill(body, accounts, fallback = {}, categories = null) {
   const accountId = String(source.accountId != null ? source.accountId : fallback.accountId || "");
   const account = accounts.find((item) => item.id === accountId);
   if (!account || account.hiddenFromNetWorth || account.closed || LIABILITY.has(account.type)) return fail("Choose an account.", "accountId");
-  return { ok: true, draft: { name, amountCents: amount, dueDate: due, recurrence, category: category || null, accountId } };
+  // Installments: an optional end (after N more payments, or on a date; never both) and an optional Owed debt
+  // each payment lowers. Like the category, a value Joe didn't touch is kept as saved and not re-checked.
+  const touched = (key) => source[key] !== undefined;
+  const blank = (value) => value == null || value === "";
+  let endsAfter = fallback.endsAfter ?? null;
+  if (touched("endsAfter")) {
+    if (blank(source.endsAfter)) endsAfter = null;
+    else if (!Number.isInteger(source.endsAfter) || source.endsAfter < 1 || source.endsAfter > 999) return fail("Enter how many payments are left.", "endsAfter");
+    else endsAfter = source.endsAfter;
+  }
+  let endsOn = fallback.endsOn ?? null;
+  if (touched("endsOn")) {
+    if (blank(source.endsOn)) endsOn = null;
+    else if (!realDate(source.endsOn)) return fail("Enter an end date.", "endsOn");
+    else if (source.endsOn < due) return fail("The end date can't be before the due date.", "endsOn");
+    else endsOn = source.endsOn;
+  }
+  if (endsAfter != null && endsOn != null) return fail("Choose one way to end.", "endsAfter");
+  let owedId = fallback.owedId ?? null;
+  if (touched("owedId")) {
+    if (blank(source.owedId)) owedId = null;
+    else if (source.owedId !== fallback.owedId && !accounts.some((item) => item.id === source.owedId && item.type === "owed" && !item.closed)) return fail("Choose an owed item.", "owedId");
+    else owedId = source.owedId;
+  }
+  return {
+    ok: true,
+    draft: {
+      name,
+      amountCents: amount,
+      dueDate: due,
+      recurrence,
+      category: category || null,
+      accountId,
+      ...(endsAfter != null ? { endsAfter } : {}),
+      ...(endsOn != null ? { endsOn } : {}),
+      ...(owedId != null ? { owedId } : {}),
+    },
+  };
 }
 
 /** A saved bill's category label from the live bucket list, so a new or renamed bucket reads right. */
@@ -334,7 +392,9 @@ export function patchBill(bills, rows, accounts, id, body, now = Date.now(), cat
       return row;
     });
   }
-  const next = { ...current, ...parsed.draft, updatedAt: now };
+  const { endsAfter: _a, endsOn: _o, owedId: _w, ...kept } = current;
+  const next = { ...kept, ...parsed.draft, updatedAt: now };
+  if (next.owedId !== current.owedId) delete next.owedApplied;
   const copy = bills.slice();
   copy[index] = next;
   return { status: 200, body: named(presentBill(next, nextRows, accounts, detroitYmd(now)), categories), bills: copy, rows: nextRows };
@@ -350,9 +410,31 @@ function paymentFor(rows, bill) {
   return rows.find((row) => row.source === "bill" && row.billId === bill.id && row.periodDue === bill.dueDate) || null;
 }
 
+/** The linked Owed account moved by `change` cents (never below 0). Returns { accounts, moved } or null when it is not there. */
+function moveOwed(accounts, bill, change, now) {
+  const current = bill.owedId ? accounts.find((item) => item.id === bill.owedId && item.type === "owed") : null;
+  if (!current) return null;
+  const balance = Number.isInteger(current.balanceCents) ? current.balanceCents : 0;
+  const after = Math.max(0, balance + change);
+  const next = { ...current, balanceCents: after, balanceAsOf: now, updatedAt: now };
+  return { accounts: accounts.map((item) => (item === current ? next : item)), moved: Math.abs(after - balance), owed: next };
+}
+
+/** Deleting an Owed account: bills that paid it off just drop the link. Returns the same array when none did. */
+export function unlinkOwed(bills, accountId) {
+  if (!bills.some((bill) => bill.owedId === accountId)) return bills;
+  return bills.map((bill) => {
+    if (bill.owedId !== accountId) return bill;
+    const { owedId: _owed, owedApplied: _applied, ...rest } = bill;
+    return rest;
+  });
+}
+
 /**
- * Marking paid records one payment for the current due date.
- * Marking unpaid removes that payment unless Finance edited it or a ledger import linked it.
+ * Marking paid records one payment for the current due date. For an installment it also counts endsAfter down and
+ * lowers the linked Owed balance by the payment (floored at 0); the result then carries `accounts` (and `owed`, the
+ * changed account) for the store to save in the same write. Marking unpaid undoes all of it, and removes the payment
+ * unless Finance edited it or a ledger import linked it.
  */
 export function setBillPaid(bills, rows, accounts, id, paid, now = Date.now()) {
   if (!BILL_ID.test(String(id || ""))) return { status: 404, body: { detail: "That bill is not here." }, bills, rows };
@@ -387,10 +469,19 @@ export function setBillPaid(bills, rows, accounts, id, paid, now = Date.now()) {
       updatedAt: now,
     };
     const nextRows = existing ? rows : [payment, ...rows];
-    const next = { ...bill, paid: true, paidOn: today, updatedAt: now };
+    const moved = moveOwed(accounts, bill, -Math.abs(bill.amountCents), now);
+    const next = {
+      ...bill,
+      paid: true,
+      paidOn: today,
+      updatedAt: now,
+      ...(moved && moved.moved ? { owedApplied: moved.moved } : {}),
+      ...(Number.isInteger(bill.endsAfter) ? { endsAfter: Math.max(0, bill.endsAfter - 1) } : {}),
+    };
     const copy = working.slice();
     copy[index] = next;
-    return { status: 200, body: presentBill(next, nextRows, accounts, today), bills: copy, rows: nextRows };
+    const nextAccounts = moved ? moved.accounts : accounts;
+    return { status: 200, body: presentBill(next, nextRows, nextAccounts, today), bills: copy, rows: nextRows, ...(moved ? { accounts: moved.accounts, owed: moved.owed } : {}) };
   }
   if (!bill.paid) {
     return { status: 200, body: presentBill(bill, rows, accounts, today), bills: working, rows };
@@ -400,10 +491,13 @@ export function setBillPaid(bills, rows, accounts, id, paid, now = Date.now()) {
     return { status: 409, body: { detail: "That payment was edited in Finance." }, bills: working, rows };
   }
   const nextRows = payment ? rows.filter((row) => row.id !== payment.id) : rows;
-  const next = { ...bill, paid: false, paidOn: null, updatedAt: now };
+  const moved = bill.owedApplied > 0 ? moveOwed(accounts, bill, bill.owedApplied, now) : null;
+  const { owedApplied: _applied, ...rest } = bill;
+  const next = { ...rest, paid: false, paidOn: null, updatedAt: now, ...(Number.isInteger(bill.endsAfter) ? { endsAfter: bill.endsAfter + 1 } : {}) };
   const copy = working.slice();
   copy[index] = next;
-  return { status: 200, body: presentBill(next, nextRows, accounts, today), bills: copy, rows: nextRows };
+  const nextAccounts = moved ? moved.accounts : accounts;
+  return { status: 200, body: presentBill(next, nextRows, nextAccounts, today), bills: copy, rows: nextRows, ...(moved ? { accounts: moved.accounts, owed: moved.owed } : {}) };
 }
 
 export function merchantTokens(value) {

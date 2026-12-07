@@ -5,7 +5,7 @@ import { withHeadline } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
-import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid } from "./bills.mjs";
+import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { performCheck as performGroceryCheck, performClear as performGroceryClear, performCreate as performGroceryCreate, performDelete as performGroceryDelete, performPatch as performGroceryPatch, SAMPLE_GROCERY } from "./grocery.mjs";
 import { validateListCreate, validateListPatch } from "./list-store.mjs";
@@ -974,6 +974,9 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       if (result.status !== 200) return { status: result.status, body: result.body };
       await command(["DEL", k(`joehub:finance:account:${id}`)]);
       await command(["ZREM", k("joehub:finance:accounts:index"), id]);
+      const bills = await listBills();
+      const unlinked = unlinkOwed(bills, id);
+      if (unlinked !== bills) await writeBills(bills, unlinked);
       return { status: result.status, body: result.body };
     },
     async financeBills(now = Date.now()) {
@@ -1018,6 +1021,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       const result = toggling ? setBillPaid(existing, rows, accounts, id, body.paid, now) : patchBill(existing, rows, accounts, id, body, now, categories);
       if (result.bills) await writeBills(existing, result.bills);
       if (result.rows) await writeRows(rows, result.rows);
+      if (result.owed) await command(["SET", k(`joehub:finance:account:${result.owed.id}`), JSON.stringify(result.owed)]);
       return { status: result.status, body: result.body };
     },
     async financeDeleteBill(id) {
