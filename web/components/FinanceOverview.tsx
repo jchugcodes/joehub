@@ -7,6 +7,7 @@ import { showMonthBudget } from "../lib/live-pages.mjs";
 import { createSkeletonGate, readSkeletonHold, SKELETON_DELAY_MS } from "../lib/skeleton-gate.mjs";
 import { anyCents, billsRowSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
+import { ForecastBody } from "./ForecastPanel";
 import { HeadlineCarousel, RANGES, type Headline, type HeadlineCard, type Range } from "./HeadlineCarousel";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
 import { Icon } from "./Icon";
@@ -98,7 +99,7 @@ const ALERT = "var(--chart-negative)";
 const BILLS_GRACE_MS = 300;
 const BILLS_MARGIN_MS = 20;
 
-type Panel = "" | "flow";
+type Panel = "" | "flow" | "forecast";
 type BillsDue = { monthlyCents: number; count: number; note: string };
 
 const NOTE_ALERT = { color: "var(--chart-negative)" };
@@ -186,7 +187,8 @@ export function FinanceOverview() {
   const [wide, setWide] = useState(false);
   const [message, setMessage] = useState("");
   // The open panel lives in the URL (?panel=flow), like Spending and Accounts, so the iPhone back swipe closes it.
-  const panel: Panel = search.get("panel") === "flow" ? "flow" : "";
+  const panelParam = search.get("panel");
+  const panel: Panel = panelParam === "flow" || panelParam === "forecast" ? panelParam : "";
   const [bills, setBills] = useState<BillsDue | null>(null);
   // True when the Bills figure lands after the rows are already on screen (then it fades in on its own).
   const [billsLate, setBillsLate] = useState(false);
@@ -463,10 +465,17 @@ export function FinanceOverview() {
       </div>
     ) : null;
 
+  const forecastBody =
+    openPanel === "forecast" ? (
+      <div data-panel="forecast">
+        <ForecastBody asOf={asOf} />
+      </div>
+    ) : null;
+
   const panelNode = (panelWide: boolean) =>
-    panelBody ? (
-      <OverlayPanel wide={panelWide} title="Income and spending" onClose={() => setPanel("")}>
-        {panelBody}
+    panelBody || forecastBody ? (
+      <OverlayPanel wide={panelWide} title={forecastBody ? "Next 30 days" : "Income and spending"} onClose={() => setPanel("")}>
+        {panelBody || forecastBody}
       </OverlayPanel>
     ) : null;
 
@@ -592,6 +601,13 @@ export function FinanceOverview() {
                   value={bills && bills.count ? money(bills.monthlyCents) : undefined}
                   note={bills ? bills.note : undefined}
                   href={withClock("/finance/bills")}
+                />
+                <Row
+                  name="forecast"
+                  label="Next 30 days"
+                  note="Cash and upcoming bills"
+                  onOpen={() => setPanel("forecast")}
+                  open={openPanel === "forecast"}
                 />
                 <Row
                   name="transactions"

@@ -9,15 +9,21 @@ Last updated: Dec 7, 2026
 - Production storage is Upstash. Turso is chosen but not created yet.
 - Development moved from the Grok bots to Claude and resumed Nov 25.
 
+## In review
+
+- FG cashflow forecast (PR open): a quiet "Next 30 days" row on Overview opens a panel with the projected balance, the lowest point, upcoming bills and what is not counted. Cash balances and recurring bills only; no income is forecast because joehub has no recurring income. Stale balances read "Not live". Read-only `GET /api/finance/forecast`.
+
 ## Just shipped (Dec 7, batch 2)
 
 - FE search (#102), FF compare weeks and months on Spending (#103), FI swipe review on Transactions (#104). Batch 2 is done; batch 3 waits for Joe's OK or 24 hours.
 
 ## Up next
 
-Batch 3 proposal: FG cashflow forecast, FH CSV export, then the Bills category picker follow-up (custom buckets instead of the fixed list). Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
+Batch 3 proposal: FH CSV export (FG is in review), then the Bills category picker follow-up (custom buckets instead of the fixed list). Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
 
 ## Open issues and feedback
+
+- From FG: no recurring income exists to forecast. If Joe wants it, it needs its own story (paydays as an input). The forecast also ignores card payments and spending, so it is bills only.
 
 - From FI: Undo lives in the page, so it clears on reload (marks stay). Undoing a Fix un-reviews the card but keeps the edit (Reset to Ledger is on the transaction). The queue only holds Ledger rows from the last 30 days; manual and bill rows are not queued.
 

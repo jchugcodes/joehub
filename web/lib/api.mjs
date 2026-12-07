@@ -1,5 +1,6 @@
 import { loadFixtures } from "./fixtures.mjs";
 import { StoreError } from "./store-upstash.mjs";
+import { forecastCashflow } from "./forecast.mjs";
 import {
   COOKIE_NAME,
   listDevices,
@@ -655,6 +656,21 @@ export async function handleFinanceBills(headers, env, store, limiter, now, ip, 
     return { status: 200, body: await store.financeBills(financeWhen(now, url).now) };
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+/** FG: read-only cashflow forecast from the accounts and bills already stored. Nothing is written by this route. */
+export async function handleFinanceForecast(headers, env, store, limiter, now, ip, url = "") {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  try {
+    if (!store || typeof store.financeAccounts !== "function" || typeof store.financeBills !== "function") return { status: 503, body: { detail: "unavailable" } };
+    const at = financeWhen(now, url).now;
+    const [accounts, bills] = await Promise.all([store.financeAccounts(at), store.financeBills(at)]);
+    return { status: 200, body: forecastCashflow(accounts.accounts, bills.bills, at) };
+  } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
 }
