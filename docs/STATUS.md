@@ -11,19 +11,22 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- FG cashflow forecast (PR open): a quiet "Next 30 days" row on Overview opens a panel with the projected balance, the lowest point, upcoming bills and what is not counted. Cash balances and recurring bills only; no income is forecast because joehub has no recurring income. Stale balances read "Not live". Read-only `GET /api/finance/forecast`.
+- FG-2 recurring income (PR open): an Income section in the Next 30 days panel to add, edit and delete a paycheck (name, amount, next date, weekly, every 2 weeks, monthly or yearly, and the cash account). The forecast adds it on its dates, labelled Income; non-cash or no-amount income goes to Not counted. Not on the Overview headline cards.
 
-## Just shipped (Dec 7, batch 2)
+## Just shipped (Dec 7)
 
-- FE search (#102), FF compare weeks and months on Spending (#103), FI swipe review on Transactions (#104). Batch 2 is done; batch 3 waits for Joe's OK or 24 hours.
+- FG cashflow forecast (#105): a "Next 30 days" row on Overview opens the projected balance, lowest point, upcoming bills and what is not counted.
+- Batch 2: FE search (#102), FF compare weeks and months on Spending (#103), FI swipe review on Transactions (#104).
 
 ## Up next
 
-Batch 3 proposal: FH CSV export (FG is in review), then the Bills category picker follow-up (custom buckets instead of the fixed list). Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
+CSV export (#106) merging. Batch 4: swipe-review polish (FI), Debts go-live (needs Joe's yes), then Investments VA–VD built hidden until Archer feeds data.
 
 ## Open issues and feedback
 
-- From FG: no recurring income exists to forecast. If Joe wants it, it needs its own story (paydays as an input). The forecast also ignores card payments and spending, so it is bills only.
+- Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
+- From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
+- From FG-2: the Turso cutover must also copy the Upstash `joehub:finance:income` key (one JSON list) into `finance_blobs` as `income`, or entered paychecks are lost. Libsql already stores it there.
 
 - From FI: Undo lives in the page, so it clears on reload (marks stay). Undoing a Fix un-reviews the card but keeps the edit (Reset to Ledger is on the transaction). The queue only holds Ledger rows from the last 30 days; manual and bill rows are not queued.
 

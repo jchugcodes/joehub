@@ -5,6 +5,7 @@ import { productionNav } from "./live-pages.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
 import { headlineMetrics, planDailyBalance } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
+import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 
 export const PLAN_CENTS = 420_400;
@@ -2432,6 +2433,26 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   // Account groups (AE): undefined until Joe saves, so the student-loan default is derived on read and never written.
   let savedGroups;
   const grouped = () => groupedAccounts(manualAccounts, savedGroups);
+  // FG-2 recurring income for the forecast: a small list, empty until Joe adds one.
+  let income = [];
+  let incomeSeq = 0;
+  store.financeIncome = async (now = Date.now()) => incomeSnapshot(income, manualAccounts, now);
+  store.financeCreateIncome = async (body, now = Date.now()) => {
+    incomeSeq += 1;
+    const result = createIncome(income, manualAccounts, body, now, incomeSeq);
+    income = result.income;
+    return { status: result.status, body: result.body };
+  };
+  store.financePatchIncome = async (id, body, now = Date.now()) => {
+    const result = patchIncome(income, manualAccounts, id, body, now);
+    income = result.income;
+    return { status: result.status, body: result.body };
+  };
+  store.financeDeleteIncome = async (id) => {
+    const result = deleteIncome(income, id);
+    income = result.income;
+    return { status: result.status, body: result.body };
+  };
   let goals = process.env.JOEHUB_SEED_GOALS === "0" ? [] : structuredClone(GOALS);
   const knownIds = () => new Set(manualAccounts.map((account) => account.id));
   const context = () => ({

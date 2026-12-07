@@ -7,7 +7,7 @@ import { showMonthBudget } from "../lib/live-pages.mjs";
 import { createSkeletonGate, readSkeletonHold, SKELETON_DELAY_MS } from "../lib/skeleton-gate.mjs";
 import { anyCents, billsRowSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
-import { ForecastBody } from "./ForecastPanel";
+import { ForecastPanel } from "./ForecastPanel";
 import { HeadlineCarousel, RANGES, type Headline, type HeadlineCard, type Range } from "./HeadlineCarousel";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
 import { Icon } from "./Icon";
@@ -465,17 +465,12 @@ export function FinanceOverview() {
       </div>
     ) : null;
 
-  const forecastBody =
-    openPanel === "forecast" ? (
-      <div data-panel="forecast">
-        <ForecastBody asOf={asOf} />
-      </div>
-    ) : null;
-
   const panelNode = (panelWide: boolean) =>
-    panelBody || forecastBody ? (
-      <OverlayPanel wide={panelWide} title={forecastBody ? "Next 30 days" : "Income and spending"} onClose={() => setPanel("")}>
-        {panelBody || forecastBody}
+    openPanel === "forecast" ? (
+      <ForecastPanel wide={panelWide} asOf={asOf} onClose={() => setPanel("")} />
+    ) : panelBody ? (
+      <OverlayPanel wide={panelWide} title="Income and spending" onClose={() => setPanel("")}>
+        {panelBody}
       </OverlayPanel>
     ) : null;
 

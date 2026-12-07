@@ -670,8 +670,12 @@ export async function handleFinanceForecast(headers, env, store, limiter, now, i
   try {
     if (!store || typeof store.financeAccounts !== "function" || typeof store.financeBills !== "function") return { status: 503, body: { detail: "unavailable" } };
     const at = financeWhen(now, url).now;
-    const [accounts, bills] = await Promise.all([store.financeAccounts(at), store.financeBills(at)]);
-    return { status: 200, body: forecastCashflow(accounts.accounts, bills.bills, at) };
+    const [accounts, bills, income] = await Promise.all([
+      store.financeAccounts(at),
+      store.financeBills(at),
+      typeof store.financeIncome === "function" ? store.financeIncome(at) : { income: [] },
+    ]);
+    return { status: 200, body: forecastCashflow(accounts.accounts, bills.bills, at, undefined, income.income) };
   } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
@@ -733,6 +737,40 @@ export async function handleFinanceDeleteBill(id, headers, env, store, limiter, 
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
     return { status: 503, body: { detail: "unavailable" } };
   }
+}
+
+/** FG-2: recurring income for the forecast. Same gate, body reading and error handling as the bills handlers. */
+async function incomeCall(headers, env, store, limiter, now, ip, method, run, request = null) {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  let body = null;
+  if (request) {
+    body = await readAccountBody(request);
+    if (!body) return { status: 400, body: { detail: "Name required.", field: "name" } };
+  }
+  try {
+    if (!store || typeof store[method] !== "function") return { status: 503, body: { detail: "unavailable" } };
+    return await run(body);
+  } catch {
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+export function handleFinanceIncome(headers, env, store, limiter, now, ip, url = "") {
+  return incomeCall(headers, env, store, limiter, now, ip, "financeIncome", async () => ({ status: 200, body: await store.financeIncome(financeWhen(now, url).now) }));
+}
+
+export function handleFinanceCreateIncome(headers, env, store, limiter, now, ip, request) {
+  return incomeCall(headers, env, store, limiter, now, ip, "financeCreateIncome", (body) => store.financeCreateIncome(body, financeWhen(now, request.url).now), request);
+}
+
+export function handleFinancePatchIncome(id, headers, env, store, limiter, now, ip, request) {
+  return incomeCall(headers, env, store, limiter, now, ip, "financePatchIncome", (body) => store.financePatchIncome(id, body, financeWhen(now, request.url).now), request);
+}
+
+export function handleFinanceDeleteIncome(id, headers, env, store, limiter, now, ip) {
+  return incomeCall(headers, env, store, limiter, now, ip, "financeDeleteIncome", () => store.financeDeleteIncome(id));
 }
 
 export async function handleFinanceImportTransaction(headers, env, store, limiter, now, ip, request) {

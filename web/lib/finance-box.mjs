@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { SEED_BILLS, billsSnapshot, projectBills } from "./bills.mjs";
 import { groupedAccounts } from "./account-groups.mjs";
+import { incomeSnapshot } from "./income.mjs";
 import { withHeadline } from "./headline.mjs";
 import {
   ACCOUNTS,
@@ -278,6 +279,8 @@ export async function writeFinanceBundle(db, bundle) {
     seeded: "1",
     // Account groups (AE): written only once Joe has saved a list, so a derived default is never persisted.
     ...(Array.isArray(bundle.accountGroups) ? { accountGroups: bundle.accountGroups } : {}),
+    // FG-2 recurring income: the same, written only once Joe has added one.
+    ...(Array.isArray(bundle.income) ? { income: bundle.income } : {}),
   };
   for (const [key, value] of Object.entries(blobs)) {
     await exec(db, "INSERT INTO finance_blobs (key, body) VALUES (?, ?)", [key, JSON.stringify(value)]);
@@ -334,6 +337,7 @@ export async function loadFinanceRaw(db, { allowSeed = false, env = {} } = {}) {
     legacyAccounts,
     goals,
     accountGroups: await readBlob(db, "accountGroups"),
+    income: await readBlob(db, "income"),
     accounts: await readDocs(db, "account", "ASC"),
     bills: await readDocs(db, "bill", "ASC"),
   };
@@ -474,6 +478,10 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
       return debt ? { status: 200, body: debt } : { status: 404, body: { detail: "That debt is not here." } };
     },
     financeBills: bills,
+    async financeIncome(now = Date.now()) {
+      const current = await state();
+      return incomeSnapshot(await readBlob(db, "income"), current.manualAccounts, now);
+    },
     async financeBill(id, now = Date.now()) {
       const view = await bills(now);
       const bill = view.bills.find((item) => item.id === id);
