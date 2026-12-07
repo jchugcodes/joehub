@@ -3,6 +3,7 @@ import { exportRange, transactionsCsv } from "./csv-export.mjs";
 import { detroitYmd } from "./finance.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import { forecastCashflow } from "./forecast.mjs";
+import { investmentsVisible } from "./investments-flag.mjs";
 import {
   COOKIE_NAME,
   listDevices,
@@ -735,6 +736,23 @@ export async function handleFinanceDeleteBill(id, headers, env, store, limiter, 
     return await store.financeDeleteBill(id);
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+/**
+ * Investments (VA-VD): read-only, and hidden in production unless JOEHUB_SHOW_INVESTMENTS=1. There is no write
+ * route: Archer's save functions come later. Same sign-in gate as every other finance route.
+ */
+export async function handleFinanceInvestments(headers, env, store, limiter, now, ip, url = "") {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  if (!investmentsVisible(env)) return { status: 404, body: { detail: "Not found" } };
+  try {
+    if (!store || typeof store.financeInvestments !== "function") return { status: 503, body: { detail: "unavailable" } };
+    return { status: 200, body: await store.financeInvestments(financeWhen(now, url).now) };
+  } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
 }
