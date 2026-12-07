@@ -1,8 +1,9 @@
 import { loadFixtures } from "./fixtures.mjs";
 import { exportRange, transactionsCsv } from "./csv-export.mjs";
-import { detroitYmd } from "./finance.mjs";
+import { accountInRollup, detroitYmd, isLiabilityType } from "./finance.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import { forecastCashflow } from "./forecast.mjs";
+import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
 import {
   COOKIE_NAME,
@@ -677,6 +678,27 @@ export async function handleFinanceForecast(headers, env, store, limiter, now, i
       typeof store.financeIncome === "function" ? store.financeIncome(at) : { income: [] },
     ]);
     return { status: 200, body: forecastCashflow(accounts.accounts, bills.bills, at, undefined, income.income) };
+  } catch {
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+/** SB: read-only payoff plans for the debts counted in the Debt total. `extra` is cents a month; nothing is written. */
+export async function handleFinancePayoff(headers, env, store, limiter, now, ip, url = "") {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  const params = url ? new URL(url).searchParams : new URLSearchParams();
+  const rawExtra = params.get("extra");
+  const extraCents = rawExtra == null || rawExtra === "" ? 0 : /^\d{1,9}$/.test(rawExtra) ? Number(rawExtra) : -1;
+  const strategy = params.get("strategy") || "";
+  if (extraCents < 0 || (strategy && !STRATEGIES.includes(strategy))) return { status: 400, body: { detail: "Invalid extra or strategy" } };
+  try {
+    if (!store || typeof store.financeAccounts !== "function") return { status: 503, body: { detail: "unavailable" } };
+    const at = financeWhen(now, url).now;
+    const accounts = await store.financeAccounts(at);
+    const debts = accounts.accounts.filter((account) => isLiabilityType(account.type) && accountInRollup(account));
+    return { status: 200, body: { today: detroitYmd(at), ...payoffPlans(debts, { extraCents, strategy, today: detroitYmd(at) }) } };
   } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }

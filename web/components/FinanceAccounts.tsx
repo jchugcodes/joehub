@@ -10,6 +10,7 @@ import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { AccountsSkeleton, LoadError, TextLine } from "./Skeleton";
 import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/account-warm.mjs";
+import { PayoffPanel } from "./PayoffPanel";
 import { accountsView, isDebtType, staleSummary } from "../lib/accounts-view.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
@@ -173,6 +174,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const [hideDraft, setHideDraft] = useState(false);
   // Account groups (AE): the open group's panel (not in the URL), the group form, and its draft.
   const [groupOpen, setGroupOpen] = useState("");
+  // SB: the payoff plans panel (not in the URL), opened from the Debt section.
+  const [payoffOpen, setPayoffOpen] = useState(false);
   const [gmode, setGmode] = useState<"" | "new" | "edit">("");
   const [gName, setGName] = useState("");
   const [gPicked, setGPicked] = useState<string[]>([]);
@@ -907,7 +910,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const canGroup = ungrouped.filter((account) => isDebtType(account.type)).length >= 2 || ungrouped.filter((account) => !isDebtType(account.type)).length >= 2;
   const stale = staleSummary(accounts);
   const totals = view.totals;
-  const panelOpen = Boolean(selected || mode || opening || groupOpen || gmode);
+  const panelOpen = Boolean(selected || mode || opening || groupOpen || gmode || payoffOpen);
   const panelTitle = gmode ? (gmode === "edit" ? "Edit group" : "New group") : activeGroup && groupOpen ? activeGroup.name : mode ? (mode === "edit" ? (owed ? "Edit owed" : "Edit account") : owed ? "Add owed" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account";
   const saveButton = (formId: string, enabled: boolean) => (
     <button type="submit" form={formId} disabled={!enabled} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
@@ -1138,9 +1141,16 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                     {side.key === "debt" ? (
                       <>
                         {side.groups.length || side.parents.length ? null : <p className="mt-2 text-body text-muted" data-debt-empty="true">No debts.</p>}
-                        <button type="button" data-add-owed="true" aria-disabled={blocked || undefined} onClick={() => openAdd("owed")} className={`mt-3 flex min-h-11 items-center text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
+                        <div className="mt-3 flex flex-wrap items-center gap-x-6">
+                        {side.groups.length || side.parents.length ? (
+                          <button type="button" data-open-payoff="true" onClick={() => setPayoffOpen(true)} className="flex min-h-11 items-center text-body font-medium text-finance-primary">
+                            Payoff plans
+                          </button>
+                        ) : null}
+                        <button type="button" data-add-owed="true" aria-disabled={blocked || undefined} onClick={() => openAdd("owed")} className={`flex min-h-11 items-center text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
                           Add owed
                         </button>
+                        </div>
                       </>
                     ) : null}
                   </section>
@@ -1173,7 +1183,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           ) : null}
         </div>
 
-        {wide && (selected || mode || opening || groupOpen || gmode) ? (
+        {wide && payoffOpen ? <PayoffPanel wide asOf={asOf} onClose={() => setPayoffOpen(false)} /> : null}
+        {wide && !payoffOpen && (selected || mode || opening || groupOpen || gmode) ? (
           <OverlayPanel
             wide
             depth={openTxn || mode || gmode ? 1 : 0}
@@ -1192,7 +1203,9 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         ) : null}
       </div>
 
-      {!wide && (selected || mode || opening || groupOpen || gmode) ? (
+      {!wide && payoffOpen ? <PayoffPanel wide={false} asOf={asOf} onClose={() => setPayoffOpen(false)} /> : null}
+
+      {!wide && !payoffOpen && (selected || mode || opening || groupOpen || gmode) ? (
         <OverlayPanel
           wide={false}
           depth={openTxn || mode || gmode ? 1 : 0}

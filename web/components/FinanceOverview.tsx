@@ -8,6 +8,7 @@ import { createSkeletonGate, readSkeletonHold, SKELETON_DELAY_MS } from "../lib/
 import { anyCents, billsRowSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
 import { FinanceTabs } from "./FinanceTabs";
 import { ForecastPanel } from "./ForecastPanel";
+import { PayoffPanel } from "./PayoffPanel";
 import { HeadlineCarousel, RANGES, type Headline, type HeadlineCard, type Range } from "./HeadlineCarousel";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
 import { Icon } from "./Icon";
@@ -99,7 +100,7 @@ const ALERT = "var(--chart-negative)";
 const BILLS_GRACE_MS = 300;
 const BILLS_MARGIN_MS = 20;
 
-type Panel = "" | "flow" | "forecast";
+type Panel = "" | "flow" | "forecast" | "payoff";
 type BillsDue = { monthlyCents: number; count: number; note: string };
 
 const NOTE_ALERT = { color: "var(--chart-negative)" };
@@ -188,7 +189,7 @@ export function FinanceOverview() {
   const [message, setMessage] = useState("");
   // The open panel lives in the URL (?panel=flow), like Spending and Accounts, so the iPhone back swipe closes it.
   const panelParam = search.get("panel");
-  const panel: Panel = panelParam === "flow" || panelParam === "forecast" ? panelParam : "";
+  const panel: Panel = panelParam === "flow" || panelParam === "forecast" || panelParam === "payoff" ? panelParam : "";
   const [bills, setBills] = useState<BillsDue | null>(null);
   // True when the Bills figure lands after the rows are already on screen (then it fades in on its own).
   const [billsLate, setBillsLate] = useState(false);
@@ -468,6 +469,8 @@ export function FinanceOverview() {
   const panelNode = (panelWide: boolean) =>
     openPanel === "forecast" ? (
       <ForecastPanel wide={panelWide} asOf={asOf} onClose={() => setPanel("")} />
+    ) : openPanel === "payoff" ? (
+      <PayoffPanel wide={panelWide} asOf={asOf} onClose={() => setPanel("")} />
     ) : panelBody ? (
       <OverlayPanel wide={panelWide} title="Income and spending" onClose={() => setPanel("")}>
         {panelBody}
@@ -527,6 +530,7 @@ export function FinanceOverview() {
                   onRange={chooseRange}
                   hrefFor={hrefFor}
                   onOpenFlow={() => setPanel("flow")}
+                  onOpenPayoff={() => setPanel("payoff")}
                 />
                 {overview.metrics.excludedGroups ? (
                   <p className="mt-2 text-meta text-muted" data-excluded-note={overview.metrics.excludedGroups}>
