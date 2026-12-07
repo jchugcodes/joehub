@@ -83,7 +83,11 @@ export function forecastCashflow(accounts, bills, now = Date.now(), days = FOREC
       unknowns.push({ kind: "due", owedId: account.id, name: account.name, detail: "No due date, so it is not counted" });
       continue;
     }
-    if (account.nextDue >= today && account.nextDue <= end) raw.push({ date: account.nextDue, kind: "owed", name: account.name, owedId: account.id, amountCents: -account.balanceCents });
+    if (account.nextDue < today) {
+      unknowns.push({ kind: "due", owedId: account.id, name: account.name, detail: "Past due, so it is not counted" });
+      continue;
+    }
+    if (account.nextDue <= end) raw.push({ date: account.nextDue, kind: "owed", name: account.name, owedId: account.id, amountCents: -account.balanceCents });
   }
   raw.sort((a, b) => a.date.localeCompare(b.date) || a.amountCents - b.amountCents || String(a.billId ?? a.incomeId ?? a.owedId).localeCompare(String(b.billId ?? b.incomeId ?? b.owedId)));
 

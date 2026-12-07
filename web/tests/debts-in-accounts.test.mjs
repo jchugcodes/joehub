@@ -75,6 +75,7 @@ test("an owed item with no due date is listed as not counted, and one outside th
   assert.equal(far.unknowns.length, 0);
   const past = forecastCashflow(LIST.map((account) => (account.type === "owed" ? { ...account, nextDue: "2026-11-01" } : account)), [], NOW);
   assert.equal(past.events.length, 0);
+  assert.deepEqual(past.unknowns.map((item) => [item.owedId, item.kind, item.detail]), [["acct-owed", "due", "Past due, so it is not counted"]]);
   const sameDay = forecastCashflow(LIST.map((account) => (account.type === "owed" ? { ...account, nextDue: "2026-11-20" } : account)), [], NOW);
   assert.equal(sameDay.events[0].date, "2026-11-20");
   const outOfCash = LIST.map((account) => (account.type === "owed" ? { ...account, group: "Hidden" } : account));
