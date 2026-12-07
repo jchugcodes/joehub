@@ -9,15 +9,13 @@ Last updated: Dec 7, 2026
 - Production storage is Upstash. Turso is chosen but not created yet.
 - Development moved from the Grok bots to Claude and resumed Nov 25.
 
-## In review
+## Just shipped (Dec 7, batch 2)
 
-- FF compare periods: a Compare row on Spending's Week and Month opens a panel with this period against the previous one (months also last year), totals and per-bucket changes, "No data" where nothing is recorded. Waiting for Joe's look at the preview.
-
-- FI swipe review: a Review N entry on Transactions (only when something is queued) opens one card at a time. Swipe right or Looks good marks it reviewed (an annotation, like exclude); swipe left or Fix opens the existing edit sheet; Undo restores the last one; arrows, U and Ctrl/Cmd+Z work on desktop. Queue is Ledger rows from the last 30 days not yet reviewed.
+- FE search (#102), FF compare weeks and months on Spending (#103), FI swipe review on Transactions (#104). Batch 2 is done; batch 3 waits for Joe's OK or 24 hours.
 
 ## Up next
 
-Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
+Batch 3 proposal: FG cashflow forecast, FH CSV export, then the Bills category picker follow-up (custom buckets instead of the fixed list). Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
 
 ## Open issues and feedback
 
