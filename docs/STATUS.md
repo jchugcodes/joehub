@@ -11,7 +11,7 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- AE group and hide accounts: Joe groups accounts himself; a group is one parent row with the combined balance, hiding it takes it out of net worth, cash, debt and the Overview cards with an excluded note. The student loans start grouped (derived by account type on read, nothing written until Joe's first save).
+- Nothing open. Batch 1 (FN-8 part 2, history by name, AE) is done; waiting for Joe's OK on the next batch, or 24 hours (until Dec 8, 05:30 UTC).
 
 ## Up next
 
@@ -43,6 +43,7 @@ The next batch is pending Joe's approval. Candidates: Turso cutover (needs Joe's
 
 ## Recently done
 
+- Dec 7: group and hide accounts merged (PR #101, v0.101): own groups, student loans start grouped by account type, hiding a group drops it from every net worth, cash and debt total. Review caught a one-member-group save bug, fixed before merge. Open: a group's panel isn't in the URL; hiding steps the chart on that day.
 - Dec 7: history by name merged (PR #100, v0.100): a transaction's panel shows a 12-month spend chart and every transaction under that name, by month; Spending's week rows show Excluded.
 - Dec 7: FN-8 part 2 merged (PR #99, v0.99): exclude from spending (the row stays listed, adds nothing to any total) and make recurring (creates a bill on Bills seeded from the transaction).
 - Dec 7: calm Transactions merged (PR #98, v0.98), finishing the FO Finance calm-down: one week at a time, headline matches Spending and never counts hidden buckets, rows by day, edits in the panel, Reset to Ledger confirms. Fixed Tasks, Goals and Buckets test timing races along the way. Ask Joe whether Add should take tags and a note too (today those come through Edit).
