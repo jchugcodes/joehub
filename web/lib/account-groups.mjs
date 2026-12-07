@@ -77,7 +77,9 @@ export function excludedGroupCount(accounts) {
  * (so its combined balance means something), and an account sits in one group at most.
  * Returns { ok: true, groups } or { ok: false, detail, field }.
  */
-export function parseGroups(body, accounts, now = Date.now()) {
+export function parseGroups(body, accounts, now = Date.now(), stored = undefined) {
+  // A group that is unchanged from what is in effect may have shrunk to one member (an account closed); only new or changed groups need two.
+  const current = new Map(resolveGroups(stored, accounts).map((group) => [group.id, group.accountIds]));
   const input = body && Array.isArray(body.groups) ? body.groups : null;
   if (!input) return { ok: false, detail: "Send the list of groups.", field: "groups" };
   if (input.length > MAX_GROUPS) return { ok: false, detail: "That is too many groups.", field: "groups" };
@@ -98,7 +100,8 @@ export function parseGroups(body, accounts, now = Date.now()) {
     if (!accountIds || accountIds.some((item) => typeof item !== "string") || new Set(accountIds).size !== accountIds.length) {
       return { ok: false, detail: "Pick the accounts.", field: "accountIds" };
     }
-    if (accountIds.length < 2) return { ok: false, detail: "Pick at least two accounts.", field: "accountIds" };
+    const unchanged = current.has(id) && current.get(id).length === accountIds.length && current.get(id).every((item) => accountIds.includes(item));
+    if (accountIds.length < (unchanged ? 1 : 2)) return { ok: false, detail: "Pick at least two accounts.", field: "accountIds" };
     for (const accountId of accountIds) {
       if (!byId.has(accountId)) return { ok: false, detail: "One of those accounts is not here.", field: "accountIds" };
       if (used.has(accountId)) return { ok: false, detail: `${byId.get(accountId).name} is already in ${used.get(accountId)}.`, field: "accountIds" };

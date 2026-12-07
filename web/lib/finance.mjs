@@ -2312,7 +2312,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     return accountsSnapshot(view.accounts, legacyAccounts, now, { ...options, accountGroups: view.groups });
   };
   store.financeSaveAccountGroups = async (body, now = Date.now()) => {
-    const parsed = parseGroups(body, manualAccounts, now);
+    const parsed = parseGroups(body, manualAccounts, now, savedGroups);
     if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
     savedGroups = parsed.groups;
     return { status: 200, body: { accountGroups: grouped().groups } };

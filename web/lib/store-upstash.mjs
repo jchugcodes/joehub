@@ -915,7 +915,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeSaveAccountGroups(body, now = Date.now()) {
       await ensureFinance();
-      const parsed = parseGroups(body, await listManualAccounts(), now);
+      const parsed = parseGroups(body, await listManualAccounts(), now, await readJson(k("joehub:finance:account-groups")));
       if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
       await command(["SET", k("joehub:finance:account-groups"), JSON.stringify(parsed.groups)]);
       return { status: 200, body: { accountGroups: parsed.groups } };

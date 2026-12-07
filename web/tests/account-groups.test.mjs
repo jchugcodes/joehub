@@ -207,3 +207,25 @@ test("sqlite store: groups are one blob, written only on save, and survive a fre
     fake.stop();
   }
 });
+
+test("a group that shrank to one member still saves, hides, shows, and lets another group be made", async () => {
+  const store = installMemoryFinance({});
+  const made = [];
+  for (const name of ["a", "b", "c", "d"]) made.push((await store.financeCreateAccount({ name: `Sample ${name}`, type: "checking", balanceCents: 1000 }, NOW, `k-${name}`)).body.id);
+  const [a, b, c, d] = made;
+  await store.financeSaveAccountGroups({ groups: [] }, NOW);
+  const first = await store.financeSaveAccountGroups({ groups: [{ name: "Pair", accountIds: [a, b] }] }, NOW);
+  assert.equal(first.status, 200);
+  const pair = first.body.accountGroups[0];
+  assert.equal((await store.financePatchAccount(b, { closed: true }, NOW)).status, 200);
+  const shrunk = (await store.financeAccounts(NOW)).accountGroups[0];
+  assert.deepEqual(shrunk.accountIds, [a]);
+  assert.equal((await store.financeSaveAccountGroups({ groups: [{ ...shrunk, hidden: true }] }, NOW)).status, 200);
+  assert.equal((await store.financeSaveAccountGroups({ groups: [{ ...shrunk, hidden: false }] }, NOW)).status, 200);
+  const more = await store.financeSaveAccountGroups({ groups: [{ ...shrunk }, { name: "Other", accountIds: [c, d] }] }, NOW);
+  assert.equal(more.status, 200);
+  assert.equal(more.body.accountGroups.length, 2);
+  // A changed or new group still needs two.
+  assert.equal((await store.financeSaveAccountGroups({ groups: [{ ...shrunk, accountIds: [c] }] }, NOW)).status, 400);
+  assert.equal(pair.id, shrunk.id);
+});

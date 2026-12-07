@@ -200,7 +200,7 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
     async financeSaveAccountGroups(body, now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
-        const parsed = parseGroups(body, raw.accounts, now);
+        const parsed = parseGroups(body, raw.accounts, now, raw.accountGroups);
         if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
         raw.accountGroups = parsed.groups;
         await writeFinanceBundle(db, raw);

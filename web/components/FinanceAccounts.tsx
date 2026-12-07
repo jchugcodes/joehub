@@ -708,7 +708,12 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       You are offline.
     </p>
   ) : null;
-  const groupTotal = (group: Group) => group.accountIds.reduce((sum, id) => sum + (accounts.find((account) => account.id === id)?.balanceCents ?? 0), 0);
+  // The same sum as the parent row: only members that count (not hidden alone), or every member once the group is hidden.
+  const groupTotal = (group: Group) =>
+    group.accountIds.reduce((sum, id) => {
+      const account = accounts.find((item) => item.id === id);
+      return account && (group.hidden || !account.hiddenFromNetWorth) ? sum + account.balanceCents : sum;
+    }, 0);
   const overlayBody = panelHold === "error" ? (
     <LoadError onRetry={() => { clearAccountWarm(); void load(); }} />
   ) : panelHold === "skel" || opening ? (
