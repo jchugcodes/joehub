@@ -11,6 +11,7 @@ Last updated: Dec 7, 2026
 
 ## In review
 
+- SB Payoff plans (PR open): a quiet Payoff plans link under the Debt section on Accounts and under the Debt card on Overview opens a panel that compares Minimums only, Avalanche and Snowball, each with its debt-free month, total interest and the order the debts clear. An Extra per month box updates the panel at once and saves nothing. Assumptions are listed (fixed rates and minimums, no new charges, APR/12 monthly, paid-off minimums roll over, 600-month cap reads "Never at this payment"). A debt missing its rate or minimum is listed under Unknown, not included, never guessed; an owed item counts at 0% only if it has a minimum. Read-only `GET /api/finance/payoff?extra=<cents>&strategy=`.
 - SA Debts in Accounts (PR open): the Debt side of Accounts splits into Loans, Cards and Owed (money still owed on a payment or to a person, entered by hand with an amount left and an optional due date, via Add owed). Tapping a debt shows balance, rate, minimum and due date with when each was updated, and Unknown when missing. Owed counts in the Debt total, net worth and the forecast (out of cash on its due date; no due date is listed under Not counted). The hidden Debts page and its tab are gone. Owed is a manual account type, so all three stores work unchanged. The `/api/finance/debts` route is still there, unused. `live-pages.mjs` lost its Debts tab entry, so its pinned hash in the ingest test changed.
 - FI polish (PR open): the swipe card now tracks the finger with no lag, shows Looks good or Fix as you drag, and confirms "Marked reviewed: name amount" with Undo for 4 s. First use shows a one-line hint (remembered per device), an "N of M" count, and the next card peeking underneath. Keys, buttons, Undo and the Fix sheet are unchanged. Try it on the phone.
 
@@ -25,7 +26,7 @@ Last updated: Dec 7, 2026
 
 ## Up next
 
-Proposed batch 5 (waiting on Joe's OK): 1) Debts in Accounts: Loans, Cards and Owed groups with detail on tap, retire the hidden Debts page (SA change); 2) Installments and schedules on Bills: every 2 weeks, ends after N payments or on a date, link to an Owed debt (BB change); 3) Payoff plans from the Debt total (SB). Later: Archer's write path for Investments; Turso cutover (needs Joe's account).
+Proposed batch 5 (waiting on Joe's OK): 1) Debts in Accounts: Loans, Cards and Owed groups with detail on tap, retire the hidden Debts page (SA change); 2) Installments and schedules on Bills: every 2 weeks, ends after N payments or on a date, link to an Owed debt (BB change); 3) Payoff plans from the Debt total (SB, in review). Later: Archer's write path for Investments; Turso cutover (needs Joe's account).
 
 ## Open issues and feedback
 
