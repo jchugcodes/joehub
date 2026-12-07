@@ -5,7 +5,10 @@
  * - cash = the Banking group (checking, savings, cash) that is not closed or hidden, as the Cash headline counts it;
  * - bills = the recurring bills on Bills, each charge on its autopay date (nextAutopay in bills-view.mjs).
  * - income = the recurring income Joe entered (FG-2, income.mjs), each payday on its date. It is the only income
- *   forecast. A bill or income with no amount, or tied to an account that is not in the cash total, is
+ *   forecast.
+ * - owed = money still owed on a payment or to a person (SA, an account of type "owed"). With an amount and a due date
+ *   inside the window it comes out of cash on that date; with no due date it is listed in `unknowns`, not counted.
+ *   A bill or income with no amount, or tied to an account that is not in the cash total, is
  *   listed in `unknowns` and never counted. A stale balance is still the starting point, but it is flagged.
  * Days are America/Detroit calendar days.
  */
@@ -73,7 +76,20 @@ export function forecastCashflow(accounts, bills, now = Date.now(), days = FOREC
     }
     for (const date of charges({ dueDate: item.nextDate, recurrence: item.recurrence }, today, end)) raw.push({ date, kind: "income", name: item.name, incomeId: item.id, amountCents: item.amountCents });
   }
-  raw.sort((a, b) => a.date.localeCompare(b.date) || a.amountCents - b.amountCents || String(a.billId ?? a.incomeId).localeCompare(String(b.billId ?? b.incomeId)));
+  for (const account of Array.isArray(accounts) ? accounts : []) {
+    if (!account || account.type !== "owed" || account.group !== "Owed" || account.closed) continue;
+    if (!Number.isInteger(account.balanceCents) || account.balanceCents <= 0) continue;
+    if (!dated(account.nextDue)) {
+      unknowns.push({ kind: "due", owedId: account.id, name: account.name, detail: "No due date, so it is not counted" });
+      continue;
+    }
+    if (account.nextDue < today) {
+      unknowns.push({ kind: "due", owedId: account.id, name: account.name, detail: "Past due, so it is not counted" });
+      continue;
+    }
+    if (account.nextDue <= end) raw.push({ date: account.nextDue, kind: "owed", name: account.name, owedId: account.id, amountCents: -account.balanceCents });
+  }
+  raw.sort((a, b) => a.date.localeCompare(b.date) || a.amountCents - b.amountCents || String(a.billId ?? a.incomeId ?? a.owedId).localeCompare(String(b.billId ?? b.incomeId ?? b.owedId)));
 
   let running = startCents;
   let at = 0;

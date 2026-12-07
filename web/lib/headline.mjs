@@ -3,14 +3,14 @@
  *
  * Definitions, from the account roll-up (hidden and closed accounts stay out, as in rollUpAccounts):
  * - Cash = checking + savings + cash balances (the Banking group).
- * - Debt = credit card + loan + installment + student balances, a positive amount owed (the Cards and Loans groups).
+ * - Debt = credit card + loan + installment + student + owed balances, a positive amount owed (the Loans, Cards and Owed groups).
  * - Net worth = every other balance (assets) − debt. Cash is part of assets; investments are the rest.
  *
  * Net worth, cash and debt history comes only from the daily balance snapshot (one per America/Detroit day,
  * written on the first Overview read of the day). Spent this month and income come from transactions.
  * Nothing here invents a point: a day with no record has no point.
  */
-import { accountGroup, accountInRollup, addDays, countsInTotals, detroitYmd, effective, hasNetWorthHistory, hiddenSlugSet, periodChange, spendCents } from "./finance.mjs";
+import { accountGroup, accountInRollup, addDays, countsInTotals, detroitYmd, effective, hasNetWorthHistory, hiddenSlugSet, isLiabilityType, periodChange, spendCents } from "./finance.mjs";
 import { excludedGroupCount } from "./account-groups.mjs";
 import { showNetWorthChart } from "./live-pages.mjs";
 
@@ -37,7 +37,7 @@ export function balanceTotals(accounts) {
     if (!accountInRollup(account)) continue;
     const cents = Number(account.balanceCents) || 0;
     const group = accountGroup(account.type);
-    if (group === "Cards" || group === "Loans") debtCents += cents;
+    if (isLiabilityType(account.type)) debtCents += cents;
     else {
       assetsCents += cents;
       if (group === "Banking") cashCents += cents;

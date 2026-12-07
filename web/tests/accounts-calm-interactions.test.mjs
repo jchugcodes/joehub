@@ -169,7 +169,7 @@ test("accounts: net worth that reconciles with its groups and Overview, a row op
       assert.equal(side.groups.reduce((sum, group) => sum + group.total, 0) + side.parents.reduce((sum, row) => sum + row.total, 0), side.total, side.key);
       for (const group of side.groups) assert.ok(group.rows > 0, group.name);
     }
-    assert.deepEqual(debt.groups.map((group) => group.name), ["Credit cards", "Loans"]);
+    assert.deepEqual(debt.groups.map((group) => group.name), ["Loans", "Cards"]);
     const cashGroups = assets.groups.filter((group) => group.name === "Checking" || group.name === "Savings");
     assert.equal(cashGroups.reduce((sum, group) => sum + group.total, 0), view.cash);
 

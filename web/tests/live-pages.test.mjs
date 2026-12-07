@@ -16,7 +16,7 @@ test("preview and dev keep the full nav", () => {
   );
   assert.deepEqual(
     financeTabs({}).map((tab) => tab.label),
-    ["Overview", "Spending", "Goals", "Accounts", "Debts", "Bills"],
+    ["Overview", "Spending", "Goals", "Accounts", "Bills"],
   );
 });
 

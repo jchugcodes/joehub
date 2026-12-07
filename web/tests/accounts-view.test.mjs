@@ -48,7 +48,7 @@ test("group subtotals add up to their side, and each group to its accounts", () 
     for (const item of side.groups) assert.equal(item.accounts.reduce((sum, account) => sum + account.balanceCents, 0), item.totalCents, item.name);
   }
   assert.deepEqual(view.sides[0].groups.map((item) => item.name), ["Checking", "Savings", "Brokerage", "Other"]);
-  assert.deepEqual(view.sides[1].groups.map((item) => item.name), ["Credit cards", "Loans"]);
+  assert.deepEqual(view.sides[1].groups.map((item) => item.name), ["Loans", "Cards"]);
   // Cash on Overview is the Checking and Savings groups here.
   assert.equal(group(view, "Checking").totalCents + group(view, "Savings").totalCents, view.totals.cashCents);
   assert.equal(group(view, "Brokerage").totalCents, 1_000_000 + 250_000);

@@ -4,14 +4,14 @@
  *
  * The totals come from balanceTotals in headline.mjs, the same function behind Overview's Net worth, Cash
  * and Debt cards, so the two screens always agree. A group sits under Debt exactly when headline.mjs counts
- * its accounts as debt (the Cards and Loans roll-up groups); everything else in the roll-up is an asset.
+ * its accounts as debt (the Loans, Cards and Owed groups); everything else in the roll-up is an asset.
  * Hidden accounts are listed apart and count nowhere. Closed accounts are not listed at all.
  *
  * Joe's own groups (AE) sit on top of that: a group with counted accounts is one parent row on its side, with
  * the combined balance of its counted accounts. A hidden group is one row under Hidden, and its accounts count
  * nowhere (accountInRollup leaves out anything marked groupHidden, so balanceTotals needs no special case).
  */
-import { accountGroup, accountInRollup } from "./finance.mjs";
+import { accountGroup, accountInRollup, isLiabilityType } from "./finance.mjs";
 import { balanceTotals } from "./headline.mjs";
 
 const LOAN_TYPES = new Set(["loan", "installment", "student"]);
@@ -23,14 +23,14 @@ const GROUPS = [
   { name: "Savings", match: (type) => type === "savings" || type === "cash" },
   { name: "Brokerage", match: (type) => INVESTED_TYPES.has(type) },
   { name: "Other", match: (type) => accountGroup(type) === "Other" },
-  { name: "Credit cards", match: (type) => type === "credit card" },
   { name: "Loans", match: (type) => LOAN_TYPES.has(type) },
+  { name: "Cards", match: (type) => type === "credit card" },
+  { name: "Owed", match: (type) => type === "owed" },
 ];
 
 /** True when headline.mjs counts this account type as debt. */
 export function isDebtType(type) {
-  const group = accountGroup(type);
-  return group === "Cards" || group === "Loans";
+  return isLiabilityType(type);
 }
 
 function sum(rows) {

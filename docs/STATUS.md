@@ -5,12 +5,13 @@ Last updated: Dec 7, 2026
 ## Where things stand
 
 - Live in production: Tasks, Grocery, and Finance (Overview, Accounts, Bills, Goals, Spending).
-- Hidden: Debts, Jobs, and Journal.
+- Hidden: Jobs and Journal. The Debts page is retired (SA, in review).
 - Production storage is Upstash. Turso is chosen but not created yet.
 - Development moved from the Grok bots to Claude and resumed Nov 25.
 
 ## In review
 
+- SA Debts in Accounts (PR open): the Debt side of Accounts splits into Loans, Cards and Owed (money still owed on a payment or to a person, entered by hand with an amount left and an optional due date, via Add owed). Tapping a debt shows balance, rate, minimum and due date with when each was updated, and Unknown when missing. Owed counts in the Debt total, net worth and the forecast (out of cash on its due date; no due date is listed under Not counted). The hidden Debts page and its tab are gone. Owed is a manual account type, so all three stores work unchanged. The `/api/finance/debts` route is still there, unused. `live-pages.mjs` lost its Debts tab entry, so its pinned hash in the ingest test changed.
 - FI polish (PR open): the swipe card now tracks the finger with no lag, shows Looks good or Fix as you drag, and confirms "Marked reviewed: name amount" with Undo for 4 s. First use shows a one-line hint (remembered per device), an "N of M" count, and the next card peeking underneath. Keys, buttons, Undo and the Fix sheet are unchanged. Try it on the phone.
 
 - Investments VA-VD (PR open, hidden): `/finance/investments` shows holdings by account with allocation, the performance line with contributions vs gains (missing months stay gaps), 12 months of dividends and Archer's plan, read-only, each figure with its as-of and "Not live" when older than today. It is in no nav. Production returns not-found for the page and `GET /api/finance/investments` unless `JOEHUB_SHOW_INVESTMENTS=1`; preview shows a fictional seed. Archer has no write path yet, so production holds nothing.
@@ -24,7 +25,7 @@ Last updated: Dec 7, 2026
 
 ## Up next
 
-Batch 4: Debts go-live (waiting on Joe to confirm loan and card balances are current). After that: Archer's write path for Investments (save functions, then turn on `JOEHUB_SHOW_INVESTMENTS` once real data is in).
+Proposed batch 5 (waiting on Joe's OK): 1) Debts in Accounts: Loans, Cards and Owed groups with detail on tap, retire the hidden Debts page (SA change); 2) Installments and schedules on Bills: every 2 weeks, ends after N payments or on a date, link to an Owed debt (BB change); 3) Payoff plans from the Debt total (SB). Later: Archer's write path for Investments; Turso cutover (needs Joe's account).
 
 ## Open issues and feedback
 

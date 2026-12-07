@@ -11,7 +11,7 @@ import { nextAutopay } from "./bills-view.mjs";
 
 export const INCOME_RECURRENCES = ["weekly", "biweekly", "monthly", "yearly"];
 const INCOME_ID = /^inc-[A-Za-z0-9._:-]{1,70}$/;
-const LIABILITY = new Set(["credit card", "loan", "installment", "student"]);
+const LIABILITY = new Set(["credit card", "loan", "installment", "student", "owed"]);
 const NOT_HERE = { detail: "That income is not here." };
 
 function fail(detail, field) {

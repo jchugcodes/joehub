@@ -138,7 +138,7 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     const full = await withPage(cdp, `${server.base}/`, 390);
     assert.deepEqual(full.labels, ["Home", "Finance", "Jobs", "Journal", "More"]);
     const previewFinance = await withPage(cdp, `${server.base}/finance`, 390);
-    assert.deepEqual(previewFinance.finance, ["Overview", "Spending", "Goals", "Accounts", "Debts", "Bills"]);
+    assert.deepEqual(previewFinance.finance, ["Overview", "Spending", "Goals", "Accounts", "Bills"]);
     await stopProcess(server.child);
     server = await boot(true);
 
