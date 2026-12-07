@@ -519,6 +519,19 @@ export async function handleFinanceSaveAccountGroups(headers, env, store, limite
   }
 }
 
+export async function handleFinanceCompare(headers, env, store, limiter, now, ip, url = "") {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  try {
+    if (!store || typeof store.financeCompare !== "function") return { status: 503, body: { detail: "unavailable" } };
+    const params = url ? new URL(url, "http://localhost").searchParams : new URLSearchParams();
+    return await store.financeCompare(financeWhen(now, url).now, params.get("period") || "week", params.get("anchor") || "");
+  } catch {
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
 export async function handleFinanceSpendingMonth(headers, env, store, limiter, now, ip, url = "") {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;

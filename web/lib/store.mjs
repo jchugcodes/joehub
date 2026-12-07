@@ -40,6 +40,7 @@ const FINANCE_METHODS = [
   "financeCategory",
   "financeCategories",
   "financeSpendingMonth",
+  "financeCompare",
   "financeAccounts",
   "financeAccount",
   "financeDebts",

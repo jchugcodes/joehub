@@ -39,6 +39,8 @@ App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESI
 - Gone from the surface: the bordered card around the month total, the bucket filter chips over the month's transactions (a bucket's own transactions are its panel), the colored circle marks on bucket rows, and the Buckets · Manage line at the top (now a row at the bottom). A Week/Month switch keeps the old view up, dimmed, until the new one lands.
 - Overview's This week row uses the same sum: capped spending of the caps total.
 
+- Compare (FF). A quiet Compare row above Manage, in both views, opens a panel with its own arrows. It shows the period's spent total, the difference from the one before, then each bucket with a signed change and every period's figure under it. Figures come from the same snapshot as Spending, so excluded rows and hidden buckets stay out. A period with no transactions says "No data"; a month in progress is set against earlier months through the same day.
+
 **Accounts** (rebuilt Dec 2, FO)
 - Answers "what do I have and what do I owe?" The title is Finance, like Overview and Spending (Accounts when opened from More), with Add as the header's one action. On desktop the column is 600px wide, like Overview, with an account's panel opening to its right; there is no empty "Select an account" panel any more.
 - Top: one headline in Overview's style: a muted "Net worth" label, the big figure in ink (negative included), and one muted line that reconciles it: "$26,472.36 assets − $155,664.00 debt".

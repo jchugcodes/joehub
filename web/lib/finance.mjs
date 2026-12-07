@@ -1709,6 +1709,117 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
   };
 }
 
+function noonOf(ymd) {
+  return Date.parse(`${ymd}T12:00:00-05:00`);
+}
+
+function rangeText(start, end) {
+  return start.slice(5, 7) === end.slice(5, 7) ? `${formatDay(start)}–${Number(end.slice(8))}` : `${formatDay(start)}–${formatDay(end)}`;
+}
+
+/**
+ * Compare periods (FF). A week is Monday–Sunday and a month a calendar month, both in America/Detroit.
+ * Every figure comes from categoriesSnapshot, so a period's total and buckets are exactly Spending's own for that
+ * period (excluded rows, hidden buckets, refunds, transfers and income all as there). A period with no recorded
+ * transaction at all is null ("No data"), never $0. A month still in progress is set against the earlier months
+ * through the same day, so the days compared match; weeks are whole Monday–Sunday weeks.
+ */
+export function comparePeriods(txns, now = Date.now(), period = "week", anchor = "", caps = defaultCaps(), categories = CATEGORIES, saved = false) {
+  const today = detroitYmd(now);
+  const monthMode = period === "month";
+  if (period !== "week" && period !== "month") return { status: 400, body: { detail: "Choose week or month.", field: "period" } };
+  const dated = (Array.isArray(txns) ? txns : []).map(effective);
+  const earliest = dated.reduce((min, row) => (!min || row.date < min ? row.date : min), "");
+  const has = (start, end) => dated.some((row) => row.date >= start && row.date <= end);
+  const windows = [];
+  let stepBack = "";
+  let stepForward = "";
+  let inProgress = false;
+  if (!monthMode) {
+    const current = weekStart(today);
+    if (anchor && !isRealYmd(anchor)) return { status: 400, body: { detail: "Enter a week.", field: "anchor" } };
+    const start = anchor ? weekStart(anchor) : current;
+    if (start > current) return { status: 400, body: { detail: "That week has not started.", field: "anchor" } };
+    const defs = [["current", start], ["previous", addDays(start, -7)]];
+    for (const [key, from] of defs) {
+      const end = addDays(from, 6);
+      const label = key === "current" ? (start === current ? "This week" : rangeText(from, end)) : key === "previous" ? (start === current ? "Last week" : rangeText(from, end)) : "";
+      windows.push({ key, label, range: rangeText(from, end), from, end, snapshotNow: now, week: from });
+    }
+    inProgress = start === current;
+    stepBack = earliest && start > weekStart(earliest) ? addDays(start, -7) : "";
+    stepForward = start < current ? addDays(start, 7) : "";
+  } else {
+    const thisMonth = today.slice(0, 7);
+    if (anchor && !/^\d{4}-(0[1-9]|1[0-2])$/.test(anchor)) return { status: 400, body: { detail: "Enter a month.", field: "anchor" } };
+    const key = anchor || thisMonth;
+    if (key > thisMonth) return { status: 400, body: { detail: "That month has not started.", field: "anchor" } };
+    const year = Number(key.slice(0, 4));
+    const month = Number(key.slice(5, 7));
+    const isCurrent = key === thisMonth;
+    inProgress = isCurrent;
+    const lastDay = monthBounds(`${key}-01`).days;
+    const through = isCurrent ? Number(today.slice(8)) : lastDay;
+    const defs = [["current", { year, month }], ["previous", shiftMonth(year, month, -1)], ["yearAgo", { year: year - 1, month }]];
+    for (const [id, target] of defs) {
+      const prefix = `${String(target.year).padStart(4, "0")}-${String(target.month).padStart(2, "0")}`;
+      const days = monthBounds(`${prefix}-01`).days;
+      const day = Math.min(through, days);
+      const from = `${prefix}-01`;
+      const end = `${prefix}-${String(day).padStart(2, "0")}`;
+      const name = `${MONTHS[target.month - 1]} ${target.year}`;
+      windows.push({ key: id, label: id === "current" && isCurrent ? "This month" : name, range: day < days ? rangeText(from, end) : name, from, end, snapshotNow: id === "current" && isCurrent ? now : noonOf(end), week: "" });
+    }
+    const prevKey = (({ year: y, month: m }) => `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`)(shiftMonth(year, month, -1));
+    stepBack = earliest && key > earliest.slice(0, 7) ? prevKey : "";
+    const nextKey = (({ year: y, month: m }) => `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`)(shiftMonth(year, month, 1));
+    stepForward = key < thisMonth ? nextKey : "";
+  }
+  const shown = windows.map((window) => {
+    const data = has(window.from, window.end);
+    const snapshot = categoriesSnapshot(txns, window.snapshotNow, monthMode ? "month" : "week", caps, categories, saved, window.week);
+    return { window, data, snapshot };
+  });
+  // The same month a year back is offered only when that month has data.
+  const kept = shown.filter((item) => item.window.key !== "yearAgo" || item.data);
+  const periods = kept.map(({ window, data, snapshot }) => ({
+    key: window.key,
+    label: window.label,
+    range: window.range,
+    hasData: data,
+    spentCents: data ? snapshot.spentCents : null,
+  }));
+  const slugs = new Map();
+  for (const { data, snapshot } of kept) {
+    if (!data) continue;
+    for (const item of snapshot.categories) if (item.spentCents !== 0 && !slugs.has(item.slug)) slugs.set(item.slug, item.name);
+  }
+  const rows = [...slugs].map(([slug, name]) => {
+    const values = kept.map(({ data, snapshot }) => {
+      if (!data) return null;
+      const match = snapshot.categories.find((item) => item.slug === slug);
+      return match ? match.spentCents : 0;
+    });
+    return { slug, name, values, changeCents: values[0] != null && values[1] != null ? values[0] - values[1] : null };
+  });
+  rows.sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0) || (b.values[1] ?? 0) - (a.values[1] ?? 0) || (a.name < b.name ? -1 : 1));
+  const first = periods[0];
+  const second = periods[1];
+  return {
+    status: 200,
+    body: {
+      period: monthMode ? "month" : "week",
+      anchor: monthMode ? `${windows[0].from.slice(0, 7)}` : windows[0].from,
+      previousAnchor: stepBack || null,
+      nextAnchor: stepForward || null,
+      inProgress,
+      periods,
+      totalChangeCents: first.spentCents != null && second.spentCents != null ? first.spentCents - second.spentCents : null,
+      rows,
+    },
+  };
+}
+
 const TXN_TYPES = new Set(["expense", "income", "transfer", "refund"]);
 
 function cleanPayee(value) {
@@ -2316,6 +2427,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   store.financeCategory = (now, week, category, period) => categoryView(rows, now, week, category, caps, categoryRows, period);
   store.financeCategories = (now, period, week = "") => categoriesSnapshot(rows, now, period, caps, categoryRows, budgetsSaved, week);
   store.financeSpendingMonth = (now, month = "") => spendingMonth(rows, now, caps, categoryRows, budgetsSaved, planCents, month);
+  store.financeCompare = (now, period, anchor = "") => comparePeriods(rows, now, period, anchor, caps, categoryRows, budgetsSaved);
   store.financeSaveBudgets = async (body, key) => {
     if (key && idem.has(`budgets:${key}`)) return idem.get(`budgets:${key}`);
     const parsed = parseMonthlyBudgets(body && body.budgets, categoryRows);
