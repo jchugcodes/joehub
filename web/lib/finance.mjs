@@ -1552,6 +1552,7 @@ export function overview(txns, now, week, range, caps = defaultCaps(), context =
         amountCents: row.amountCents,
         meta: recentMeta(row),
         corrected: row.corrected,
+        excluded: row.excluded === true,
         category: row.category,
         type: row.type,
       })),
@@ -1587,6 +1588,7 @@ function presentCategoryRow(row, name) {
     source: row.source || "manual",
     meta: `${dateLabel(row.date)} · ${name}`,
     corrected: row.corrected,
+    excluded: row.excluded === true,
   };
 }
 
@@ -1748,7 +1750,29 @@ export function presentTransaction(row, categories = CATEGORIES) {
   };
 }
 
-export function transactionsForWeek(rows, now = Date.now(), week = "", accountId = "", categories = CATEGORIES) {
+/** History by name: the name as the screens match it (renames applied, trimmed, spaces collapsed, case ignored). */
+export function nameKey(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Every transaction under one name, newest first. Excluded rows are listed; the screen leaves them out of its figures. */
+export function transactionsByName(rows, now = Date.now(), name = "", categories = CATEGORIES) {
+  const key = nameKey(name);
+  if (!key) return { status: 400, body: { detail: "Choose a name.", field: "name" } };
+  const found = (Array.isArray(rows) ? rows : []).filter((row) => nameKey(effective(row).payee) === key);
+  found.sort((left, right) => {
+    const a = effective(left);
+    const b = effective(right);
+    return a.date < b.date ? 1 : a.date > b.date ? -1 : (right.createdAt || 0) - (left.createdAt || 0);
+  });
+  return {
+    status: 200,
+    body: { name: found.length ? effective(found[0]).payee : cleanPayee(name), today: detroitYmd(now), hidden: [...hiddenSlugSet(categories)], rows: found.map((row) => presentTransaction(row, categories)) },
+  };
+}
+
+export function transactionsForWeek(rows, now = Date.now(), week = "", accountId = "", categories = CATEGORIES, name = "") {
+  if (name) return transactionsByName(rows, now, name, categories);
   const today = detroitYmd(now);
   const start = week && week.length === 10 ? weekStart(week) : weekStart(today);
   if (start > weekStart(today)) return { status: 400, body: { detail: "That week has not started.", field: "week" } };
@@ -2361,9 +2385,9 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (result.status === 200) goals = result.goals;
     return { status: result.status, body: result.body };
   };
-  store.financeTransactions = async (now = Date.now(), week = "", accountId = "") => {
+  store.financeTransactions = async (now = Date.now(), week = "", accountId = "", name = "") => {
     if (accountId && !knownIds().has(accountId)) return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
-    return transactionsForWeek(rows, now, week, accountId, categoryRows);
+    return transactionsForWeek(rows, now, week, accountId, categoryRows, name);
   };
   store.financeTransaction = async (id) => {
     const row = rows.find((item) => item.id === id);

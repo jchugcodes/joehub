@@ -16,6 +16,8 @@ import { Sheet } from "./Sheet";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { LoadError, RefreshBar, TextLine, TransactionsSkeleton } from "./Skeleton";
 import { Wordmark } from "./Brand";
+import Link from "next/link";
+import { historyHref } from "../lib/history-view.mjs";
 
 type LedgerValue = { amountCents: number; category: string | null; payee?: string };
 
@@ -761,6 +763,9 @@ export function FinanceTransactions() {
             </FactRow>
           ) : null}
         </FieldGroup>
+        <Link href={historyHref(selected.payee, asOf)} data-txn-action="history" className="mt-1 inline-flex min-h-11 items-center text-body font-medium text-accent">
+          History for {selected.payee}
+        </Link>
         {selected.note ? (
           <p className="mt-4 whitespace-pre-wrap break-words text-body text-ink" data-txn-note="">
             {selected.note}

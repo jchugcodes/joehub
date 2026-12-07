@@ -1056,14 +1056,14 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       if (result.status === 200) await command(["SET", k("joehub:finance:goals"), JSON.stringify(result.goals)]);
       return { status: result.status, body: result.body };
     },
-    async financeTransactions(now = Date.now(), week = "", accountId = "") {
+    async financeTransactions(now = Date.now(), week = "", accountId = "", name = "") {
       await ensureFinance();
       if (accountId && !accountIdOk(accountId)) return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
       if (accountId && !(await readJson(k(`joehub:finance:account:${accountId}`)))) {
         return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
       }
       const state = await this.financeBundle();
-      return transactionsForWeek(state.transactions, now, week, accountId, state.categories);
+      return transactionsForWeek(state.transactions, now, week, accountId, state.categories, name);
     },
     async financeTransaction(id) {
       await ensureFinance();

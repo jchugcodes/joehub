@@ -46,6 +46,7 @@ type Row = {
   week: string;
   date?: string;
   meta: string;
+  excluded?: boolean;
 };
 
 export type CategoryDetail = Item & {
@@ -388,7 +389,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
               <button type="button" onClick={() => setTxnId(row.id)} className="flex min-h-11 w-full items-center gap-3 py-2.5 text-left">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body font-medium">{row.payee}</span>
-                  <span className="block text-meta text-muted">{rowWhen(row.meta)}</span>
+                  <span className="block text-meta text-muted">{rowWhen(row.meta)}{row.excluded ? " · Excluded" : ""}</span>
                 </span>
                 <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{signed(row.amountCents)}</span>
               </button>
@@ -623,7 +624,7 @@ export function Detail({ category, message, wide, backHref, backLabel, period, a
                   <CategoryMark category={category.slug} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium">{row.payee}</span>
-                    <span className="block text-meta text-muted">{row.meta}</span>
+                    <span className="block text-meta text-muted">{row.meta}{row.excluded ? " · Excluded" : ""}</span>
                   </span>
                   <span className={`shrink-0 text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{signed(row.amountCents)}</span>
                 </Link>

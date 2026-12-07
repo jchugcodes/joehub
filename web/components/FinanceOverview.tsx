@@ -30,7 +30,7 @@ type Cap = {
   tone: string;
   status: string;
 };
-type Recent = { id: string; payee: string; amountCents: number; meta: string; corrected: boolean; category: string | null; type: string };
+type Recent = { id: string; payee: string; amountCents: number; meta: string; corrected: boolean; excluded?: boolean; category: string | null; type: string };
 type Overview = {
   asOf: string;
   weekStart: string;
