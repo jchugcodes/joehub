@@ -502,3 +502,55 @@ export function AccountsSkeleton() {
     </div>
   );
 }
+
+/** One transaction row: the name and amount, one muted line, and room for the chevron. */
+function TransactionBone() {
+  return (
+    <li className="border-b border-line">
+      <span className="flex min-h-[60px] min-w-0 items-center gap-3 py-2.5">
+        <span className="min-w-0 flex-1">
+          <Line size="body">
+            <TextLine height={13} width="44%" />
+            <TextLine height={13} width={64} />
+          </Line>
+          <Line size="meta" className="mt-0.5">
+            <TextLine height={10} width="30%" />
+          </Line>
+        </span>
+        <span aria-hidden="true" className="h-4 w-4 shrink-0" />
+      </span>
+    </li>
+  );
+}
+
+/** Transactions' calm layout: the week, the spent headline and its line, then rows grouped by day. */
+export function TransactionsSkeleton() {
+  return (
+    <div data-skeleton="transactions" aria-busy="true" className="px-5 pb-10">
+      <div className="mt-3 flex h-11 items-center justify-center">
+        <TextLine height={13} width={150} />
+      </div>
+      <div className="pt-3" data-skeleton-card="headline">
+        <Line size="meta">
+          <TextLine height={12} width={96} />
+        </Line>
+        <Block height={40} width={150} className="mt-2 block" />
+        <Line size="meta" className="mt-2">
+          <TextLine height={10} width={200} />
+        </Line>
+      </div>
+      {[3, 2].map((rows, group) => (
+        <div key={group} className="mt-6">
+          <Line size="meta">
+            <TextLine height={10} width={88} />
+          </Line>
+          <ul className="mt-1 border-t border-line">
+            {Array.from({ length: rows }, (_, index) => (
+              <TransactionBone key={index} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}

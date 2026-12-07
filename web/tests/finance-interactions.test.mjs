@@ -13,6 +13,11 @@ const AS_OF = "2026-11-10T15:00:00-05:00";
 const capsSettled = `(() => { const panel = document.querySelector("[data-overlay='panel'][data-state='open'][data-sheet]"); if (!panel || !document.querySelector("[data-caps='sheet']") || !document.getElementById('cap-dining-out')?.value) return ""; if (document.getAnimations().some((animation) => animation.playState === "running" && animation.effect && animation.effect.getTiming().iterations !== Infinity)) return ""; const box = panel.getBoundingClientRect(); return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : ""; })()`;
 const panelSettled = `(() => { const panel = document.querySelector("[data-overlay='panel'][data-state='open']"); if (!panel) return ""; const box = panel.getBoundingClientRect(); return box.width > 200 && box.right <= window.innerWidth + 2 && Math.abs(new DOMMatrix(getComputedStyle(panel).transform).m41) < 1 ? "yes" : ""; })()`;
 
+// A transaction's panel is up and still: open, no finite animation running, and on screen. With a form sheet
+// (Edit), the [data-sheet] box must be on screen too: the panel can report open while it is parked off-screen.
+const txnSettled = (form) => `(() => { const panel = document.querySelector("[data-overlay='panel'][data-state='open']${form ? "[data-sheet]" : ""}"); if (!panel) return ""; if (document.getAnimations().some((animation) => animation.playState === "running" && animation.effect && animation.effect.getTiming().iterations !== Infinity)) return ""; const box = panel.getBoundingClientRect(); const form = ${form ? "document.getElementById('txn-form')?.getBoundingClientRect()" : "null"}; if (${form ? "!form || form.left < box.left - 1 || form.right > box.right + 1" : "false"}) return ""; return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : ""; })()`;
+const txnClosed = "!document.querySelector(\"[data-overlay='panel']\") && !location.search.includes('txn=') ? 'yes' : ''";
+
 let port = 0;
 let cdp = 0;
 let child = null;
@@ -106,6 +111,21 @@ async function waitFor(send, expression, label, budget = 45000) {
     body = last;
   }
   throw new Error(`timed out waiting for ${label}; last=${last}; body=${body}`);
+}
+
+/** Tap a transaction row, wait for its panel to settle, then tap Edit and wait for the form sheet. */
+async function openTxnEdit(send, finder, payee) {
+  await pointerClick(send, evalPage, finder);
+  await waitFor(send, txnSettled(false), `panel ${payee}`);
+  await waitFor(send, `document.querySelector('[data-txn-detail]') && document.querySelector('[data-txn-action="edit"]') ? 'yes' : ''`, `detail ${payee}`);
+  await pressLabel(send, evalPage, "Edit");
+  await waitFor(send, `document.getElementById('txn-payee')?.value === ${JSON.stringify(payee)} ? 'yes' : ''`, `edit ${payee}`);
+  await waitFor(send, txnSettled(true), `edit sheet ${payee}`);
+}
+
+async function closeTxnPanel(send) {
+  await pressLabel(send, evalPage, "Close");
+  await waitFor(send, txnClosed, "panel closed");
 }
 
 async function replaceCap(send, id, value) {
@@ -351,17 +371,19 @@ test("finance add, recategorize, transfer, income, and refund at 390 and 1280", 
       await waitFor(send, `document.body.innerText.includes(${JSON.stringify(name)}) && document.body.innerText.includes('Uncategorized') && !document.querySelector('[role=dialog]') ? 'yes' : ''`, `saved ${width}`);
       await reloadPage(send);
       await waitFor(send, `document.body.innerText.includes(${JSON.stringify(name)}) ? 'yes' : ''`, `reloaded ${width}`);
-      await pressLabel(send, evalPage, name);
-      await waitFor(send, `document.getElementById('txn-payee')?.value === ${JSON.stringify(name)} ? 'yes' : ''`, `edit ${width}`);
+      await openTxnEdit(send, `[...document.querySelectorAll('[data-txn]')].find((el) => el.getAttribute('aria-label') === ${JSON.stringify(name)})`, name);
+      assert.equal(await evalPage(send, "document.querySelector('[role=dialog]')?.parentElement?.closest('[data-overlay]')?.getAttribute('data-overlay')"), width === 1280 ? "desktop" : "phone");
       await pressLabel(send, evalPage, "Groceries");
       await pressLabel(send, evalPage, "Save");
-      await waitFor(send, `document.body.innerText.includes(${JSON.stringify(name)}) && document.body.innerText.includes('Groceries') && !document.querySelector('[role=dialog]') ? 'yes' : ''`, `groceries ${width}`);
+      await waitFor(send, `!document.getElementById('txn-payee') && [...document.querySelectorAll('[data-txn]')].some((el) => el.getAttribute('aria-label') === ${JSON.stringify(name)} && el.querySelector('[data-txn-line]')?.innerText.includes('Groceries')) ? 'yes' : ''`, `groceries ${width}`);
+      await closeTxnPanel(send);
+      assert.equal(await evalPage(send, "document.querySelector('[role=dialog]') ? 'open' : 'none'"), "none");
       if (width === 390) {
-        await pressLabel(send, evalPage, "SQ *DEMO VENDOR");
-        await waitFor(send, "document.getElementById('txn-payee') ? 'yes' : ''", "vendor");
+        await openTxnEdit(send, "[...document.querySelectorAll('[data-txn]')].find((el) => el.getAttribute('aria-label') === 'SQ *DEMO VENDOR')", "SQ *DEMO VENDOR");
         await pressLabel(send, evalPage, "Transfer");
         await pressLabel(send, evalPage, "Save");
-        await waitFor(send, "document.body.innerText.includes('SQ *DEMO VENDOR') && document.body.innerText.includes('Transfer') && !document.querySelector('[role=dialog]') ? 'yes' : ''", "transfer");
+        await waitFor(send, "!document.getElementById('txn-payee') && [...document.querySelectorAll('[data-txn]')].some((el) => el.getAttribute('aria-label') === 'SQ *DEMO VENDOR' && el.querySelector('[data-txn-line]')?.innerText.includes('Transfer')) ? 'yes' : ''", "transfer");
+        await closeTxnPanel(send);
         const before = await evalPage(send, `fetch('/api/finance/overview?asOf=${encodeURIComponent(AS_OF)}&week=2026-11-09').then((response) => response.json()).then((body) => body.month.spentCents)`);
         await pressLabel(send, evalPage, "Add expense or income");
         await waitFor(send, "document.getElementById('txn-payee') ? 'yes' : ''", "income form");
@@ -383,7 +405,7 @@ test("finance add, recategorize, transfer, income, and refund at 390 and 1280", 
         await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
         await evalPage(send, "window.dispatchEvent(new Event('offline')); 'yes'");
         await waitFor(send, "document.body.innerText.includes('Can’t edit offline') ? 'yes' : ''", "txn offline");
-        assert.equal(await evalPage(send, "[...document.querySelectorAll('button')].some((el) => (el.innerText || '').includes('Add expense or income') && el.disabled) ? 'yes' : 'no'"), "yes");
+        assert.equal(await evalPage(send, "[...document.querySelectorAll('button')].some((el) => el.getAttribute('aria-label') === 'Add expense or income' && el.disabled) ? 'yes' : 'no'"), "yes");
         await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
         await evalPage(send, "window.dispatchEvent(new Event('online')); 'yes'");
       }
@@ -429,21 +451,26 @@ test("finance corrections survive a ledger refresh until reset at 390 and 1280",
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
       await navigateTo(send, `${base()}/finance/transactions?week=2026-11-09&asOf=${encodeURIComponent(AS_OF)}`);
       await waitFor(send, `document.body && document.body.innerText.includes("Joe's Pizza") && document.querySelector('[data-layout]')?.getAttribute('data-layout') === '${layout}' ? 'yes' : ''`, `list ${width}`);
-      await pointerClick(send, evalPage, shellButton);
-      await waitFor(send, "document.getElementById('txn-payee')?.value === 'Shell (example)' ? 'yes' : ''", `shell ${width}`);
-      assert.equal(await evalPage(send, "document.querySelector('[role=dialog]')?.tagName"), width === 1280 ? "ASIDE" : "DIV");
-      await replaceCap(send, "txn-amount", "22.18");
+      await openTxnEdit(send, shellButton, "Shell (example)");
+      assert.equal(await evalPage(send, "document.querySelector('[role=dialog]')?.parentElement?.closest('[data-overlay]')?.getAttribute('data-overlay')"), width === 1280 ? "desktop" : "phone");
+      // A real correction: the seed row is already corrected to Gas & Transport at $22.18, and Save waits for a change.
+      await replaceCap(send, "txn-amount", "21.18");
       await pressLabel(send, evalPage, "Gas & Transport");
       await pressLabel(send, evalPage, "Save correction");
       await waitFor(send, "document.body.innerText.includes('Corrected') && !document.getElementById('txn-payee') ? 'yes' : ''", `kept ${width}`);
+      await closeTxnPanel(send);
       await pointerClick(send, evalPage, shellButton);
+      await waitFor(send, txnSettled(false), `shell panel ${width}`);
       await waitFor(send, "document.body.innerText.includes('Original from Ledger') && document.body.innerText.includes('Shopping · −$22.18') ? 'yes' : ''", `original ${width}`);
-      await pressLabel(send, evalPage, "Cancel");
+      await closeTxnPanel(send);
       await waitFor(send, "document.getElementById('txn-payee') ? '' : 'closed'", `closed ${width}`);
       const posted = await evalPage(send, "fetch('/api/finance/ledger/simulate-refresh', { method: 'POST' }).then((response) => response.status)");
       assert.equal(posted, 200);
       await reloadPage(send);
-      await waitFor(send, "document.body.innerText.includes('Ledger updated') && document.body.innerText.includes('Latest Ledger import') && document.body.innerText.includes('Shopping · −$24.18') && document.body.innerText.includes('Gas & Transport · −$22.18') ? 'yes' : ''", `conflict ${width}`);
+      await waitFor(send, "document.body.innerText.includes('Ledger updated') ? 'yes' : ''", `conflict row ${width}`);
+      await pointerClick(send, evalPage, shellButton);
+      await waitFor(send, txnSettled(false), `conflict panel ${width}`);
+      await waitFor(send, "document.body.innerText.includes('Ledger updated') && document.body.innerText.includes('Latest Ledger import') && document.body.innerText.includes('Shopping · −$24.18') && document.body.innerText.includes('Gas & Transport · −$21.18') ? 'yes' : ''", `conflict ${width}`);
       await pressLabel(send, evalPage, "Reset to Ledger…");
       await waitFor(send, "document.body.innerText.includes('Reset to Ledger?') ? 'yes' : ''", `confirm ${width}`);
       await pressLabel(send, evalPage, "Cancel");

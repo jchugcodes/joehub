@@ -277,7 +277,7 @@ test("phone sheets stay in the viewport with a slim header and 44px targets", { 
 
     await size(390, 844);
     await send("Page.navigate", { url: `${base}/finance/transactions` });
-    const finance = await waitFor("document.body ? (document.body.innerText.includes('Add expense or income') ? 'sheet' : (document.querySelector('h1') ? 'other' : '')) : ''", "finance route").catch(() => "missing");
+    const finance = await waitFor("document.querySelector('[aria-label=\"Add expense or income\"]:not([disabled])') ? 'sheet' : ''", "finance route");
     if (finance === "sheet") {
       await pressLabel(send, evalPage, "Add expense or income");
       await waitFor("document.getElementById('txn-payee') ? 'yes' : ''", "finance sheet");

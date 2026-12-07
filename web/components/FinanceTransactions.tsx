@@ -1,10 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { CategoryMark } from "./CategoryMark";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { money } from "../lib/finance.mjs";
+import { readOverlayHold } from "../lib/overlay-motion.mjs";
+import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
+import { dayLabel, hasConflict, transactionsSummary, transactionsView, txnAmount, txnLine } from "../lib/transactions-view.mjs";
+import { FactRow, FieldGroup } from "./FieldGroup";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
+import { useOverlayHolds, useSkeletonHolds, useSkeletons } from "./LivePages";
+import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { Sheet } from "./Sheet";
+import { useSkeletonPhase } from "./SkeletonHold";
+import { LoadError, RefreshBar, TextLine, TransactionsSkeleton } from "./Skeleton";
 import { Wordmark } from "./Brand";
 
 type LedgerValue = { amountCents: number; category: string | null; payee?: string };
@@ -23,6 +32,9 @@ type Row = {
   original: LedgerValue | null;
   latest: LedgerValue | null;
   correction: LedgerValue | null;
+  accountMask?: string;
+  note?: string | null;
+  tags?: string[];
 };
 
 type Week = {
@@ -35,8 +47,12 @@ type Week = {
   rows: Row[];
 };
 
+type Bucket = { slug: string; name: string; hidden: boolean };
+
+type Draft = { payee: string; amount: string; date: string; kind: string; category: string; tags: string; note: string };
+
 // Fallback when the live bucket list can't load. The server still rejects a removed bucket.
-const CATEGORIES: [string, string][] = [
+const CATEGORIES: Bucket[] = [
   ["groceries", "Groceries"],
   ["dining-out", "Dining Out"],
   ["transport", "Gas & Transport"],
@@ -47,157 +63,299 @@ const CATEGORIES: [string, string][] = [
   ["fun", "Fun"],
   ["school", "School"],
   ["other", "Other"],
+].map(([slug, name]) => ({ slug, name, hidden: false }));
+
+const KINDS: [string, string][] = [
+  ["expense", "Expense"],
+  ["income", "Income"],
+  ["transfer", "Transfer"],
+  ["refund", "Refund"],
 ];
 
-function money(cents: number) {
-  const sign = cents < 0 ? "−" : cents > 0 ? "+" : "";
-  return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
-}
+const FIELD = "mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
+const CHIP = "min-h-11 min-w-11 rounded-full px-3 text-meta";
+
+const BLANK: Draft = { payee: "", amount: "", date: "", kind: "expense", category: "", tags: "", note: "" };
 
 function dollars(cents: number) {
   return (Math.abs(cents) / 100).toFixed(2);
 }
 
-function defaultCategory(list: [string, string][]) {
-  return list.some(([slug]) => slug === "dining-out") ? "dining-out" : list[0]?.[0] || "";
+function parseAmount(text: string) {
+  const value = text.trim().replace(/^\$/, "");
+  return /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : 0;
 }
 
-function ledgerLine(value: LedgerValue | null, list: [string, string][]) {
-  if (!value) return "";
-  const name = list.find(([slug]) => slug === value.category)?.[1] || (value.category ? CATEGORIES.find(([slug]) => slug === value.category)?.[1] : "") || "Uncategorized";
-  return `${name} · ${money(value.amountCents)}`;
+/** Mirrors the server: comma-separated, trimmed, a leading # dropped, case-insensitive duplicates removed. */
+function tagList(text: string) {
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const part of text.split(",")) {
+    const tag = part.trim().replace(/\s+/g, " ").replace(/^#+/, "");
+    if (!tag || seen.has(tag.toLowerCase())) continue;
+    seen.add(tag.toLowerCase());
+    tags.push(tag);
+  }
+  return tags;
+}
+
+function draftFrom(row: Row): Draft {
+  return {
+    payee: row.payee,
+    amount: dollars(row.amountCents),
+    date: row.date,
+    kind: row.type,
+    category: row.category || "",
+    tags: (row.tags || []).join(", "),
+    note: row.note || "",
+  };
+}
+
+function hrefWith(search: URLSearchParams, patch: (next: URLSearchParams) => void) {
+  const next = new URLSearchParams(search.toString());
+  patch(next);
+  const query = next.toString();
+  return query ? `/finance/transactions?${query}` : "/finance/transactions";
 }
 
 export function FinanceTransactions() {
+  const search = useSearchParams();
+  const asOf = search.get("asOf") || "";
+  const weekParam = search.get("week") || "";
+  const selectedId = search.get("txn") || "";
+  const skeletonOn = useSkeletons();
+  const holdsOn = useSkeletonHolds();
+  const hold = readSkeletonHold(search, holdsOn);
+  const overlayHold = readOverlayHold(search, useOverlayHolds());
   const [week, setWeek] = useState<Week | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [buckets, setBuckets] = useState<Bucket[]>(CATEGORIES);
   const [wide, setWide] = useState(false);
-  const [offline, setOffline] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Row | null>(null);
-  const [payee, setPayee] = useState("");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState("");
-  const [kind, setKind] = useState("expense");
-  const [category, setCategory] = useState("dining-out");
-  const [buckets, setBuckets] = useState<[string, string][]>(CATEGORIES);
+  const [tone, setTone] = useState("");
+  const [mode, setMode] = useState<"" | "add" | "edit">("");
+  const [draft, setDraft] = useState<Draft>(BLANK);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [resetting, setResetting] = useState<Row | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState("");
   const idem = useRef("");
-  const weekRef = useRef("");
+  const savingRef = useRef(false);
+  const ticket = useRef(0);
+  const opened = useRef(false);
+  const offline = tone === "offline";
+  const panelOffline = overlayHold === "offline" || offline;
 
-  function query(nextWeek = weekRef.current) {
-    const params = new URLSearchParams(window.location.search);
-    const search = new URLSearchParams();
-    if (params.get("asOf")) search.set("asOf", params.get("asOf") || "");
-    if (nextWeek) search.set("week", nextWeek);
-    const suffix = search.toString();
-    return suffix ? `?${suffix}` : "";
-  }
+  const pending = !week && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(week) || hold === "refresh" || hold === "empty", failed && !week);
+  const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
+  const showError = !offline && ((skeletonOn && hold === "error") || (failed && !week && !(skeletonOn && phase === "skeleton")));
+  const showEmptyHold = skeletonOn && hold === "empty";
 
-  async function loadBuckets() {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const asOf = params.get("asOf");
-      const response = await fetch(`/api/finance/buckets${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ""}`, { cache: "no-store" });
-      if (!response.ok) return CATEGORIES;
-      const body = (await response.json()) as { buckets?: { slug: string; name: string }[] };
-      const list = Array.isArray(body.buckets) ? body.buckets.map((item): [string, string] => [item.slug, item.name]) : [];
-      const next = list.length ? list : CATEGORIES;
-      setBuckets(next);
-      return next;
-    } catch {
-      return CATEGORIES;
-    }
-  }
-
-  async function load(nextWeek = weekRef.current) {
-    const response = await fetch(`/api/finance/transactions${query(nextWeek)}`, { cache: "no-store" });
+  const load = useCallback(async () => {
+    const mine = ++ticket.current;
+    const params = new URLSearchParams();
+    if (asOf) params.set("asOf", asOf);
+    if (weekParam) params.set("week", weekParam);
+    const response = await fetch(`/api/finance/transactions${params.size ? `?${params.toString()}` : ""}`, { cache: "no-store" });
     if (!response.ok) throw new Error("transactions");
     const body = (await response.json()) as Week;
-    weekRef.current = body.weekStart;
+    if (mine !== ticket.current) return null;
     setWeek(body);
-    const params = new URLSearchParams(window.location.search);
-    params.set("week", body.weekStart);
-    window.history.replaceState(null, "", `/finance/transactions?${params.toString()}`);
+    setFailed(false);
     return body;
-  }
+  }, [asOf, weekParam]);
 
-  function show(row: Row | null, today: string, list = buckets) {
-    setEditing(row);
-    setPayee(row?.payee || "");
-    setAmount(row ? dollars(row.amountCents) : "");
-    setDate(row?.date || today);
-    setKind(row?.type || "expense");
-    setCategory(row ? row.category || "" : defaultCategory(list));
-    setError("");
-    idem.current = "";
-    setOpen(true);
-  }
+  const loadBuckets = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/finance/buckets${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ""}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const body = (await response.json()) as { buckets?: { slug: string; name: string; hidden?: boolean }[] };
+      const list = Array.isArray(body.buckets) ? body.buckets.map((item) => ({ slug: item.slug, name: item.name, hidden: item.hidden === true })) : [];
+      if (list.length) setBuckets(list);
+    } catch {
+      // The fixed list stays; the server still checks the bucket on save.
+    }
+  }, [asOf]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    weekRef.current = params.get("week") || "";
-    const onResize = () => setWide(window.innerWidth >= 1024);
-    const onOffline = () => setOffline(true);
-    const onOnline = () => setOffline(false);
-    onResize();
-    setOffline(!navigator.onLine);
-    window.addEventListener("resize", onResize);
+    void loadBuckets();
+  }, [loadBuckets]);
+
+  useEffect(() => {
+    if (skeletonOn && (hold === "skel" || hold === "error")) return;
+    let gone = false;
+    setFailed(false);
+    void load().catch(() => {
+      if (gone) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) setTone("offline");
+      setFailed(true);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [load, revision, skeletonOn, hold]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const apply = () => setWide(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+
+  useEffect(() => {
+    const onOffline = () => setTone("offline");
+    const onOnline = () => setTone("");
+    setTone(typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "");
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
-    void Promise.all([load(weekRef.current), loadBuckets()])
-      .then(([body, list]) => {
-        const edit = params.get("edit");
-        const row = edit ? body.rows.find((item) => item.id === edit) : undefined;
-        if (row && navigator.onLine) show(row, body.today, list);
-        else if (params.get("add") === "1" && navigator.onLine) show(null, body.today, list);
-      })
-      .catch(() => setError("Finance is unavailable."));
     return () => {
-      window.removeEventListener("resize", onResize);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
     };
   }, []);
 
-  function close() {
-    setOpen(false);
-    setEditing(null);
+  const rows = week?.rows || [];
+  const selected = rows.find((row) => row.id === selectedId) || null;
+
+  // Old links: ?edit=<id> (a bucket's transaction list) opens that row's edit; ?add=1 opens Add. Once.
+  useEffect(() => {
+    if (!week || opened.current) return;
+    opened.current = true;
+    const edit = search.get("edit");
+    const add = search.get("add");
+    if (!edit && add !== "1") return;
+    const row = edit ? week.rows.find((item) => item.id === edit) : undefined;
+    go((next) => {
+      next.delete("edit");
+      next.delete("add");
+      if (row) next.set("txn", row.id);
+    }, true);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    if (row) {
+      setDraft(draftFrom(row));
+      setError("");
+      setMode("edit");
+    } else if (add === "1") {
+      openAdd();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [week]);
+
+  // Moving to a different row (or closing the panel) ends an edit. An edit opened from an old link starts
+  // with no row in the URL, so it survives the URL catching up.
+  const lastSelected = useRef(selectedId);
+  useEffect(() => {
+    if (lastSelected.current && lastSelected.current !== selectedId) setMode((current) => (current === "edit" ? "" : current));
+    lastSelected.current = selectedId;
+    setResetting(false);
+    setResetError("");
+  }, [selectedId]);
+
+  // The panel and the week live in the URL, so back closes the panel or steps back a week. Native history
+  // keeps it in the browser: no server round trip, and a row still opens while offline.
+  function go(patch: (next: URLSearchParams) => void, replace = false) {
+    const href = hrefWith(new URLSearchParams(window.location.search), patch);
+    if (replace) window.history.replaceState(null, "", href);
+    else window.history.pushState(null, "", href);
+  }
+
+  function stepWeek(target: string) {
+    setMode((current) => (current === "add" ? current : ""));
+    go((next) => {
+      next.set("week", target);
+      next.delete("txn");
+    });
+  }
+
+  function retry() {
+    setFailed(false);
+    if (!week) restart();
+    setRevision((value) => value + 1);
+  }
+
+  function visibleBuckets(current = "") {
+    return buckets.filter((item) => !item.hidden || item.slug === current);
+  }
+
+  function openAdd() {
+    if (offline) return;
+    const list = visibleBuckets();
+    const fallback = list.some((item) => item.slug === "dining-out") ? "dining-out" : list[0]?.slug || "";
+    idem.current = "";
+    setDraft({ ...BLANK, date: week?.today || "", category: fallback });
+    setError("");
+    if (selectedId) go((next) => next.delete("txn"), true);
+    setMode("add");
+  }
+
+  function openEdit() {
+    if (!selected || panelOffline) return;
+    setDraft(draftFrom(selected));
+    setError("");
+    setMode("edit");
+  }
+
+  function closeForm() {
+    setMode("");
     setError("");
   }
 
-  async function save(event: React.FormEvent) {
+  function closePanel() {
+    setMode("");
+    setError("");
+    setResetting(false);
+    go((next) => next.delete("txn"));
+  }
+
+  function change(partial: Partial<Draft>) {
+    setDraft((current) => ({ ...current, ...partial }));
+    setError("");
+  }
+
+  const amountCents = parseAmount(draft.amount);
+  const nextPayee = draft.payee.trim().replace(/\s+/g, " ");
+  const nextCategory = draft.kind === "expense" || draft.kind === "refund" ? draft.category || null : null;
+  const nextTags = tagList(draft.tags);
+  const nextNote = draft.note.trim();
+  const coreChanged =
+    mode === "edit" && Boolean(selected) &&
+    (nextPayee !== selected?.payee || amountCents !== Math.abs(selected?.amountCents || 0) || draft.date !== selected?.date || draft.kind !== selected?.type || nextCategory !== (selected?.category || null));
+  const notesChanged = mode === "edit" && Boolean(selected) && (nextNote !== (selected?.note || "") || nextTags.join("\n") !== (selected?.tags || []).join("\n"));
+  const canSave = !saving && !panelOffline && (mode === "add" || coreChanged || notesChanged);
+  const saveLabel = saving ? "Saving…" : mode === "edit" && selected?.source === "ledger" && coreChanged ? "Save correction" : "Save";
+
+  async function save(event: FormEvent) {
     event.preventDefault();
-    if (offline || saving) {
+    if (savingRef.current) return;
+    if (panelOffline) {
       setError("Can’t edit offline");
       return;
     }
-    const parsed = /^\d+(\.\d{1,2})?$/.test(amount.trim()) ? Math.round(Number(amount.trim()) * 100) : 0;
-    if (!payee.trim()) {
+    if (!nextPayee) {
       setError("Enter a name.");
       document.getElementById("txn-payee")?.focus();
       return;
     }
-    if (!parsed) {
+    if (!amountCents) {
       setError("Enter an amount.");
       document.getElementById("txn-amount")?.focus();
       return;
     }
+    const editing = mode === "edit" ? selected : null;
+    if (mode === "edit" && (!editing || (!coreChanged && !notesChanged))) return;
+    const core = { payee: nextPayee, amountCents, date: draft.date, type: draft.kind, category: nextCategory };
+    // On an edit, send the core fields only when one changed, so a note or tags edit is never a correction.
+    const payload = editing ? { ...(coreChanged ? core : {}), ...(notesChanged ? { note: nextNote, tags: nextTags } : {}) } : core;
+    savingRef.current = true;
     setSaving(true);
     setError("");
-    const payload = {
-      payee: payee.trim(),
-      amountCents: parsed,
-      date,
-      type: kind,
-      category: kind === "expense" ? category || null : null,
-    };
     try {
       if (!idem.current) idem.current = crypto.randomUUID();
       const response = await fetch(editing ? `/api/finance/transactions/${editing.id}` : "/api/finance/transactions", {
         method: editing ? "PATCH" : "POST",
-        headers: { "content-type": "application/json", "idempotency-key": idem.current },
+        headers: { "content-type": "application/json", ...(editing ? {} : { "idempotency-key": idem.current }) },
         body: JSON.stringify(payload),
       });
       const body = (await response.json().catch(() => ({}))) as { detail?: string; field?: string };
@@ -207,198 +365,380 @@ export function FinanceTransactions() {
         if (body.field === "amount") document.getElementById("txn-amount")?.focus();
         return;
       }
-      await load(weekRef.current);
-      close();
+      const fresh = await load().catch(() => null);
+      setMode("");
+      // A date moved out of this week takes the row with it; its panel closes.
+      if (editing && fresh && !fresh.rows.some((row) => row.id === editing.id)) go((next) => next.delete("txn"), true);
     } catch {
       setError("Couldn’t save.");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
+  async function reset() {
+    if (!selected || savingRef.current) return;
+    if (panelOffline) {
+      setResetError("Can’t edit offline");
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    setResetError("");
+    try {
+      const response = await fetch(`/api/finance/transactions/${selected.id}/reset-ledger`, { method: "POST" });
+      if (!response.ok) {
+        setResetError("Couldn’t reset.");
+        return;
+      }
+      setResetting(false);
+      await load().catch(() => null);
+    } catch {
+      setResetError("Couldn’t reset.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  function bucketName(slug: string | null) {
+    if (!slug) return "Uncategorized";
+    return buckets.find((item) => item.slug === slug)?.name || CATEGORIES.find((item) => item.slug === slug)?.name || slug;
+  }
+
+  function ledgerLine(value: LedgerValue | null) {
+    if (!value) return "";
+    return `${value.category ? bucketName(value.category) : "Uncategorized"} · ${txnAmount(value.amountCents)}`;
+  }
+
+  const hidden = new Set(buckets.filter((item) => item.hidden).map((item) => item.slug));
+  const view = transactionsView(rows, hidden, week?.today || "");
+  const isCurrent = Boolean(week) && !week?.nextWeek;
+  const weekPending = Boolean(week) && Boolean(weekParam) && week?.weekStart !== weekParam && !failed;
+  const weekFailed = Boolean(week) && failed && !offline;
+  const showBody = Boolean(week) && !bones && !showError && !showEmptyHold;
+
+  // One form for Add and Edit. Edit adds Tags and Note; Add stays the four things a new row needs.
   const form = (
-    <form id="finance-form" onSubmit={save} className="flex min-h-0 flex-1 flex-col">
-      <div className="space-y-5">
-        <label className="block text-meta text-muted" htmlFor="txn-payee">
-          Merchant
-          <input id="txn-payee" value={payee} disabled={offline} data-autofocus inputMode="text" enterKeyHint="next" className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base text-ink" onChange={(event) => setPayee(event.target.value)} />
+    <form id="txn-form" data-edit={mode || undefined} onSubmit={(event) => void save(event)} className={`space-y-5 ${mode === "edit" ? "px-5 py-4" : ""}`}>
+      <label className="block text-meta text-muted" htmlFor="txn-payee">
+        Name
+        <input id="txn-payee" value={draft.payee} disabled={panelOffline} data-autofocus={mode === "add" ? "true" : undefined} maxLength={80} inputMode="text" enterKeyHint="next" autoComplete="off" className={FIELD} onChange={(event) => change({ payee: event.target.value })} />
+      </label>
+      <div className="flex gap-3">
+        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="txn-amount">
+          Amount
+          <input id="txn-amount" inputMode="decimal" enterKeyHint="next" autoComplete="off" value={draft.amount} disabled={panelOffline} className={FIELD} onChange={(event) => change({ amount: event.target.value })} />
         </label>
-        <div className="flex gap-3">
-          <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="txn-amount">
-            Amount
-            <input id="txn-amount" inputMode="decimal" enterKeyHint="next" value={amount} disabled={offline} className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base text-ink" onChange={(event) => setAmount(event.target.value)} />
-          </label>
-          <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="txn-date">
-            Date
-            <input id="txn-date" type="date" enterKeyHint="done" value={date} disabled={offline} className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base text-ink" onChange={(event) => setDate(event.target.value)} />
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {["expense", "income", "transfer", "refund"].map((item) => (
-            <button key={item} type="button" aria-pressed={kind === item} className={`min-h-11 min-w-11 rounded-full px-3 text-meta ${kind === item ? "bg-ink text-page" : "border border-line"}`} onClick={() => setKind(item)}>
-              {item === "expense" ? "Expense" : item === "income" ? "Income" : item === "transfer" ? "Transfer" : "Refund"}
+        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="txn-date">
+          Date
+          <input id="txn-date" type="date" enterKeyHint="done" value={draft.date} disabled={panelOffline} className={FIELD} onChange={(event) => change({ date: event.target.value })} />
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Kind">
+        {KINDS.map(([kind, label]) => (
+          <button key={kind} type="button" aria-pressed={draft.kind === kind} className={`${CHIP} ${draft.kind === kind ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => change({ kind })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {draft.kind === "expense" || draft.kind === "refund" ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Bucket">
+          {visibleBuckets(draft.category).map((item) => (
+            <button key={item.slug} type="button" aria-pressed={draft.category === item.slug} className={`${CHIP} ${draft.category === item.slug ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => change({ category: item.slug })}>
+              {item.name}
             </button>
           ))}
-        </div>
-        {kind === "expense" || kind === "refund" ? (
-          <div className="flex flex-wrap gap-2">
-            {buckets.map(([slug, name]) => (
-              <button key={slug} type="button" aria-pressed={category === slug} className={`min-h-11 min-w-11 rounded-full px-3 text-meta ${category === slug ? "bg-ink text-page" : "border border-line"}`} onClick={() => setCategory(slug)}>
-                {name}
-              </button>
-            ))}
-            <button type="button" aria-pressed={!category} className={`min-h-11 min-w-11 rounded-full px-3 text-meta ${!category ? "bg-ink text-page" : "border border-line"}`} onClick={() => setCategory("")}>
-              Uncategorized
-            </button>
-          </div>
-        ) : null}
-        {editing?.original ? (
-          <div className="rounded-2xl bg-accent/10 px-3 py-3">
-            <p className="text-meta font-medium text-accent">Original from Ledger</p>
-            <p className="text-body">{ledgerLine(editing.original, buckets)}</p>
-          </div>
-        ) : null}
-        {error ? <p className="text-body text-warn">{error}</p> : null}
-        {offline ? <p className="text-body">Can’t edit offline</p> : null}
-      </div>
-      {wide ? (
-        <div className="sticky bottom-0 mt-5 flex gap-3 border-t border-line bg-surface py-3">
-          <button type="button" className="min-h-11 min-w-11 flex-1 rounded-xl border border-line text-body" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="min-h-11 min-w-11 flex-1 rounded-xl bg-brand text-body text-on-brand disabled:opacity-40" disabled={offline || saving}>
-            {editing?.source === "ledger" ? "Save correction" : "Save"}
+          <button type="button" aria-pressed={!draft.category} className={`${CHIP} ${!draft.category ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => change({ category: "" })}>
+            Uncategorized
           </button>
         </div>
       ) : null}
+      {mode === "edit" ? (
+        <>
+          <label className="block text-meta text-muted" htmlFor="txn-tags">
+            Tags
+            <input id="txn-tags" value={draft.tags} placeholder="Separate with commas" enterKeyHint="done" autoComplete="off" autoCapitalize="none" disabled={panelOffline} className={FIELD} onChange={(event) => change({ tags: event.target.value })} />
+          </label>
+          <label className="block text-meta text-muted" htmlFor="txn-note">
+            Note
+            <textarea id="txn-note" value={draft.note} rows={3} maxLength={500} disabled={panelOffline} className="mt-1.5 w-full min-w-0 resize-y rounded-xl border border-line bg-page px-3 py-2.5 text-base text-ink outline-none focus:border-2 focus:border-ink" onChange={(event) => change({ note: event.target.value })} />
+          </label>
+        </>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-body text-warn">
+          {error}
+        </p>
+      ) : null}
+      {panelOffline ? <p className="text-body text-muted">Can’t edit offline</p> : null}
     </form>
   );
 
+  const offlineNote = panelOffline ? (
+    <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+      Can’t edit offline
+    </p>
+  ) : null;
+
+  const detail =
+    overlayHold === "error" ? (
+      <LoadError onRetry={retry} />
+    ) : !week && failed ? (
+      <LoadError onRetry={retry} />
+    ) : overlayHold === "skel" || !week ? (
+      <div data-skeleton="transaction" aria-busy="true" className="px-5 py-4">
+        <TextLine height={24} width={120} />
+        <TextLine height={12} width={160} className="mt-3" />
+      </div>
+    ) : mode === "edit" && selected ? (
+      form
+    ) : selected ? (
+      <div className="px-5 py-4" data-txn-detail={selected.id}>
+        <p className={`text-title font-medium tabular-nums ${selected.amountCents > 0 ? "text-gain" : "text-ink"}`}>{txnAmount(selected.amountCents)}</p>
+        <p className="mt-1 text-meta text-muted">{txnLine(selected, hidden)}</p>
+        <FieldGroup label="facts" className="mt-5">
+          <FactRow icon="calendar" label="Date" fact="date">
+            {dayLabel(selected.date)}
+          </FactRow>
+          {selected.type === "expense" || selected.type === "refund" ? (
+            <FactRow icon="list" label="Bucket" fact="bucket">
+              <span className="truncate">{bucketName(selected.category)}</span>
+            </FactRow>
+          ) : (
+            <FactRow icon="status" label="Kind" fact="kind">
+              {selected.type === "income" ? "Income" : "Transfer"}
+            </FactRow>
+          )}
+          {selected.accountMask && /^\d{4}$/.test(selected.accountMask) ? (
+            <FactRow icon="finance" label="Account" fact="account">
+              <span className="tabular-nums">•••• {selected.accountMask}</span>
+            </FactRow>
+          ) : null}
+          {selected.tags && selected.tags.length ? (
+            <FactRow icon="hash" label="Tags" fact="tags">
+              <span className="truncate" data-txn-tags="">
+                {selected.tags.join(", ")}
+              </span>
+            </FactRow>
+          ) : null}
+        </FieldGroup>
+        {selected.note ? (
+          <p className="mt-4 whitespace-pre-wrap break-words text-body text-ink" data-txn-note="">
+            {selected.note}
+          </p>
+        ) : null}
+        {selected.original ? (
+          <section className="mt-6" data-ledger={hasConflict(selected) ? "conflict" : "corrected"}>
+            <h3 className="text-meta text-muted">From Ledger</h3>
+            <dl className="mt-1 border-t border-line text-body">
+              <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line py-2">
+                <dt className="text-muted">Original from Ledger</dt>
+                <dd className="text-right tabular-nums">{ledgerLine(selected.original)}</dd>
+              </div>
+              {selected.correction ? (
+                <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line py-2">
+                  <dt className="text-muted">Your correction</dt>
+                  <dd className="text-right tabular-nums">{ledgerLine(selected.correction)}</dd>
+                </div>
+              ) : null}
+              {hasConflict(selected) ? (
+                <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line py-2">
+                  <dt className="text-muted">Latest Ledger import</dt>
+                  <dd className="text-right tabular-nums">{ledgerLine(selected.latest)}</dd>
+                </div>
+              ) : null}
+            </dl>
+            {hasConflict(selected) ? (
+              <button type="button" disabled={panelOffline} className="mt-3 inline-flex min-h-11 items-center text-body font-medium text-accent disabled:opacity-40" onClick={() => { setResetError(""); setResetting(true); }}>
+                Reset to Ledger…
+              </button>
+            ) : null}
+          </section>
+        ) : null}
+        {offlineNote}
+      </div>
+    ) : (
+      <p className="px-5 py-16 text-center text-body text-muted">That transaction is not here.</p>
+    );
+
+  const panelAction =
+    mode === "edit" && selected ? (
+      <button type="submit" form="txn-form" disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+        <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saveLabel}</span>
+      </button>
+    ) : selected && !panelOffline ? (
+      <button type="button" data-txn-action="edit" onClick={openEdit} className="inline-flex h-11 items-center px-2 text-body font-medium text-accent">
+        Edit
+      </button>
+    ) : null;
+
+  function panel(panelWide: boolean) {
+    const editing = mode === "edit" && Boolean(selected);
+    return (
+      <OverlayPanel
+        wide={panelWide}
+        depth={editing ? 1 : 0}
+        title={editing ? "Edit transaction" : selected?.payee || "Transaction"}
+        onClose={closePanel}
+        onBack={editing ? closeForm : undefined}
+        form={editing}
+        slim={editing}
+        sheet={editing}
+        confirming={resetting}
+        action={panelAction}
+      >
+        {detail}
+      </OverlayPanel>
+    );
+  }
+
+  const addSheet = (sheetWide: boolean) => (
+    <Sheet
+      title="Add expense or income"
+      dock={sheetWide ? "panel" : "sheet"}
+      header="slim"
+      formId="txn-form"
+      saveLabel={saveLabel}
+      saveDisabled={!canSave}
+      onClose={closeForm}
+      titleClassName="finance-type text-section font-medium"
+    >
+      <div className={sheetWide ? "" : "pt-3"}>{form}</div>
+    </Sheet>
+  );
+
+  const panelOpen = Boolean(selectedId);
+  const sideOpen = wide && (panelOpen || mode === "add");
+
   return (
-    <main className={`finance-type min-w-0 text-ink ${wide ? "flex items-start gap-6 px-6" : ""}`} data-ready={week ? "true" : undefined} data-layout={wide ? "panel" : "sheet"}>
-      <div className="min-w-0 flex-1">
-        <header className="px-5 pt-2">
+    <main
+      className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink"
+      data-ready={showError ? "error" : week && !bones ? "true" : undefined}
+      data-transactions={showError ? "error" : bones ? "skeleton" : !week ? "loading" : rows.length ? "list" : "empty"}
+      data-layout={wide ? "panel" : "sheet"}
+    >
+      <header className="relative flex items-end justify-between gap-3 px-5 pt-2 lg:max-w-[600px]">
+        {skeletonOn && refreshing && week ? <RefreshBar /> : null}
+        <div className="min-w-0">
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Transactions</h1>
-        </header>
-        <div className="mt-3">
-          <FinanceTabs />
         </div>
-        {week ? (
-          <>
-            <div className="mt-3 flex items-center justify-between gap-2 px-2">
-              <button type="button" aria-label="Previous week" className="grid h-11 w-11 place-items-center" onClick={() => void load(week.previousWeek)}>
-                <Icon name="back" size={18} />
-              </button>
-              <div className="text-center">
-                <h2 className="text-body font-medium">{week.label}</h2>
-                {week.daysLeft != null ? <p className="text-meta text-muted">{week.daysLeft} days left</p> : null}
-              </div>
-              <button type="button" aria-label={week.nextWeek ? "Next week" : "Next week, unavailable"} disabled={!week.nextWeek} className="grid h-11 w-11 place-items-center disabled:opacity-40" onClick={() => week.nextWeek && void load(week.nextWeek)}>
-                <Icon name="chevron" size={18} />
-              </button>
-            </div>
-            <div className="px-4">
-              <button type="button" className="min-h-11 w-full rounded-xl border border-line text-body disabled:opacity-40" disabled={offline} onClick={() => (offline ? setError("Can’t edit offline") : show(null, week.today))}>
-                Add expense or income
-              </button>
-            </div>
-            {offline ? <p className="px-5 pt-3 text-body">Can’t edit offline</p> : null}
-            {week.rows.some((row) => row.corrected && row.latest) ? <p className="mx-5 mt-4 rounded-2xl border border-[#E9B94955] bg-[#E9B9491F] px-3.5 py-3 text-body font-medium text-[#8A6B14]">Ledger updated</p> : null}
-            <h2 className="mt-4 px-5 text-section font-medium">This week</h2>
-            {week.rows.length === 0 ? <p className="px-5 py-8 text-center text-body">No transactions this week</p> : null}
-            <ul className="px-5">
-              {week.rows.map((row) =>
-                row.corrected && row.latest && row.correction && row.original ? (
-                  <li key={row.id} className="my-3 rounded-2xl border border-line p-4" data-conflict={row.id}>
-                    <button type="button" aria-label={`Edit ${row.payee}`} className="flex min-h-11 w-full items-center gap-3 text-left" onClick={() => show(row, week.today)}>
-                      <CategoryMark category={row.category} type={row.type} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-body font-medium">
-                          {row.payee} <span className="ml-1 rounded bg-accent/10 px-1.5 py-0.5 text-meta font-medium text-accent">Corrected</span>
-                        </span>
-                        <span className="block text-meta text-muted">{row.meta}</span>
-                        <span className="mt-2 block text-title font-medium">{money(row.amountCents)}</span>
-                      </span>
-                    </button>
-                    <dl className="mt-3 space-y-2 text-body">
-                      <div className="flex justify-between gap-3"><dt className="text-muted">Original from Ledger</dt><dd>{ledgerLine(row.original, buckets)}</dd></div>
-                      <div className="flex justify-between gap-3"><dt className="text-muted">Your correction</dt><dd>{ledgerLine(row.correction, buckets)}</dd></div>
-                      <div className="flex justify-between gap-3"><dt className="text-muted">Latest Ledger import</dt><dd>{ledgerLine(row.latest, buckets)}</dd></div>
-                    </dl>
-                    <button type="button" className="mt-4 min-h-11 w-full rounded-xl border border-line text-body" onClick={() => setResetting(row)}>
-                      Reset to Ledger…
-                    </button>
-                  </li>
-                ) : (
-                  <li key={row.id}>
-                    <button type="button" aria-label={row.payee} className="flex min-h-11 w-full items-center gap-3 border-b border-line py-2.5 text-left" onClick={() => show(row, week.today)}>
-                      <CategoryMark category={row.category} type={row.type} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-body font-medium">{row.payee}</span>
-                        <span className="block text-meta text-muted">
-                          {row.meta}
-                          {row.corrected ? <span className="ml-1 rounded bg-accent/10 px-1.5 py-0.5 text-meta font-medium text-accent">Corrected</span> : null}
-                          {row.uncategorized ? <span className="ml-1 rounded bg-[#6B746E1F] px-1.5 py-0.5 text-meta font-medium text-muted">Uncategorized</span> : null}
-                        </span>
-                      </span>
-                      <span className={`text-body font-medium ${row.amountCents > 0 ? "text-gain" : ""}`}>{money(row.amountCents)}</span>
-                    </button>
-                  </li>
-                ),
-              )}
-            </ul>
-          </>
-        ) : (
-          <p className="px-5 py-8 text-body text-muted">{error || "Loading…"}</p>
-        )}
-      </div>
-      {open && wide ? (
-        <Sheet title={editing ? "Edit transaction" : "Add expense or income"} dock="panel" onClose={close} titleClassName="finance-type text-section font-medium">
-          {form}
-        </Sheet>
-      ) : null}
-      {open && !wide ? (
-        <Sheet
-          title={editing ? "Edit transaction" : "Add expense or income"}
-          frame
-          dock="sheet"
-          formId="finance-form"
-          saveLabel={saving ? "Saving…" : editing?.source === "ledger" ? "Save correction" : "Save"}
-          saveDisabled={offline || saving}
-          onClose={close}
-          titleClassName="finance-type text-section font-medium"
+        <button
+          type="button"
+          aria-label="Add expense or income"
+          disabled={offline || !week}
+          onClick={openAdd}
+          className="mb-1 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-body font-medium text-accent transition-opacity duration-base ease-fade disabled:opacity-40"
         >
-          {form}
-        </Sheet>
-      ) : null}
-      {resetting ? (
-        <div className="scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center">
-          <div role="dialog" aria-modal="true" aria-label="Reset to Ledger?" className="sheet-enter w-full max-w-phone rounded-t-2xl bg-surface p-5 pb-8 shadow-overlay">
-            <h2 className="text-section font-medium">Reset to Ledger?</h2>
-            <div className="mt-4 flex gap-3">
-              <button type="button" className="min-h-11 flex-1 rounded-xl border border-line text-body" onClick={() => setResetting(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="min-h-11 flex-1 rounded-xl bg-brand text-body text-on-brand"
-                onClick={() => {
-                  const id = resetting.id;
-                  void fetch(`/api/finance/transactions/${id}/reset-ledger`, { method: "POST" })
-                    .then((response) => {
-                      if (!response.ok) return;
-                      setResetting(null);
-                      return load(weekRef.current);
-                    })
-                    .catch(() => undefined);
-                }}
-              >
-                Reset
-              </button>
+          Add
+        </button>
+      </header>
+      <div className="mt-3">
+        <FinanceTabs />
+      </div>
+      <div className={sideOpen ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+        <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
+          {offline ? (
+            <p role="status" data-state="offline" className="mx-5 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+              Can’t edit offline
+            </p>
+          ) : null}
+          {bones ? <TransactionsSkeleton /> : null}
+          {showError ? <LoadError onRetry={retry} /> : null}
+          {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No transactions this week</p> : null}
+          {!week && !skeletonOn && !failed ? <p className="px-5 py-8 text-body text-muted">Loading…</p> : null}
+          {showBody && week ? (
+            <div className="reveal px-5" data-reveal="transactions" data-week={week.weekStart}>
+              <div className="-mx-3 mt-3 flex items-center justify-between gap-2" data-week-nav="true">
+                <button type="button" aria-label="Previous week" className="grid h-11 w-11 shrink-0 place-items-center" onClick={() => stepWeek(week.previousWeek)}>
+                  <Icon name="back" size={18} />
+                </button>
+                <div className="min-w-0 text-center">
+                  <h2 className="text-body font-medium">{week.label}</h2>
+                  {week.daysLeft != null ? <p className="text-meta text-muted">{week.daysLeft} days left</p> : null}
+                </div>
+                <button type="button" aria-label={week.nextWeek ? "Next week" : "Next week, unavailable"} disabled={!week.nextWeek} className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40" onClick={() => week.nextWeek && stepWeek(week.nextWeek)}>
+                  <Icon name="chevron" size={18} />
+                </button>
+              </div>
+              {weekFailed ? (
+                <LoadError onRetry={retry} />
+              ) : (
+                <div className={weekPending ? "opacity-50" : undefined} aria-busy={weekPending || undefined}>
+                  <section className="pt-3" data-headline="transactions" data-spent={view.spentCents} data-in={view.inCents} data-count={view.count}>
+                    <p className="text-meta text-muted">{isCurrent ? "Spent this week" : "Spent"}</p>
+                    <p className="mt-2 leading-none tabular-nums text-ink">
+                      <span className="text-ui-40 font-normal tracking-tight">{money(view.spentCents)}</span>
+                    </p>
+                    <p className="mt-2 text-meta text-muted" data-summary="">
+                      {transactionsSummary(view)}
+                    </p>
+                  </section>
+                  {rows.length === 0 ? (
+                    <p className="py-16 text-center text-body" data-state="empty">
+                      No transactions this week
+                    </p>
+                  ) : (
+                    view.days.map((day) => (
+                      <section key={day.date} className="mt-6" data-day={day.date}>
+                        <h3 className="text-meta text-muted">{day.label}</h3>
+                        <ul className="mt-1 border-t border-line">
+                          {day.rows.map((row: Row) => {
+                            const current = row.id === selectedId;
+                            return (
+                              <li key={row.id} className={`border-b border-line ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}>
+                                <button
+                                  type="button"
+                                  aria-label={row.payee}
+                                  aria-current={current ? "true" : undefined}
+                                  data-txn={row.id}
+                                  className="flex min-h-[60px] w-full min-w-0 items-center gap-3 py-2.5 text-left text-ink"
+                                  onClick={() => {
+                                    if (mode === "add") setMode("");
+                                    go((next) => next.set("txn", row.id), Boolean(selectedId));
+                                  }}
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-baseline justify-between gap-3">
+                                      <span className="min-w-0 truncate text-body">{row.payee}</span>
+                                      <span className={`shrink-0 text-body font-medium tabular-nums ${row.amountCents > 0 ? "text-gain" : ""}`}>{txnAmount(row.amountCents)}</span>
+                                    </span>
+                                    <span className="mt-0.5 block truncate text-meta text-muted" data-txn-line="">
+                                      {txnLine(row, hidden)}
+                                    </span>
+                                  </span>
+                                  <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
-          </div>
+          ) : null}
         </div>
+        {wide && panelOpen && mode !== "add" ? panel(true) : null}
+        {wide && mode === "add" ? addSheet(true) : null}
+      </div>
+      {!wide && panelOpen && mode !== "add" ? panel(false) : null}
+      {!wide && mode === "add" ? addSheet(false) : null}
+      {resetting && selected ? (
+        <ConfirmDialog
+          title="Reset to Ledger?"
+          detail={selected.latest ? `Use ${ledgerLine(selected.latest)} from Ledger.` : undefined}
+          error={resetError}
+          confirmLabel="Reset"
+          confirmDisabled={saving || panelOffline}
+          confirmClassName="order-2 inline-flex h-11 min-w-11 flex-1 items-center justify-center rounded-xl bg-brand text-body font-medium text-on-brand disabled:opacity-50"
+          onCancel={() => setResetting(false)}
+          onConfirm={() => void reset()}
+        />
       ) : null}
     </main>
   );

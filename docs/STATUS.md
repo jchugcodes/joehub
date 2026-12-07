@@ -11,12 +11,13 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- Nothing open.
+- FO Transactions (calm week of transactions, edits in the panel, Category's Edit caps link points at Spending): PR open, waiting on Joe's preview check.
 
 ## Up next
 
-1. Finance calm-down (FO), one screen per PR: Transactions next (Overview, Spending, Accounts, Bills, Goals, Caps done).
-2. FN-8 part 2, history by name, AE.
+1. FN-8 part 2: exclude from variable spending and mark as recurring.
+2. History by name.
+3. AE.
 
 ## Open issues and feedback
 
@@ -32,7 +33,7 @@ Last updated: Dec 7, 2026
 - From Brand: category colors (buckets, goals, account types) are a data palette, and a few are green (Groceries, cash accounts, one goal). Revisit screen by screen in FO (Accounts and Goals no longer show them).
 - From XL (#89), small follow-ups: keep the last list in memory so a tab switch never shows the header alone (Tasks, Grocery, Spending, Bills, Accounts fetch on every visit); fold Overview's own skeleton gate onto the shared hook (Accounts done in FO). Watch the glass on an older iPhone: if scrolling under the tab bar or opening a sheet stutters, making it solid is one small change to the glass tokens in `globals.css`.
 
-- From Caps (#97) review, small: a reload failure after a good save shows "Couldn't save."; FinanceCategory still links to /finance/caps (works via redirect); if stored caps ever hold an unlisted slug, the sheet total and the server's fixed total disagree (have parseCaps sum listed buckets only); a newly added bucket can't get a cap yet.
+- From Caps (#97) review, small: a reload failure after a good save shows "Couldn't save."; if stored caps ever hold an unlisted slug, the sheet total and the server's fixed total disagree (have parseCaps sum listed buckets only); a newly added bucket can't get a cap yet.
 
 ## Waiting on Joe
 
