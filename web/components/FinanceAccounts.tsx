@@ -5,13 +5,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
-import { useOverlayHolds, useProductionNav, useSkeletonHolds } from "./LivePages";
+import { useOverlayHolds, useSkeletonHolds } from "./LivePages";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { AccountsSkeleton, LoadError, TextLine } from "./Skeleton";
 import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/account-warm.mjs";
 import { accountsView, isDebtType, staleSummary } from "../lib/accounts-view.mjs";
-import { FINANCE_TABS } from "../lib/live-pages.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { Wordmark } from "./Brand";
@@ -30,6 +29,10 @@ type Account = {
   stale: boolean;
   group: string;
   balanceAsOf: string | null;
+  updatedAt?: string;
+  rateBps?: number;
+  minimumCents?: number;
+  nextDue?: string;
 };
 
 type Group = { id: string; name: string; accountIds: string[]; hidden: boolean };
@@ -89,6 +92,11 @@ function stamp(value: string) {
   }).format(new Date(value));
 }
 
+/** A stored YYYY-MM-DD as a date, kept on the same day in America/Detroit. */
+function ymdDate(value: string, withYear = false) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) }).format(new Date(`${value}T12:00:00Z`));
+}
+
 function centsFromInput(value: string) {
   const text = value.trim().replace(/[$,\s]/g, "");
   if (!/^\d+(\.\d{0,2})?$/.test(text)) return null;
@@ -107,6 +115,7 @@ function sourceLine(account: Account) {
 function RowNote({ account }: { account: Account }) {
   const parts = [account.institution || "", account.source === "ledger" ? "Ledger" : "Manual"];
   if (account.estimate) parts.push("est.");
+  if (account.type === "owed") parts.push(account.nextDue ? `due ${ymdDate(account.nextDue)}` : "no due date");
   if (account.balanceAsOf && (account.stale || LOAN_TYPES.has(account.type))) parts.push(`as of ${asOfDate(account.balanceAsOf)}`);
   return (
     <span className="mt-0.5 block text-meta text-muted">
@@ -142,9 +151,6 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const [txnId, setTxnId] = useState("");
   const previewEmpty = search.get("view") === "empty" || hold === "empty";
   const previewLink = search.get("link") || "";
-  const production = useProductionNav();
-  const debtsTab = FINANCE_TABS.find((tab) => tab.href === "/finance/debts");
-  const debtsLinked = Boolean(debtsTab && (production ? debtsTab.live : debtsTab.shipped));
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [failed, setFailed] = useState(false);
@@ -161,6 +167,9 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const [type, setType] = useState<(typeof TYPES)[number]>("checking");
   const [balance, setBalance] = useState("");
   const [institution, setInstitution] = useState("");
+  // SA: the same form adds or edits an owed item (a name, the amount left, an optional due date).
+  const [owed, setOwed] = useState(false);
+  const [dueDate, setDueDate] = useState("");
   const [hideDraft, setHideDraft] = useState(false);
   // Account groups (AE): the open group's panel (not in the URL), the group form, and its draft.
   const [groupOpen, setGroupOpen] = useState("");
@@ -326,14 +335,15 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const opening = Boolean(selectedId) && !snapshot && hold !== "empty" && hold !== "error";
   const empty = previewEmpty || Boolean(snapshot && (snapshot.empty || accounts.length === 0));
   const shownTone = previewLink || tone;
-  const balanceOk = centsFromInput(balance) != null;
+  const balanceCents = centsFromInput(balance);
+  const balanceOk = balanceCents != null && (!owed || balanceCents > 0);
   const canSave = name.trim().length > 0 && balanceOk && !saving && !blocked;
   const panelOffline = overlayHold === "offline" || blocked;
   const groupList = snapshot?.accountGroups ?? [];
   const activeGroup = groupOpen ? groupList.find((group) => group.id === groupOpen) || null : null;
   const canSaveGroup = gName.trim().length > 0 && gPicked.length >= 2 && !gSaving && !blocked;
 
-  function openAdd() {
+  function openAdd(kind: "account" | "owed" = "account") {
     if (blocked) {
       setNotice("Can’t edit offline");
       return;
@@ -344,6 +354,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     setBalance("");
     setInstitution("");
     setHideDraft(false);
+    setOwed(kind === "owed");
+    setDueDate("");
     setError("");
     setGroupOpen("");
     setMode("add");
@@ -360,6 +372,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     setBalance(money(account.balanceCents));
     setInstitution(account.institution || "");
     setHideDraft(account.hiddenFromNetWorth);
+    setOwed(account.type === "owed");
+    setDueDate(account.nextDue || "");
     setError("");
     // The click that opens edit is still over the header's right edge, where Save
     // appears. Wait until that click finishes so it does not submit the form.
@@ -525,15 +539,17 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       return;
     }
     const cents = centsFromInput(balance);
-    if (cents == null) {
-      setError("Enter a valid balance.");
+    if (cents == null || (owed && cents <= 0)) {
+      setError(owed ? "Enter the amount left." : "Enter a valid balance.");
       return;
     }
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError("");
-    const body = { name: name.trim(), type, balanceCents: cents, institution: institution.trim(), hiddenFromNetWorth: hideDraft };
+    const body = owed
+      ? { name: name.trim(), type: "owed", balanceCents: cents, dueDate, hiddenFromNetWorth: hideDraft }
+      : { name: name.trim(), type, balanceCents: cents, institution: institution.trim(), hiddenFromNetWorth: hideDraft };
     const editing = mode === "edit" && selected?.source === "manual";
     const response = await fetch(editing ? `/api/finance/accounts/${selected.id}` : "/api/finance/accounts", {
       method: editing ? "PATCH" : "POST",
@@ -579,7 +595,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           onBlur={() => {
             if (!name.trim()) setError("Name required.");
           }}
-          placeholder="Account name"
+          placeholder={owed ? "Who or what you owe" : "Account name"}
           autoComplete="off"
           inputMode="text"
           enterKeyHint="next"
@@ -587,8 +603,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
         />
       </label>
-      <p className="mb-2 text-body">Type</p>
-      <div className="flex flex-wrap gap-2">
+      {owed ? null : <p className="mb-2 text-body">Type</p>}
+      <div className={owed ? "hidden" : "flex flex-wrap gap-2"}>
         {TYPES.map((item) => (
           <button
             key={item}
@@ -603,12 +619,12 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3">
         <label className="min-w-0">
-          <span className="mb-1.5 block text-body">Balance</span>
+          <span className="mb-1.5 block text-body">{owed ? "Amount left" : "Balance"}</span>
           <input
           value={balance}
           onChange={(event) => setBalance(event.target.value)}
           onBlur={() => {
-            if (balance.trim() && centsFromInput(balance) == null) setError("Enter a valid balance.");
+            if (balance.trim() && centsFromInput(balance) == null) setError(owed ? "Enter the amount left." : "Enter a valid balance.");
           }}
           placeholder="$0.00"
             inputMode="decimal"
@@ -616,17 +632,32 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
           />
         </label>
-        <label className="min-w-0">
-          <span className="mb-1.5 block text-body">Institution</span>
-          <input
-            value={institution}
-            onChange={(event) => setInstitution(event.target.value)}
-            inputMode="text"
-            enterKeyHint="done"
-            className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
-          />
-        </label>
+        {owed ? (
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-body">Due date</span>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+              aria-label="Due date (optional)"
+              data-owed-due="true"
+              className="h-[52px] w-full min-w-0 rounded-2xl border border-line bg-surface px-3 text-base text-ink outline-none focus:border-2 focus:border-ink"
+            />
+          </label>
+        ) : (
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-body">Institution</span>
+            <input
+              value={institution}
+              onChange={(event) => setInstitution(event.target.value)}
+              inputMode="text"
+              enterKeyHint="done"
+              className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+            />
+          </label>
+        )}
       </div>
+      {owed ? <p className="mt-2 text-meta text-muted">The due date is optional. With one, the forecast takes it out of cash that day.</p> : null}
       {mode === "edit" ? (
         <div className="mt-2 flex min-h-14 items-center justify-between gap-3">
           <span className="text-body font-medium">Hide from net worth</span>
@@ -821,6 +852,23 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         {selected.balanceAsOf ? stamp(selected.balanceAsOf) : ""}
         {selected.estimate ? " · est." : ""}
       </p>
+      {isDebtType(selected.type) ? (
+        <dl className="mt-4 rounded-[20px] border border-line px-4 py-1" data-debt-details={selected.id}>
+          {[
+            ["rate", "Rate", typeof selected.rateBps === "number" ? `${(selected.rateBps / 100).toFixed(2)}%` : ""],
+            ["minimum", "Minimum payment", typeof selected.minimumCents === "number" ? money(selected.minimumCents) : ""],
+            ["due", "Due date", selected.nextDue ? ymdDate(selected.nextDue, true) : ""],
+          ].map(([key, label, value]) => (
+            <div key={key} className="flex items-start justify-between gap-3 border-b border-line py-3 last:border-b-0" data-debt-field={key}>
+              <dt className="text-body text-muted">{label}</dt>
+              <dd className="text-right">
+                <span className={`block text-body font-medium ${value ? "tabular-nums" : "text-muted"}`}>{value || "Unknown"}</span>
+                {value && selected.updatedAt ? <span className="block text-meta text-muted">Updated {stamp(selected.updatedAt)}</span> : null}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       <div className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line px-4">
         <span className="text-body font-medium">Hide from net worth</span>
         <HideSwitch on={selected.hiddenFromNetWorth} disabled={panelOffline} onToggle={() => void toggleHide(selected)} />
@@ -860,7 +908,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const stale = staleSummary(accounts);
   const totals = view.totals;
   const panelOpen = Boolean(selected || mode || opening || groupOpen || gmode);
-  const panelTitle = gmode ? (gmode === "edit" ? "Edit group" : "New group") : activeGroup && groupOpen ? activeGroup.name : mode ? (mode === "edit" ? "Edit account" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account";
+  const panelTitle = gmode ? (gmode === "edit" ? "Edit group" : "New group") : activeGroup && groupOpen ? activeGroup.name : mode ? (mode === "edit" ? (owed ? "Edit owed" : "Edit account") : owed ? "Add owed" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account";
   const saveButton = (formId: string, enabled: boolean) => (
     <button type="submit" form={formId} disabled={!enabled} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
       <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
@@ -963,15 +1011,12 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     );
   }
 
-  // A group: a muted label with its subtotal, then its rows. Loans keep their student-loan link to Debts and stay collapsed when long.
+  // A group: a muted label with its subtotal, then its rows. Loans stay collapsed when long.
   function groupBlock(name: string, totalCents: number, rowsInGroup: Account[]) {
-    const students = name === "Loans" ? rowsInGroup.filter((account) => account.type === "student") : [];
-    const linkStudents = debtsLinked && students.length > 1;
-    const longLoans = name === "Loans" && !linkStudents && rowsInGroup.length > COLLAPSE_AT;
+    const longLoans = name === "Loans" && rowsInGroup.length > COLLAPSE_AT;
     const holdsSelection = longLoans && rowsInGroup.some((account) => account.id === selectedId);
     const expanded = !longLoans || Boolean(openGroups.Loans) || holdsSelection;
-    const visible = linkStudents ? rowsInGroup.filter((account) => account.type !== "student") : expanded ? rowsInGroup : [];
-    const studentTotal = students.reduce((sum, account) => sum + account.balanceCents, 0);
+    const visible = expanded ? rowsInGroup : [];
     return (
       <div key={name} data-group={name} data-group-total={totalCents}>
         <h3 className="mt-5 flex items-baseline justify-between gap-3 text-meta text-muted">
@@ -979,20 +1024,6 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           <span className="tabular-nums">{money(totalCents)}</span>
         </h3>
         <ul className="mt-1 border-t border-line">
-          {linkStudents ? (
-            <li>
-              <Link href={`/finance/debts${suffix}`} data-student-loans={students.length} className="flex min-h-[64px] items-center gap-3 border-b border-line py-3 text-ink hover:text-ink focus:text-ink">
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 truncate text-body text-ink">Student loans</span>
-                    <span className="shrink-0 text-body font-medium tabular-nums">{money(studentTotal)}</span>
-                  </span>
-                  <span className="mt-0.5 block text-meta text-muted">{students.length} loans · Debts</span>
-                </span>
-                <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
-              </Link>
-            </li>
-          ) : null}
           {longLoans && !expanded ? (
             <li>
               <button
@@ -1046,7 +1077,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">{fromMore ? "Accounts" : "Finance"}</h1>
         </div>
-        <button type="button" aria-label="Add a manual account" aria-disabled={blocked || undefined} onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
+        <button type="button" aria-label="Add a manual account" aria-disabled={blocked || undefined} onClick={() => openAdd()} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
           Add
         </button>
       </header>
@@ -1096,7 +1127,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                 </p>
               ) : null}
               {view.sides.map((side) =>
-                side.groups.length ? (
+                side.groups.length || side.parents.length || side.key === "debt" ? (
                   <section key={side.key} className="mt-8" data-side={side.key} data-side-total={side.totalCents}>
                     <h2 className="flex items-baseline justify-between gap-3 text-section font-medium">
                       <span>{side.label}</span>
@@ -1104,6 +1135,14 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                     </h2>
                     {side.parents.length ? <ul className="mt-2 border-t border-line">{side.parents.map((group) => groupRow(group, false))}</ul> : null}
                     {side.groups.map((group) => groupBlock(group.name, group.totalCents, group.accounts))}
+                    {side.key === "debt" ? (
+                      <>
+                        {side.groups.length || side.parents.length ? null : <p className="mt-2 text-body text-muted" data-debt-empty="true">No debts.</p>}
+                        <button type="button" data-add-owed="true" aria-disabled={blocked || undefined} onClick={() => openAdd("owed")} className={`mt-3 flex min-h-11 items-center text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
+                          Add owed
+                        </button>
+                      </>
+                    ) : null}
                   </section>
                 ) : null,
               )}

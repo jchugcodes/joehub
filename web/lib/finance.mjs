@@ -176,9 +176,9 @@ export const ACCOUNTS = {
   ],
 };
 
-export const ACCOUNT_TYPES = ["checking", "savings", "cash", "credit card", "investment", "retirement", "brokerage", "crypto", "loan", "installment", "student", "other"];
-const LIABILITY_TYPES = new Set(["credit card", "loan", "installment", "student"]);
-const ACCOUNT_GROUPS = ["Banking", "Investments", "Cards", "Loans", "Other"];
+export const ACCOUNT_TYPES = ["checking", "savings", "cash", "credit card", "investment", "retirement", "brokerage", "crypto", "loan", "installment", "student", "owed", "other"];
+const LIABILITY_TYPES = new Set(["credit card", "loan", "installment", "student", "owed"]);
+const ACCOUNT_GROUPS = ["Banking", "Investments", "Cards", "Loans", "Owed", "Other"];
 const SNAPSHOT_AT = Date.parse("2026-11-11T11:42:00.000Z");
 const STALE_AT = Date.parse("2026-11-08T14:14:00.000Z");
 const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
@@ -277,12 +277,19 @@ const BANKING_TYPES = new Set(["checking", "savings", "cash"]);
 const INVESTMENT_TYPES = new Set(["investment", "retirement", "brokerage", "crypto"]);
 const CARD_TYPES = new Set(["credit card"]);
 const LOAN_TYPES = new Set(["loan", "installment", "student"]);
+const OWED_TYPES = new Set(["owed"]);
+
+/** SA: every type that counts as debt, owed items included. */
+export function isLiabilityType(type) {
+  return LIABILITY_TYPES.has(type);
+}
 
 export function accountGroup(type) {
   if (BANKING_TYPES.has(type)) return "Banking";
   if (INVESTMENT_TYPES.has(type)) return "Investments";
   if (CARD_TYPES.has(type)) return "Cards";
   if (LOAN_TYPES.has(type)) return "Loans";
+  if (OWED_TYPES.has(type)) return "Owed";
   return "Other";
 }
 
@@ -367,7 +374,7 @@ export function accountsSnapshot(accounts, fallback = ACCOUNTS, now = Date.now()
   };
 }
 
-const DEBT_TYPE_ORDER = ["loan", "credit card", "installment", "student"];
+const DEBT_TYPE_ORDER = ["loan", "credit card", "installment", "student", "owed"];
 
 /** Read-only debts view. Student loans collapse into one group. Hidden and closed accounts stay out. */
 export function debtsSnapshot(accounts, now = Date.now()) {
@@ -2301,7 +2308,29 @@ export function parseAccount(body, current = {}) {
     if (parsed == null) return { ok: false, detail: "Enter a date.", field: "balanceAsOf" };
     balanceAsOf = parsed;
   }
-  return { ok: true, draft: { name, type, balanceCents: rawBalance, institution, hiddenFromNetWorth, closed, mask, sourceId, estimate, balanceAsOf } };
+  const draft = { name, type, balanceCents: rawBalance, institution, hiddenFromNetWorth, closed, mask, sourceId, estimate, balanceAsOf };
+  // SA: an owed item is money still owed on a payment or to a person: an amount left above zero and an optional
+  // due date, kept as nextDue like the next payment on a loan.
+  const hasDue = Object.prototype.hasOwnProperty.call(source, "dueDate");
+  if (type === "owed") {
+    if (rawBalance <= 0) return { ok: false, detail: "Enter the amount left.", field: "balance" };
+    let nextDue = typeof current.nextDue === "string" ? current.nextDue : "";
+    if (hasDue) {
+      if (source.dueDate == null || source.dueDate === "") nextDue = "";
+      else if (!realYmd(source.dueDate)) return { ok: false, detail: "Enter a due date.", field: "dueDate" };
+      else nextDue = source.dueDate;
+    }
+    draft.nextDue = nextDue;
+  } else if (hasDue && source.dueDate != null && source.dueDate !== "") {
+    return { ok: false, detail: "Only owed items have a due date.", field: "dueDate" };
+  }
+  return { ok: true, draft };
+}
+
+function realYmd(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
 function readBalanceAsOf(value) {
@@ -2316,6 +2345,7 @@ function applyAccountDraft(account, draft, now) {
   if (!next.institution) delete next.institution;
   if (!next.mask) delete next.mask;
   if (!next.sourceId) delete next.sourceId;
+  if (!next.nextDue) delete next.nextDue;
   if (!next.estimate) delete next.estimate;
   if (!Number.isInteger(next.balanceAsOf)) delete next.balanceAsOf;
   if (draft.balanceCents !== account.balanceCents && !Number.isInteger(draft.balanceAsOf)) next.balanceAsOf = now;

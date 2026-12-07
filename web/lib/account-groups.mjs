@@ -7,7 +7,7 @@
  * read: the student loans, found by account type (never by name), start as one group. The first save persists
  * whatever Joe made, and an empty saved list means "no groups", so a deleted default stays deleted.
  */
-import { accountGroup } from "./finance.mjs";
+import { isLiabilityType } from "./finance.mjs";
 
 export const GROUP_ID = /^grp-[a-z0-9-]{1,40}$/;
 const MAX_GROUPS = 20;
@@ -15,8 +15,7 @@ const NAME_MAX = 40;
 const STUDENT_GROUP_ID = "grp-student-loans";
 
 function isDebtAccount(account) {
-  const group = accountGroup(account.type);
-  return group === "Cards" || group === "Loans";
+  return isLiabilityType(account.type);
 }
 
 function open(accounts) {

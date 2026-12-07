@@ -5,8 +5,8 @@ import { Block, LoadError, TextLine } from "./Skeleton";
 import { DeleteRow } from "./FieldGroup";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
-type Unknown = { kind: string; billId?: string; incomeId?: string; name: string; detail: string };
-type Event = { date: string; kind: string; name: string; billId?: string; incomeId?: string; amountCents: number; balanceCents: number };
+type Unknown = { kind: string; billId?: string; incomeId?: string; owedId?: string; name: string; detail: string };
+type Event = { date: string; kind: string; name: string; billId?: string; incomeId?: string; owedId?: string; amountCents: number; balanceCents: number };
 type Income = { id: string; name: string; amountCents: number; nextDate: string; upcoming: string; recurrence: string; accountId: string; accountName: string };
 type IncomeList = { income: Income[]; accounts: { id: string; name: string }[] };
 const REPEATS = [
@@ -337,10 +337,10 @@ function ForecastBody({ forecast, list, all, onAll, onAdd, onEdit }: { forecast:
       {forecast.events.length ? (
         <ul className="mt-1 border-t border-line" data-forecast-events>
           {events.map((event, index) => (
-            <li key={`${event.billId || event.incomeId}-${event.date}-${index}`} className="flex min-h-[56px] items-center justify-between gap-3 border-b border-line py-2" data-forecast-event={event.billId || event.incomeId} data-kind={event.kind}>
+            <li key={`${event.billId || event.incomeId || event.owedId}-${event.date}-${index}`} className="flex min-h-[56px] items-center justify-between gap-3 border-b border-line py-2" data-forecast-event={event.billId || event.incomeId || event.owedId} data-kind={event.kind}>
               <span className="min-w-0">
                 <span className="block truncate text-body text-ink">{event.name}</span>
-                <span className="block text-meta text-muted">{day(event.date)} · {event.kind === "income" ? "Income · " : ""}balance {money(event.balanceCents)}</span>
+                <span className="block text-meta text-muted">{day(event.date)} · {event.kind === "income" ? "Income · " : event.kind === "owed" ? "Owed · " : ""}balance {money(event.balanceCents)}</span>
               </span>
               <span className="shrink-0 text-body font-medium tabular-nums text-ink">{money(event.amountCents, event.kind === "income")}</span>
             </li>
@@ -362,7 +362,7 @@ function ForecastBody({ forecast, list, all, onAll, onAdd, onEdit }: { forecast:
           <h3 className="text-meta text-muted">Not counted</h3>
           <ul className="mt-1 border-t border-line">
             {forecast.unknowns.map((item) => (
-              <li key={item.billId || item.incomeId} className="border-b border-line py-3" data-forecast-unknown={item.billId || item.incomeId}>
+              <li key={item.billId || item.incomeId || item.owedId} className="border-b border-line py-3" data-forecast-unknown={item.billId || item.incomeId || item.owedId}>
                 <span className="block text-body text-ink">{item.name}</span>
                 <span className="block text-meta text-muted">{item.detail}</span>
               </li>
