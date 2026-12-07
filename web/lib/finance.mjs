@@ -1862,6 +1862,7 @@ export function presentTransaction(row, categories = CATEGORIES) {
     note: typeof row.note === "string" && row.note ? row.note : null,
     tags: Array.isArray(row.tags) ? row.tags : [],
     excluded: row.excluded === true,
+    reviewed: row.reviewed === true,
   };
 }
 
@@ -1927,7 +1928,32 @@ export function searchTransactions(rows, now = Date.now(), filters = {}, categor
   };
 }
 
+export const REVIEW_DAYS = 30;
+export const REVIEW_LIMIT = 100;
+
+/**
+ * FI: the swipe-review queue. Ledger transactions of the last REVIEW_DAYS days that Joe has not marked
+ * reviewed, newest first. Rows he entered himself are not in it. Fixing one marks it reviewed too.
+ */
+export function reviewQueue(rows, now = Date.now(), categories = CATEGORIES) {
+  const today = detroitYmd(now);
+  const from = addDays(today, -REVIEW_DAYS);
+  const found = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row.source !== "ledger" || row.reviewed === true) continue;
+    const shown = presentTransaction(row, categories);
+    if (shown.date > today || shown.date < from) continue;
+    found.push({ shown, createdAt: row.createdAt || 0 });
+  }
+  found.sort((a, b) => (a.shown.date < b.shown.date ? 1 : a.shown.date > b.shown.date ? -1 : b.createdAt - a.createdAt));
+  return {
+    status: 200,
+    body: { today, hidden: [...hiddenSlugSet(categories)], count: found.length, rows: found.slice(0, REVIEW_LIMIT).map((item) => item.shown) },
+  };
+}
+
 export function transactionsForWeek(rows, now = Date.now(), week = "", accountId = "", categories = CATEGORIES, name = "", filters = null) {
+  if (filters && filters.review) return reviewQueue(rows, now, categories);
   if (filters && (filters.q || filters.bucket || filters.kind)) return searchTransactions(rows, now, filters, categories);
   if (name) return transactionsByName(rows, now, name, categories);
   const today = detroitYmd(now);
@@ -2036,6 +2062,8 @@ function readDraft(body, shown = {}, categories = CATEGORIES) {
   if (!tags.ok) return tags;
   const excluded = readExcluded(body, shown);
   if (!excluded.ok) return excluded;
+  const reviewed = readReviewed(body, shown);
+  if (!reviewed.ok) return reviewed;
   return {
     ok: true,
     draft: {
@@ -2051,6 +2079,7 @@ function readDraft(body, shown = {}, categories = CATEGORIES) {
       note: note.note,
       tags: tags.tags,
       excluded: excluded.excluded,
+      reviewed: reviewed.reviewed,
     },
   };
 }
@@ -2141,8 +2170,17 @@ function readExcluded(body, shown) {
   return { ok: true, excluded: body.excluded };
 }
 
-function withRowMeta(row, { sourceId, accountMask, impulse, note, tags, excluded }) {
+// Reviewed (FI) is Joe's mark that he has looked at a transaction. Like a note, it never corrects Ledger's figures.
+function readReviewed(body, shown) {
+  if (!(body && Object.prototype.hasOwnProperty.call(body, "reviewed"))) return { ok: true, reviewed: shown.reviewed === true };
+  if (typeof body.reviewed !== "boolean") return { ok: false, field: "reviewed", detail: "Choose reviewed or not." };
+  return { ok: true, reviewed: body.reviewed };
+}
+
+function withRowMeta(row, { sourceId, accountMask, impulse, note, tags, excluded, reviewed }) {
   const next = { ...row };
+  if (reviewed === true) next.reviewed = true;
+  else delete next.reviewed;
   if (excluded === true) next.excluded = true;
   else delete next.excluded;
   if (note) next.note = note;
@@ -2163,7 +2201,7 @@ export function createTransaction(rows, body, now = Date.now(), seq = 1, categor
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, rows };
   const linked = knownAccount(parsed.draft.accountId, knownAccountIds);
   if (!linked.ok) return { status: 400, body: { detail: linked.detail, field: linked.field }, rows };
-  const { sourceId, accountMask, impulse, note, tags, excluded, ...fields } = parsed.draft;
+  const { sourceId, accountMask, impulse, note, tags, excluded, reviewed, ...fields } = parsed.draft;
   const row = withRowMeta(
     {
       id: `fin-manual-${now}-${seq}`,
@@ -2171,7 +2209,7 @@ export function createTransaction(rows, body, now = Date.now(), seq = 1, categor
       createdAt: now,
       ...fields,
     },
-    { sourceId, accountMask, impulse, note, tags, excluded },
+    { sourceId, accountMask, impulse, note, tags, excluded, reviewed },
   );
   return { status: 201, body: presentTransaction(row), rows: [row, ...rows] };
 }
@@ -2186,7 +2224,7 @@ export function patchTransaction(rows, id, body, now = Date.now(), categories = 
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, rows };
   const linked = knownAccount(parsed.draft.accountId, knownAccountIds);
   if (!linked.ok) return { status: 400, body: { detail: linked.detail, field: linked.field }, rows };
-  const { sourceId, accountMask, impulse, note, tags, excluded, accountId, ...fields } = parsed.draft;
+  const { sourceId, accountMask, impulse, note, tags, excluded, reviewed, accountId, ...fields } = parsed.draft;
   // A note, tags or exclude edit alone is Joe's annotation, not a correction of Ledger's figures.
   const annotationOnly = !CORE_TXN_FIELDS.some((key) => body && Object.prototype.hasOwnProperty.call(body, key));
   const edited = annotationOnly
@@ -2194,7 +2232,7 @@ export function patchTransaction(rows, id, body, now = Date.now(), categories = 
     : current.source === "ledger"
       ? { ...current, accountId, correction: { ...fields, updatedAt: now } }
       : { ...current, ...fields, accountId, updatedAt: now, ...(current.source === "bill" ? { edited: true } : {}) };
-  const next = withRowMeta(edited, { sourceId, accountMask, impulse, note, tags, excluded });
+  const next = withRowMeta(edited, { sourceId, accountMask, impulse, note, tags, excluded, reviewed });
   const copy = rows.slice();
   copy[index] = next;
   return { status: 200, body: presentTransaction(next), rows: copy };
