@@ -11,15 +11,19 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- FF compare periods: a Compare row on Spending's Week and Month opens a panel with this period against the previous one (months also last year), totals and per-bucket changes, "No data" where nothing is recorded. Waiting for Joe's look at the preview.
+- FG cashflow forecast (PR open): a quiet "Next 30 days" row on Overview opens a panel with the projected balance, the lowest point, upcoming bills and what is not counted. Cash balances and recurring bills only; no income is forecast because joehub has no recurring income. Stale balances read "Not live". Read-only `GET /api/finance/forecast`.
 
-- FI swipe review: a Review N entry on Transactions (only when something is queued) opens one card at a time. Swipe right or Looks good marks it reviewed (an annotation, like exclude); swipe left or Fix opens the existing edit sheet; Undo restores the last one; arrows, U and Ctrl/Cmd+Z work on desktop. Queue is Ledger rows from the last 30 days not yet reviewed.
+## Just shipped (Dec 7, batch 2)
+
+- FE search (#102), FF compare weeks and months on Spending (#103), FI swipe review on Transactions (#104). Batch 2 is done; batch 3 waits for Joe's OK or 24 hours.
 
 ## Up next
 
-Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
+Batch 3 proposal: FH CSV export (FG is in review), then the Bills category picker follow-up (custom buckets instead of the fixed list). Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
 
 ## Open issues and feedback
+
+- From FG: no recurring income exists to forecast. If Joe wants it, it needs its own story (paydays as an input). The forecast also ignores card payments and spending, so it is bills only.
 
 - From FI: Undo lives in the page, so it clears on reload (marks stay). Undoing a Fix un-reviews the card but keeps the edit (Reset to Ledger is on the transaction). The queue only holds Ledger rows from the last 30 days; manual and bill rows are not queued.
 
