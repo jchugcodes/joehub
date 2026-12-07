@@ -11,6 +11,7 @@
  * Nothing here invents a point: a day with no record has no point.
  */
 import { accountGroup, accountInRollup, addDays, countsInTotals, detroitYmd, effective, hasNetWorthHistory, hiddenSlugSet, periodChange, spendCents } from "./finance.mjs";
+import { excludedGroupCount } from "./account-groups.mjs";
 import { showNetWorthChart } from "./live-pages.mjs";
 
 export const HEADLINE_METRICS = [
@@ -317,7 +318,9 @@ export function headlineMetrics({ txns, now, range, categories, accounts, histor
     }
     cards.push(card);
   }
-  return { range: chosen, today, cards };
+  // Hidden account groups (AE) are out of net worth, cash and debt; the count lets Overview say so.
+  const excludedGroups = hasAccounts ? excludedGroupCount(accounts) : 0;
+  return { range: chosen, today, cards, ...(excludedGroups ? { excludedGroups } : {}) };
 }
 
 /** The quiet note a card shows instead of a chart. */

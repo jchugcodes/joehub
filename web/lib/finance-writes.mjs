@@ -22,6 +22,7 @@ import {
   resetLedger,
   simulateLedgerRefresh,
 } from "./finance.mjs";
+import { parseGroups } from "./account-groups.mjs";
 import { createBill, deleteBill, importLedgerTransaction, patchBill, setBillPaid } from "./bills.mjs";
 import { loadFinanceRaw, writeFinanceBundle } from "./finance-box.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -194,6 +195,16 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };
+      });
+    },
+    async financeSaveAccountGroups(body, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const parsed = parseGroups(body, raw.accounts, now, raw.accountGroups);
+        if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
+        raw.accountGroups = parsed.groups;
+        await writeFinanceBundle(db, raw);
+        return { status: 200, body: { accountGroups: parsed.groups } };
       });
     },
     async financeDeleteAccount(id) {

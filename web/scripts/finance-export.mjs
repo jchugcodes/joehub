@@ -73,6 +73,7 @@ function classify(logical) {
   if (logical === "joehub:finance:goals") return { kind: "goals" };
   if (logical === "joehub:finance:snapshots") return { kind: "snapshots" };
   if (logical === "joehub:finance:accounts") return { kind: "legacyAccounts" };
+  if (logical === "joehub:finance:account-groups") return { kind: "accountGroups" };
   if (logical.startsWith("joehub:finance:txn:")) {
     const id = logical.slice("joehub:finance:txn:".length);
     if (id.startsWith("idem:") || id.startsWith("bysource:")) return null;

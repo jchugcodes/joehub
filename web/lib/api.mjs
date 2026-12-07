@@ -500,6 +500,24 @@ export async function handleFinanceDeleteAccount(id, headers, env, store, limite
   }
 }
 
+export async function handleFinanceSaveAccountGroups(headers, env, store, limiter, now, ip, request) {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  let body = null;
+  try {
+    body = await request.json();
+  } catch {
+    return { status: 400, body: { detail: "Send the list of groups.", field: "groups" } };
+  }
+  try {
+    if (!store || typeof store.financeSaveAccountGroups !== "function") return { status: 503, body: { detail: "unavailable" } };
+    return await store.financeSaveAccountGroups(body, now);
+  } catch {
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
 export async function handleFinanceSpendingMonth(headers, env, store, limiter, now, ip, url = "") {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;

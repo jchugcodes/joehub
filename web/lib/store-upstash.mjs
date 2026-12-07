@@ -1,6 +1,7 @@
 import { applyKeyPrefix } from "./keys.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
 import { withHeadline } from "./headline.mjs";
+import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -768,7 +769,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeBundle() {
       await ensureFinance();
-      const [storedCaps, storedCategories, plan, snapshot, accounts, goals, balanceFirst] = await readMany([
+      const [storedCaps, storedCategories, plan, snapshot, accounts, goals, balanceFirst, accountGroups] = await readMany([
         k("joehub:finance:caps"),
         k("joehub:finance:categories"),
         k("joehub:finance:plan"),
@@ -776,17 +777,19 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
         k("joehub:finance:accounts"),
         k("joehub:finance:goals"),
         k("joehub:finance:balance-first"),
+        k("joehub:finance:account-groups"),
       ]);
       const manualAccounts = await listManualAccounts();
       const categories = normalizeCategories(storedCategories, storedCategories ? null : storedCaps);
       const caps = storedCaps && typeof storedCaps === "object" && !Array.isArray(storedCaps) ? storedCaps : defaultCaps(categories);
       if ((!storedCaps && !storedCategories) || !plan || !Number.isInteger(plan.cents) || !snapshot || !accounts || !Array.isArray(goals)) throw new StoreError();
       const transactions = await listTransactions();
-      return { transactions, caps, categories, planCents: plan.cents, budgetsSaved: plan.budgetsSaved === true, snapshot, accounts, goals, manualAccounts, ...(balanceFirst ? { balanceFirst } : {}) };
+      return { transactions, caps, categories, planCents: plan.cents, budgetsSaved: plan.budgetsSaved === true, snapshot, accounts, goals, manualAccounts, accountGroups, ...(balanceFirst ? { balanceFirst } : {}) };
     },
     async financeOverview(now, week, range, clock = Date.now()) {
       const state = await this.financeBundle();
-      const rolled = state.manualAccounts.length ? rollUpAccounts(state.manualAccounts) : null;
+      const counted = groupedAccounts(state.manualAccounts, state.accountGroups).accounts;
+      const rolled = counted.length ? rollUpAccounts(counted) : null;
       const netWorthCents = rolled ? rolled.netWorthCents : state.snapshot.netWorthCents;
       const result = overview(state.transactions, now, week, range, state.caps, {
         planCents: state.planCents,
@@ -803,7 +806,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
         now,
         range,
         categories: state.categories,
-        accounts: state.manualAccounts,
+        accounts: counted,
         netWorthCents,
         clock,
         readHistory: async ({ start, end }) => {
@@ -907,7 +910,15 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       await ensureFinance();
       const manualAccounts = await listManualAccounts();
       const legacy = (await readJson(k("joehub:finance:accounts"))) || ACCOUNTS;
-      return accountsSnapshot(manualAccounts, legacy, now, options);
+      const view = groupedAccounts(manualAccounts, await readJson(k("joehub:finance:account-groups")));
+      return accountsSnapshot(view.accounts, legacy, now, { ...options, accountGroups: view.groups });
+    },
+    async financeSaveAccountGroups(body, now = Date.now()) {
+      await ensureFinance();
+      const parsed = parseGroups(body, await listManualAccounts(), now, await readJson(k("joehub:finance:account-groups")));
+      if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
+      await command(["SET", k("joehub:finance:account-groups"), JSON.stringify(parsed.groups)]);
+      return { status: 200, body: { accountGroups: parsed.groups } };
     },
     async financeAccount(id, now = Date.now()) {
       await ensureFinance();
@@ -941,7 +952,8 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeDebts(now = Date.now()) {
       await ensureFinance();
-      return debtsSnapshot(await listManualAccounts(), now);
+      const accounts = await listManualAccounts();
+      return debtsSnapshot(groupedAccounts(accounts, await readJson(k("joehub:finance:account-groups"))).accounts, now);
     },
     async financeDebt(id, now = Date.now()) {
       await ensureFinance();
