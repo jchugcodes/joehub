@@ -43,9 +43,11 @@ function dayNumber(ymd) {
 export function nextAutopay(bill, today) {
   if (!bill || !dated(bill.dueDate)) return null;
   if (!dated(today) || bill.dueDate >= today) return bill.dueDate;
-  if (bill.recurrence === "weekly") {
-    const weeks = Math.ceil((dayNumber(today) - dayNumber(bill.dueDate)) / 7);
-    return addDays(bill.dueDate, weeks * 7);
+  if (bill.recurrence === "weekly" || bill.recurrence === "biweekly") {
+    // Biweekly is for recurring income (FG-2): every 14 days from the stored date. Bills never use it.
+    const span = bill.recurrence === "biweekly" ? 14 : 7;
+    const steps = Math.ceil((dayNumber(today) - dayNumber(bill.dueDate)) / span);
+    return addDays(bill.dueDate, steps * span);
   }
   const step = bill.recurrence === "yearly" ? 12 : 1;
   const [dy, dm] = bill.dueDate.split("-").map(Number);

@@ -4,9 +4,9 @@
  * Inputs are known figures only:
  * - cash = the Banking group (checking, savings, cash) that is not closed or hidden, as the Cash headline counts it;
  * - bills = the recurring bills on Bills, each charge on its autopay date (nextAutopay in bills-view.mjs).
- * Recurring income is not modelled anywhere in joehub (marking a transaction recurring makes a bill, not income),
- * so no income is forecast. A bill with no amount, or paid from an account that is not in the cash total, is
- * listed in `unknowns` and never counted. A stale balance is still the starting point, but it is flagged.
+ * - income = the recurring income Joe entered (FG-2, income.mjs), each payday on its date. It is the only income
+ *   forecast. A bill or income with no amount, or tied to an account that is not in the cash total, is
+ *   listed in `unknowns` and never counted. A stale balance is still the starting point, but it is flagged.
  * Days are America/Detroit calendar days.
  */
 import { addDays, detroitYmd } from "./bills.mjs";
@@ -35,7 +35,7 @@ function charges(bill, today, end) {
   return out;
 }
 
-export function forecastCashflow(accounts, bills, now = Date.now(), days = FORECAST_DAYS) {
+export function forecastCashflow(accounts, bills, now = Date.now(), days = FORECAST_DAYS, income = []) {
   const today = detroitYmd(now);
   const end = addDays(today, days);
   const cash = (Array.isArray(accounts) ? accounts : []).filter(isCash);
@@ -61,7 +61,19 @@ export function forecastCashflow(accounts, bills, now = Date.now(), days = FOREC
     }
     for (const date of charges(bill, today, end)) raw.push({ date, kind: "bill", name: bill.name, billId: bill.id, amountCents: -bill.amountCents });
   }
-  raw.sort((a, b) => a.date.localeCompare(b.date) || a.amountCents - b.amountCents || String(a.billId).localeCompare(String(b.billId)));
+  for (const item of Array.isArray(income) ? income : []) {
+    if (!item || !dated(item.nextDate)) continue;
+    if (!Number.isInteger(item.amountCents) || item.amountCents <= 0) {
+      unknowns.push({ kind: "amount", incomeId: item.id, name: item.name, detail: "Income with no amount, so it is not counted" });
+      continue;
+    }
+    if (!cashIds.has(item.accountId)) {
+      unknowns.push({ kind: "account", incomeId: item.id, name: item.name, detail: "Income lands in an account outside cash, so it is not counted" });
+      continue;
+    }
+    for (const date of charges({ dueDate: item.nextDate, recurrence: item.recurrence }, today, end)) raw.push({ date, kind: "income", name: item.name, incomeId: item.id, amountCents: item.amountCents });
+  }
+  raw.sort((a, b) => a.date.localeCompare(b.date) || a.amountCents - b.amountCents || String(a.billId ?? a.incomeId).localeCompare(String(b.billId ?? b.incomeId)));
 
   let running = startCents;
   let at = 0;

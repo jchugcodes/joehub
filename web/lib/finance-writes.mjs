@@ -23,6 +23,7 @@ import {
   simulateLedgerRefresh,
 } from "./finance.mjs";
 import { parseGroups } from "./account-groups.mjs";
+import { createIncome, deleteIncome, patchIncome } from "./income.mjs";
 import { createBill, deleteBill, importLedgerTransaction, patchBill, setBillPaid } from "./bills.mjs";
 import { loadFinanceRaw, writeFinanceBundle } from "./finance-box.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -214,6 +215,40 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         const result = removeAccount(account ? [account] : [], id, raw.transactions);
         if (result.status === 200) {
           raw.accounts = raw.accounts.filter((item) => item.id !== id);
+          await writeFinanceBundle(db, raw);
+        }
+        return { status: result.status, body: result.body };
+      });
+    },
+    async financeCreateIncome(body, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const list = Array.isArray(raw.income) ? raw.income : [];
+        const result = createIncome(list, raw.accounts, body, now, list.length + 1);
+        if (result.status === 201) {
+          raw.income = result.income;
+          await writeFinanceBundle(db, raw);
+        }
+        return { status: result.status, body: result.body };
+      });
+    },
+    async financePatchIncome(id, body, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const result = patchIncome(Array.isArray(raw.income) ? raw.income : [], raw.accounts, id, body, now);
+        if (result.status === 200) {
+          raw.income = result.income;
+          await writeFinanceBundle(db, raw);
+        }
+        return { status: result.status, body: result.body };
+      });
+    },
+    async financeDeleteIncome(id) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const result = deleteIncome(Array.isArray(raw.income) ? raw.income : [], id);
+        if (result.status === 200) {
+          raw.income = result.income;
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };
