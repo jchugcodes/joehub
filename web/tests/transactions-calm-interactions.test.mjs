@@ -313,6 +313,32 @@ test("transactions: one week that reconciles with Spending, rows by day, and ren
     await pressLabel(send, evalPage, "Next week");
     await waitFor(send, `document.querySelector('[data-week="${WEEK}"]') && location.search.includes('week=${WEEK}') ? 'yes' : ''`, "next week");
 
+    // A week link on a day that is not a Monday lands on that week, not dimmed and busy.
+    await send("Page.navigate", { url: `${base()}/finance/transactions?week=2026-11-12` });
+    await waitFor(send, `document.querySelector('[data-week="${WEEK}"]') && document.querySelector('[data-headline="transactions"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "mid-week link");
+    await evalPage(send, "document.querySelectorAll('nextjs-portal').forEach((node) => node.style.setProperty('display', 'none', 'important')); 'yes'");
+
+    // With a bucket hidden, its spending stays listed but out of the headline, which still matches Spending,
+    // even when the buckets read fails: the hidden list comes with the week.
+    assert.equal(await evalPage(send, "fetch('/api/finance/categories/groceries', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hidden: true }) }).then((r) => r.status)"), 200);
+    await evalPage(send, `(() => { const real = window.fetch; window.fetch = (input, init) => { const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url; return url.includes("/api/finance/buckets") ? Promise.reject(new Error("blocked")) : real(input, init); }; return "yes"; })()`);
+    await pressLabel(send, evalPage, "Previous week");
+    await waitFor(send, `document.querySelector('[data-week="2026-11-02"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "hidden: previous");
+    await pressLabel(send, evalPage, "Next week");
+    await waitFor(send, `document.querySelector('[data-week="${WEEK}"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "hidden: back");
+    const hiddenLead = await lead(send);
+    const hiddenSpending = await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`);
+    assert.ok(hiddenLead.spent < first.spent, JSON.stringify(hiddenLead));
+    assert.equal(hiddenLead.spent, hiddenSpending);
+    assert.equal(hiddenLead.count, first.count);
+    const hiddenCents = first.spent - hiddenLead.spent;
+    // money() drops .00 on whole dollars.
+    assert.ok(hiddenLead.summary.endsWith(`$${hiddenCents % 100 ? (hiddenCents / 100).toFixed(2) : hiddenCents / 100} in hidden buckets, not counted`), hiddenLead.summary);
+    assert.equal(await evalPage(send, "fetch('/api/finance/categories/groceries', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hidden: false }) }).then((r) => r.status)"), 200);
+    await send("Page.reload", { ignoreCache: true });
+    await waitFor(send, `Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) === ${first.spent} ? 'yes' : ''`, "shown again");
+    await evalPage(send, "document.querySelectorAll('nextjs-portal').forEach((node) => node.style.setProperty('display', 'none', 'important')); 'yes'");
+
     // Desktop: Add sits in the 600px column, and the panel opens to its right without covering it.
     await fit(send, 1280, 900);
     await openRow(send, "Sample Pizza Night");

@@ -51,6 +51,30 @@ test("a hidden bucket stays out of the headline but its rows stay listed, and th
   assert.match(txnLine(dining, hiddenSet(categories)), / · Hidden$/);
 });
 
+test("the week answer names hidden buckets, so the headline built from it alone matches Spending with a hidden bucket", () => {
+  const categories = hide("groceries");
+  const body = page(categories);
+  assert.deepEqual(body.hidden, ["groceries"]);
+  assert.deepEqual(page().hidden, []);
+  const view = transactionsView(body.rows, new Set(body.hidden), body.today);
+  assert.ok(view.hiddenCents > 0);
+  const spending = weekSplit(categoriesSnapshot(SEED_TRANSACTIONS, NOW, "week", defaultCaps(), categories, false, WEEK));
+  assert.equal(view.spentCents, spending.totalCents);
+  // A day in the middle of the week answers with its Monday.
+  assert.equal(transactionsForWeek(SEED_TRANSACTIONS, NOW, "2026-11-12", "", categories).body.weekStart, WEEK);
+});
+
+test("a refund alone in a hidden bucket is not named as hidden spending", () => {
+  const rows = [
+    { id: "a", payee: "Sample Cafe", amountCents: -1250, date: "2026-11-10", category: "dining-out", type: "expense", meta: "Tue Nov 10 · Dining Out" },
+    { id: "r", payee: "Sample Return", amountCents: 400, date: "2026-11-10", category: "fun", type: "refund", meta: "Tue Nov 10 · Fun" },
+  ];
+  const view = transactionsView(rows, new Set(["fun"]), "2026-11-10");
+  assert.equal(view.spentCents, 1250);
+  assert.equal(view.hiddenCents, -400);
+  assert.equal(transactionsSummary(view), "2 transactions");
+});
+
 test("income counts as in, transfers count nowhere, and a refund takes back from spent", () => {
   const rows = [
     { id: "a", payee: "Sample Cafe", amountCents: -1250, date: "2026-11-10", category: "dining-out", type: "expense", meta: "Tue Nov 10 · Dining Out" },
@@ -98,6 +122,8 @@ test("the screen keeps one row style, no category colors, and the panel holds re
   assert.doesNotMatch(source, /CategoryMark/);
   assert.doesNotMatch(source, /#[0-9A-Fa-f]{6}/);
   assert.match(source, /useSkeletonPhase\(/);
+  // The hidden set comes with the week, never from a separate read that could be late or fail.
+  assert.match(source, /new Set\(Array\.isArray\(week\?\.hidden\) \? week\.hidden : \[\]\)/);
   assert.match(source, /<OverlayPanel/);
   for (const id of ["txn-payee", "txn-amount", "txn-date", "txn-tags", "txn-note"]) assert.match(source, new RegExp(`id="${id}"`));
   assert.match(source, /Latest Ledger import/);

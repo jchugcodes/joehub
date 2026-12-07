@@ -98,6 +98,7 @@ export function transactionsView(rows, hidden = new Set(), today = "") {
 export function transactionsSummary(view) {
   const parts = [`${view.count} ${view.count === 1 ? "transaction" : "transactions"}`];
   if (view.inCents > 0) parts.push(`${money(view.inCents)} in`);
-  if (view.hiddenCents !== 0) parts.push(`${money(view.hiddenCents)} in hidden buckets, not counted`);
+  // A refund alone in a hidden bucket makes this negative; there is nothing left out to name then.
+  if (view.hiddenCents > 0) parts.push(`${money(view.hiddenCents)} in hidden buckets, not counted`);
   return parts.join(" · ");
 }

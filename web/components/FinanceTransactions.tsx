@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { money } from "../lib/finance.mjs";
+import { isRealYmd, money, weekStart } from "../lib/finance.mjs";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { dayLabel, hasConflict, transactionsSummary, transactionsView, txnAmount, txnLine } from "../lib/transactions-view.mjs";
@@ -44,6 +44,8 @@ type Week = {
   today: string;
   previousWeek: string;
   nextWeek: string | null;
+  /** Slugs of hidden buckets, from the same read as the rows, so the figure never counts them. */
+  hidden?: string[];
   rows: Row[];
 };
 
@@ -412,10 +414,12 @@ export function FinanceTransactions() {
     return `${value.category ? bucketName(value.category) : "Uncategorized"} · ${txnAmount(value.amountCents)}`;
   }
 
-  const hidden = new Set(buckets.filter((item) => item.hidden).map((item) => item.slug));
+  const hidden = new Set(Array.isArray(week?.hidden) ? week.hidden : []);
   const view = transactionsView(rows, hidden, week?.today || "");
   const isCurrent = Boolean(week) && !week?.nextWeek;
-  const weekPending = Boolean(week) && Boolean(weekParam) && week?.weekStart !== weekParam && !failed;
+  // Any day of a week asks for that week; the server answers with its Monday.
+  const wantedWeek = isRealYmd(weekParam) ? weekStart(weekParam) : "";
+  const weekPending = Boolean(week) && Boolean(wantedWeek) && week?.weekStart !== wantedWeek && !failed;
   const weekFailed = Boolean(week) && failed && !offline;
   const showBody = Boolean(week) && !bones && !showError && !showEmptyHold;
 
