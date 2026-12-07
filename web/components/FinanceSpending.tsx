@@ -77,6 +77,8 @@ type Txn = {
   meta: string;
   corrected: boolean;
   uncategorized: boolean;
+  /** FN-8: left out of spending; listed with a quiet Excluded and counted as $0 by spendCents. */
+  excluded?: boolean;
   accountMask?: string;
   note?: string | null;
   tags?: string[];
@@ -1450,6 +1452,7 @@ export function FinanceSpending() {
                                         {row.meta}
                                         {row.corrected ? <span className="ml-1.5 text-meta font-medium text-accent">Corrected</span> : null}
                                         {row.uncategorized && !row.meta.includes("Uncategorized") ? <span className="ml-1.5 text-meta">· Uncategorized</span> : null}
+                                        {row.excluded ? <span className="ml-1.5 text-meta">· Excluded</span> : null}
                                       </span>
                                     </span>
                                     <span className={`shrink-0 text-body font-medium tabular-nums ${row.amountCents > 0 ? "text-gain" : ""}`}>{txnMoney(row.amountCents)}</span>

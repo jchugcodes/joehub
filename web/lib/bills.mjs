@@ -206,6 +206,7 @@ function presentBill(bill, rows, accounts, today) {
     categoryName: bill.category ? CATEGORY_NAMES[bill.category] || "Uncategorized" : "Uncategorized",
     accountId: bill.accountId,
     accountName: account?.name || "",
+    txnId: bill.txnId || null,
     paid: Boolean(bill.paid),
     paidOn: bill.paidOn || null,
     group,
@@ -284,12 +285,30 @@ function named(view, categories) {
   return name ? { ...view, categoryName: name } : view;
 }
 
+const TXN_ID = /^[A-Za-z0-9._:-]{1,100}$/;
+
+/**
+ * FN-8: marking a transaction recurring creates a bill seeded from it, with txnId pointing back. The bill is the
+ * one record of "recurring": the transaction shows Recurring while a bill names it, and deleting that bill (from
+ * the transaction's Stop recurring, or from Bills) unmarks it. One transaction makes at most one bill.
+ */
+function readTxnId(body, bills) {
+  const value = body && typeof body === "object" ? body.txnId : undefined;
+  if (value == null || value === "") return { ok: true, txnId: null };
+  if (typeof value !== "string" || !TXN_ID.test(value)) return fail("That transaction is not here.", "txnId");
+  if (bills.some((bill) => bill.txnId === value)) return fail("That transaction is already recurring.", "txnId");
+  return { ok: true, txnId: value };
+}
+
 export function createBill(bills, accounts, body, now = Date.now(), seq = 1, categories = null) {
   const parsed = readBill(body, accounts, {}, categories);
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, bills };
+  const link = readTxnId(body, bills);
+  if (!link.ok) return { status: 400, body: { detail: link.detail, field: link.field }, bills };
   const bill = {
     id: `bill-${now}-${seq}`,
     ...parsed.draft,
+    ...(link.txnId ? { txnId: link.txnId } : {}),
     paid: false,
     paidOn: null,
     sort: now + seq,

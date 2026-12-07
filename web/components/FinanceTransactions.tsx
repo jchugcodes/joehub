@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { cadence, billDay, nextAutopay } from "../lib/bills-view.mjs";
 import { isRealYmd, money, weekStart } from "../lib/finance.mjs";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
@@ -35,7 +36,21 @@ type Row = {
   accountMask?: string;
   note?: string | null;
   tags?: string[];
+  excluded?: boolean;
+  /** Set on screen from Bills: how often the bill made from this row repeats ("Monthly"). */
+  recurring?: string;
 };
+
+/** A bill as Bills lists it; txnId names the transaction it was made from (FN-8). */
+type Bill = { id: string; name: string; dueDate: string; recurrence: string; txnId: string | null };
+type PayFrom = { id: string; name: string };
+type Recur = { name: string; amount: string; recurrence: string; dueDate: string; accountId: string };
+
+const RECURRENCES: [string, string][] = [
+  ["weekly", "Weekly"],
+  ["monthly", "Monthly"],
+  ["yearly", "Yearly"],
+];
 
 type Week = {
   weekStart: string;
@@ -51,7 +66,7 @@ type Week = {
 
 type Bucket = { slug: string; name: string; hidden: boolean };
 
-type Draft = { payee: string; amount: string; date: string; kind: string; category: string; tags: string; note: string };
+type Draft = { payee: string; amount: string; date: string; kind: string; category: string; tags: string; note: string; excluded: boolean };
 
 // Fallback when the live bucket list can't load. The server still rejects a removed bucket.
 const CATEGORIES: Bucket[] = [
@@ -77,7 +92,7 @@ const KINDS: [string, string][] = [
 const FIELD = "mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
 const CHIP = "min-h-11 min-w-11 rounded-full px-3 text-meta";
 
-const BLANK: Draft = { payee: "", amount: "", date: "", kind: "expense", category: "", tags: "", note: "" };
+const BLANK: Draft = { payee: "", amount: "", date: "", kind: "expense", category: "", tags: "", note: "", excluded: false };
 
 function dollars(cents: number) {
   return (Math.abs(cents) / 100).toFixed(2);
@@ -110,7 +125,12 @@ function draftFrom(row: Row): Draft {
     category: row.category || "",
     tags: (row.tags || []).join(", "),
     note: row.note || "",
+    excluded: row.excluded === true,
   };
+}
+
+function spends(type: string) {
+  return type === "expense" || type === "refund";
 }
 
 function hrefWith(search: URLSearchParams, patch: (next: URLSearchParams) => void) {
@@ -135,7 +155,12 @@ export function FinanceTransactions() {
   const [buckets, setBuckets] = useState<Bucket[]>(CATEGORIES);
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
-  const [mode, setMode] = useState<"" | "add" | "edit">("");
+  const [mode, setMode] = useState<"" | "add" | "edit" | "recur">("");
+  // Bills, read for the Recurring line. null until read; a failed read hides Recurring (no control that can't work).
+  const [bills, setBills] = useState<Bill[] | null>(null);
+  const [payFrom, setPayFrom] = useState<PayFrom[]>([]);
+  const [recur, setRecur] = useState<Recur>({ name: "", amount: "", recurrence: "monthly", dueDate: "", accountId: "" });
+  const [stopping, setStopping] = useState(false);
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -184,6 +209,22 @@ export function FinanceTransactions() {
     void loadBuckets();
   }, [loadBuckets]);
 
+  const loadBills = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/finance/bills${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ""}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const body = (await response.json()) as { bills?: Bill[]; accounts?: PayFrom[] };
+      setBills(Array.isArray(body.bills) ? body.bills : []);
+      setPayFrom(Array.isArray(body.accounts) ? body.accounts : []);
+    } catch {
+      // Recurring stays hidden; the rest of the screen is unaffected.
+    }
+  }, [asOf]);
+
+  useEffect(() => {
+    void loadBills();
+  }, [loadBills]);
+
   useEffect(() => {
     if (skeletonOn && (hold === "skel" || hold === "error")) return;
     let gone = false;
@@ -218,7 +259,11 @@ export function FinanceTransactions() {
     };
   }, []);
 
-  const rows = week?.rows || [];
+  const billFor = new Map((bills || []).filter((bill) => bill.txnId).map((bill) => [bill.txnId as string, bill]));
+  const rows = (week?.rows || []).map((row) => {
+    const bill = billFor.get(row.id);
+    return bill ? { ...row, recurring: cadence(bill.recurrence) } : row;
+  });
   const selected = rows.find((row) => row.id === selectedId) || null;
 
   // Old links: ?edit=<id> (a bucket's transaction list) opens that row's edit; ?add=1 opens Add. Once.
@@ -249,10 +294,11 @@ export function FinanceTransactions() {
   // with no row in the URL, so it survives the URL catching up.
   const lastSelected = useRef(selectedId);
   useEffect(() => {
-    if (lastSelected.current && lastSelected.current !== selectedId) setMode((current) => (current === "edit" ? "" : current));
+    if (lastSelected.current && lastSelected.current !== selectedId) setMode((current) => (current === "edit" || current === "recur" ? "" : current));
     lastSelected.current = selectedId;
     setResetting(false);
     setResetError("");
+    setStopping(false);
   }, [selectedId]);
 
   // The panel and the week live in the URL, so back closes the panel or steps back a week. Native history
@@ -299,6 +345,97 @@ export function FinanceTransactions() {
     setMode("edit");
   }
 
+  // Make recurring: a bill seeded from the row (name, amount, the next date on the row's day, the row's account
+  // when Bills can pay from it). Joe confirms; nothing is written until Save.
+  function openRecur() {
+    if (!selected || panelOffline) return;
+    const today = week?.today || "";
+    idem.current = "";
+    setRecur({
+      name: selected.payee,
+      amount: dollars(selected.amountCents),
+      recurrence: "monthly",
+      dueDate: nextAutopay({ dueDate: selected.date, recurrence: "monthly" }, today) || selected.date,
+      accountId: payFrom.length === 1 ? payFrom[0].id : "",
+    });
+    setError("");
+    setMode("recur");
+  }
+
+  function changeRecur(partial: Partial<Recur>) {
+    setRecur((current) => {
+      const next = { ...current, ...partial };
+      // A new cadence moves the suggested date to match, from the row's own date.
+      if (partial.recurrence && selected) next.dueDate = nextAutopay({ dueDate: selected.date, recurrence: partial.recurrence }, week?.today || "") || current.dueDate;
+      return next;
+    });
+    setError("");
+  }
+
+  async function saveRecur(event: FormEvent) {
+    event.preventDefault();
+    if (!selected || savingRef.current) return;
+    if (panelOffline) {
+      setError("Can’t edit offline");
+      return;
+    }
+    const name = recur.name.trim().replace(/\s+/g, " ");
+    const cents = parseAmount(recur.amount);
+    if (!name) return setError("Enter a name.");
+    if (!cents) return setError("Enter an amount.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(recur.dueDate)) return setError("Enter a valid date.");
+    if (!recur.accountId) return setError("Choose an account.");
+    const category = selected.category && buckets.some((item) => item.slug === selected.category) ? selected.category : null;
+    savingRef.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      if (!idem.current) idem.current = crypto.randomUUID();
+      const response = await fetch("/api/finance/bills", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": idem.current },
+        body: JSON.stringify({ name, amountCents: cents, dueDate: recur.dueDate, recurrence: recur.recurrence, category, accountId: recur.accountId, txnId: selected.id }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { detail?: string };
+      if (!response.ok) {
+        setError(body.detail || "Couldn’t save.");
+        return;
+      }
+      await loadBills();
+      setMode("");
+    } catch {
+      setError("Couldn’t save.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function stopRecurring(bill: Bill) {
+    if (savingRef.current) return;
+    if (panelOffline) {
+      setResetError("Can’t edit offline");
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    setResetError("");
+    try {
+      const response = await fetch(`/api/finance/bills/${encodeURIComponent(bill.id)}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) {
+        setResetError("Couldn’t stop it.");
+        return;
+      }
+      await loadBills();
+      setStopping(false);
+    } catch {
+      setResetError("Couldn’t stop it.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   function closeForm() {
     setMode("");
     setError("");
@@ -308,6 +445,7 @@ export function FinanceTransactions() {
     setMode("");
     setError("");
     setResetting(false);
+    setStopping(false);
     go((next) => next.delete("txn"));
   }
 
@@ -325,7 +463,8 @@ export function FinanceTransactions() {
     mode === "edit" && Boolean(selected) &&
     (nextPayee !== selected?.payee || amountCents !== Math.abs(selected?.amountCents || 0) || draft.date !== selected?.date || draft.kind !== selected?.type || nextCategory !== (selected?.category || null));
   const notesChanged = mode === "edit" && Boolean(selected) && (nextNote !== (selected?.note || "") || nextTags.join("\n") !== (selected?.tags || []).join("\n"));
-  const canSave = !saving && !panelOffline && (mode === "add" || coreChanged || notesChanged);
+  const excludedChanged = mode === "edit" && Boolean(selected) && draft.excluded !== (selected?.excluded === true);
+  const canSave = !saving && !panelOffline && (mode === "add" || mode === "recur" || coreChanged || notesChanged || excludedChanged);
   const saveLabel = saving ? "Saving…" : mode === "edit" && selected?.source === "ledger" && coreChanged ? "Save correction" : "Save";
 
   async function save(event: FormEvent) {
@@ -346,10 +485,12 @@ export function FinanceTransactions() {
       return;
     }
     const editing = mode === "edit" ? selected : null;
-    if (mode === "edit" && (!editing || (!coreChanged && !notesChanged))) return;
+    if (mode === "edit" && (!editing || (!coreChanged && !notesChanged && !excludedChanged))) return;
     const core = { payee: nextPayee, amountCents, date: draft.date, type: draft.kind, category: nextCategory };
     // On an edit, send the core fields only when one changed, so a note or tags edit is never a correction.
-    const payload = editing ? { ...(coreChanged ? core : {}), ...(notesChanged ? { note: nextNote, tags: nextTags } : {}) } : core;
+    const payload = editing
+      ? { ...(coreChanged ? core : {}), ...(notesChanged ? { note: nextNote, tags: nextTags } : {}), ...(excludedChanged ? { excluded: draft.excluded } : {}) }
+      : core;
     savingRef.current = true;
     setSaving(true);
     setError("");
@@ -461,6 +602,19 @@ export function FinanceTransactions() {
       ) : null}
       {mode === "edit" ? (
         <>
+          {spends(draft.kind) ? (
+            <div className="flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line px-4" data-txn-exclude="">
+              <span className="min-w-0">
+                <span className="block text-body font-medium text-ink">Exclude from spending</span>
+                <span className="block text-meta text-muted">Stays listed; left out of every spending total</span>
+              </span>
+              <button type="button" role="switch" aria-checked={draft.excluded} aria-label="Exclude from spending" disabled={panelOffline} onClick={() => change({ excluded: !draft.excluded })} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end disabled:opacity-40">
+                <span className={`relative h-[31px] w-[51px] rounded-full transition-colors duration-base ${draft.excluded ? "bg-brand" : "bg-subtle-border"}`}>
+                  <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow transition-[left] duration-base ${draft.excluded ? "left-[22px]" : "left-[2px]"}`} />
+                </span>
+              </button>
+            </div>
+          ) : null}
           <label className="block text-meta text-muted" htmlFor="txn-tags">
             Tags
             <input id="txn-tags" value={draft.tags} placeholder="Separate with commas" enterKeyHint="done" autoComplete="off" autoCapitalize="none" disabled={panelOffline} className={FIELD} onChange={(event) => change({ tags: event.target.value })} />
@@ -480,6 +634,83 @@ export function FinanceTransactions() {
     </form>
   );
 
+  const selectedBill = selected ? billFor.get(selected.id) || null : null;
+
+  // Make recurring: the bill Bills will list, seeded from the row. Name, amount, how often, the next autopay, and
+  // the account it is paid from (Bills' own rule: a cash account, not a card or a loan).
+  const recurForm = (
+    <form id="txn-recur-form" data-recur="" onSubmit={(event) => void saveRecur(event)} className="space-y-5 px-5 py-4">
+      <label className="block text-meta text-muted" htmlFor="recur-name">
+        Name
+        <input id="recur-name" value={recur.name} maxLength={80} disabled={panelOffline} autoComplete="off" className={FIELD} onChange={(event) => changeRecur({ name: event.target.value })} />
+      </label>
+      <div className="flex gap-3">
+        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="recur-amount">
+          Amount
+          <input id="recur-amount" inputMode="decimal" autoComplete="off" value={recur.amount} disabled={panelOffline} className={FIELD} onChange={(event) => changeRecur({ amount: event.target.value })} />
+        </label>
+        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="recur-date">
+          Next autopay
+          <input id="recur-date" type="date" value={recur.dueDate} disabled={panelOffline} className={FIELD} onChange={(event) => changeRecur({ dueDate: event.target.value })} />
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="How often">
+        {RECURRENCES.map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={recur.recurrence === value} className={`${CHIP} ${recur.recurrence === value ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => changeRecur({ recurrence: value })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div>
+        <p className="text-meta text-muted">Paid from</p>
+        {payFrom.length ? (
+          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Paid from">
+            {payFrom.map((account) => (
+              <button key={account.id} type="button" aria-pressed={recur.accountId === account.id} className={`${CHIP} ${recur.accountId === account.id ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => changeRecur({ accountId: account.id })}>
+                {account.name}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-1.5 text-body text-muted">Add a checking or savings account on Accounts first.</p>
+        )}
+      </div>
+      <p className="text-meta text-muted">It shows on Bills. Stop recurring removes it again.</p>
+      {error ? (
+        <p role="alert" className="text-body text-warn">
+          {error}
+        </p>
+      ) : null}
+      {panelOffline ? <p className="text-body text-muted">Can’t edit offline</p> : null}
+    </form>
+  );
+
+  // The Recurring line shows only once Bills has been read, for spending rows.
+  const recurringSection =
+    selected && bills && spends(selected.type) ? (
+      <section className="mt-6" data-recurring={selectedBill ? "on" : "off"}>
+        <h3 className="text-meta text-muted">Recurring</h3>
+        {selectedBill ? (
+          <>
+            <p className="mt-1 text-body text-ink" data-recurring-line="">
+              {cadence(selectedBill.recurrence)} · next autopay {billDay(nextAutopay(selectedBill, week?.today || "") || selectedBill.dueDate, week?.today || "")}
+            </p>
+            {!panelOffline ? (
+              <button type="button" data-txn-action="stop-recurring" className="mt-1 inline-flex min-h-11 items-center text-body font-medium text-accent" onClick={() => { setResetError(""); setStopping(true); }}>
+                Stop recurring…
+              </button>
+            ) : null}
+          </>
+        ) : !panelOffline ? (
+          <button type="button" data-txn-action="recur" className="mt-1 inline-flex min-h-11 items-center text-body font-medium text-accent" onClick={openRecur}>
+            Make recurring…
+          </button>
+        ) : (
+          <p className="mt-1 text-body text-muted">Not recurring</p>
+        )}
+      </section>
+    ) : null;
+
   const offlineNote = panelOffline ? (
     <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
       Can’t edit offline
@@ -498,6 +729,8 @@ export function FinanceTransactions() {
       </div>
     ) : mode === "edit" && selected ? (
       form
+    ) : mode === "recur" && selected ? (
+      recurForm
     ) : selected ? (
       <div className="px-5 py-4" data-txn-detail={selected.id}>
         <p className={`text-title font-medium tabular-nums ${selected.amountCents > 0 ? "text-gain" : "text-ink"}`}>{txnAmount(selected.amountCents)}</p>
@@ -533,6 +766,7 @@ export function FinanceTransactions() {
             {selected.note}
           </p>
         ) : null}
+        {recurringSection}
         {selected.original ? (
           <section className="mt-6" data-ledger={hasConflict(selected) ? "conflict" : "corrected"}>
             <h3 className="text-meta text-muted">From Ledger</h3>
@@ -568,8 +802,8 @@ export function FinanceTransactions() {
     );
 
   const panelAction =
-    mode === "edit" && selected ? (
-      <button type="submit" form="txn-form" disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+    (mode === "edit" || mode === "recur") && selected ? (
+      <button type="submit" form={mode === "recur" ? "txn-recur-form" : "txn-form"} disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
         <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saveLabel}</span>
       </button>
     ) : selected && !panelOffline ? (
@@ -579,18 +813,18 @@ export function FinanceTransactions() {
     ) : null;
 
   function panel(panelWide: boolean) {
-    const editing = mode === "edit" && Boolean(selected);
+    const editing = (mode === "edit" || mode === "recur") && Boolean(selected);
     return (
       <OverlayPanel
         wide={panelWide}
         depth={editing ? 1 : 0}
-        title={editing ? "Edit transaction" : selected?.payee || "Transaction"}
+        title={editing ? (mode === "recur" ? "Make recurring" : "Edit transaction") : selected?.payee || "Transaction"}
         onClose={closePanel}
         onBack={editing ? closeForm : undefined}
         form={editing}
         slim={editing}
         sheet={editing}
-        confirming={resetting}
+        confirming={resetting || stopping}
         action={panelAction}
       >
         {detail}
@@ -732,6 +966,17 @@ export function FinanceTransactions() {
       </div>
       {!wide && panelOpen && mode !== "add" ? panel(false) : null}
       {!wide && mode === "add" ? addSheet(false) : null}
+      {stopping && selected && selectedBill ? (
+        <ConfirmDialog
+          title="Stop recurring?"
+          detail={`${selectedBill.name} comes off Bills. The transaction stays.`}
+          error={resetError}
+          confirmLabel="Stop"
+          confirmDisabled={saving || panelOffline}
+          onCancel={() => setStopping(false)}
+          onConfirm={() => void stopRecurring(selectedBill)}
+        />
+      ) : null}
       {resetting && selected ? (
         <ConfirmDialog
           title="Reset to Ledger?"

@@ -11,13 +11,12 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- FO Transactions (calm week of transactions, edits in the panel, Category's Edit caps link points at Spending): PR open, waiting on Joe's preview check.
+- FN-8 part 2: exclude a transaction from spending, and mark it recurring (creates a linked bill on Bills).
 
 ## Up next
 
-1. FN-8 part 2: exclude from variable spending and mark as recurring.
-2. History by name.
-3. AE.
+1. History by name.
+2. AE.
 
 ## Open issues and feedback
 
@@ -44,6 +43,7 @@ Last updated: Dec 7, 2026
 
 ## Recently done
 
+- Dec 7: calm Transactions merged (PR #98, v0.98), finishing the FO Finance calm-down: one week at a time, headline matches Spending and never counts hidden buckets, rows by day, edits in the panel, Reset to Ledger confirms. Fixed Tasks, Goals and Buckets test timing races along the way. Ask Joe whether Add should take tags and a note too (today those come through Edit).
 - Dec 7: calm Caps merged (PR #97, v0.97): Edit caps is a sheet on Spending's week, totals match Spending and Overview, Hide/Show double-send fixed.
 - Dec 6: calm Goals merged (PR #96, v0.96): monthly-to-goals headline that the rows add up to, one row style, details in a panel, Delete confirms, loads in the browser so tab switches don't hang. Open from review: Goals browser tests don't pin asOf (harmless today); desktop first paints the phone layout for a frame. Also fixed a Tasks edit-sheet test race.
 - Dec 6: calm Bills merged (PR #95, v0.95): a list of recurring autopay bills with no manual paid tap; the monthly cost and next autopay match Overview. Also fixed an Accounts Add-sheet test race (the sheet waits off-screen for a frame before sliding in). Small open: the shared sheet header puts Cancel 0.5px above the top of the screen.

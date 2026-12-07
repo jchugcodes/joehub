@@ -735,8 +735,12 @@ export function countsAsSpend(row) {
   return row.type === "expense" || row.type === "refund";
 }
 
+/**
+ * What a row adds to spending. An excluded row (FN-8: Joe took it out of variable spending) adds nothing, so
+ * every total built on this (Transactions, Spending week and month, buckets, caps, Overview) drops it alike.
+ */
 export function spendCents(row) {
-  if (!countsAsSpend(row)) return 0;
+  if (!countsAsSpend(row) || row.excluded === true) return 0;
   return -row.amountCents;
 }
 
@@ -1740,6 +1744,7 @@ export function presentTransaction(row, categories = CATEGORIES) {
     ...(typeof shown.impulse === "boolean" ? { impulse: shown.impulse } : {}),
     note: typeof row.note === "string" && row.note ? row.note : null,
     tags: Array.isArray(row.tags) ? row.tags : [],
+    excluded: row.excluded === true,
   };
 }
 
@@ -1848,6 +1853,8 @@ function readDraft(body, shown = {}, categories = CATEGORIES) {
   if (!note.ok) return note;
   const tags = readTags(body, shown);
   if (!tags.ok) return tags;
+  const excluded = readExcluded(body, shown);
+  if (!excluded.ok) return excluded;
   return {
     ok: true,
     draft: {
@@ -1862,6 +1869,7 @@ function readDraft(body, shown = {}, categories = CATEGORIES) {
       impulse: impulse.impulse,
       note: note.note,
       tags: tags.tags,
+      excluded: excluded.excluded,
     },
   };
 }
@@ -1945,8 +1953,17 @@ function readTags(body, shown) {
   return cleanTags(body.tags);
 }
 
-function withRowMeta(row, { sourceId, accountMask, impulse, note, tags }) {
+// Excluded from variable spending is Joe's annotation, like a note: it never corrects Ledger's figures.
+function readExcluded(body, shown) {
+  if (!(body && Object.prototype.hasOwnProperty.call(body, "excluded"))) return { ok: true, excluded: shown.excluded === true };
+  if (typeof body.excluded !== "boolean") return { ok: false, field: "excluded", detail: "Choose whether it counts as spending." };
+  return { ok: true, excluded: body.excluded };
+}
+
+function withRowMeta(row, { sourceId, accountMask, impulse, note, tags, excluded }) {
   const next = { ...row };
+  if (excluded === true) next.excluded = true;
+  else delete next.excluded;
   if (note) next.note = note;
   else delete next.note;
   if (Array.isArray(tags) && tags.length) next.tags = tags;
@@ -1965,7 +1982,7 @@ export function createTransaction(rows, body, now = Date.now(), seq = 1, categor
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, rows };
   const linked = knownAccount(parsed.draft.accountId, knownAccountIds);
   if (!linked.ok) return { status: 400, body: { detail: linked.detail, field: linked.field }, rows };
-  const { sourceId, accountMask, impulse, note, tags, ...fields } = parsed.draft;
+  const { sourceId, accountMask, impulse, note, tags, excluded, ...fields } = parsed.draft;
   const row = withRowMeta(
     {
       id: `fin-manual-${now}-${seq}`,
@@ -1973,7 +1990,7 @@ export function createTransaction(rows, body, now = Date.now(), seq = 1, categor
       createdAt: now,
       ...fields,
     },
-    { sourceId, accountMask, impulse, note, tags },
+    { sourceId, accountMask, impulse, note, tags, excluded },
   );
   return { status: 201, body: presentTransaction(row), rows: [row, ...rows] };
 }
@@ -1988,15 +2005,15 @@ export function patchTransaction(rows, id, body, now = Date.now(), categories = 
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, rows };
   const linked = knownAccount(parsed.draft.accountId, knownAccountIds);
   if (!linked.ok) return { status: 400, body: { detail: linked.detail, field: linked.field }, rows };
-  const { sourceId, accountMask, impulse, note, tags, accountId, ...fields } = parsed.draft;
-  // A note or tags edit alone is Joe's annotation, not a correction of Ledger's figures.
+  const { sourceId, accountMask, impulse, note, tags, excluded, accountId, ...fields } = parsed.draft;
+  // A note, tags or exclude edit alone is Joe's annotation, not a correction of Ledger's figures.
   const annotationOnly = !CORE_TXN_FIELDS.some((key) => body && Object.prototype.hasOwnProperty.call(body, key));
   const edited = annotationOnly
     ? { ...current, updatedAt: now }
     : current.source === "ledger"
       ? { ...current, accountId, correction: { ...fields, updatedAt: now } }
       : { ...current, ...fields, accountId, updatedAt: now, ...(current.source === "bill" ? { edited: true } : {}) };
-  const next = withRowMeta(edited, { sourceId, accountMask, impulse, note, tags });
+  const next = withRowMeta(edited, { sourceId, accountMask, impulse, note, tags, excluded });
   const copy = rows.slice();
   copy[index] = next;
   return { status: 200, body: presentTransaction(next), rows: copy };

@@ -364,6 +364,53 @@ test("transactions: one week that reconciles with Spending, rows by day, and ren
     await evalPage(send, "window.dispatchEvent(new Event('online')); 'yes'");
     await waitFor(send, "document.querySelector('[data-txn-action=\"edit\"]') ? 'yes' : ''", "online again");
 
+    // FN-8: Exclude from spending is a quiet switch in Edit. The row stays listed with a muted Excluded, and the
+    // lead drops by its amount, matching Spending's week once the write has landed.
+    const spentLead = (cents) => `!document.getElementById('txn-payee') && Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) === ${cents} ? 'yes' : ''`;
+    await pressLabel(send, evalPage, "Edit");
+    await waitFor(send, panelSettled(true), "edit to exclude");
+    await pressLabel(send, evalPage, "Exclude from spending");
+    await waitFor(send, "document.querySelector('[role=\"switch\"][aria-label=\"Exclude from spending\"]')?.getAttribute('aria-checked') === 'true' ? 'yes' : ''", "exclude on");
+    await pressLabel(send, evalPage, "Save");
+    await waitFor(send, spentLead(first.spent - 3240), "exclude lowers spent");
+    assert.match(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /· Excluded$/);
+    assert.equal(await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`), first.spent - 3240);
+    await pressLabel(send, evalPage, "Edit");
+    await waitFor(send, panelSettled(true), "edit to include");
+    await pressLabel(send, evalPage, "Exclude from spending");
+    await pressLabel(send, evalPage, "Save");
+    await waitFor(send, spentLead(first.spent), "include restores spent");
+    assert.doesNotMatch(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /Excluded/);
+
+    // Make recurring seeds a bill from the row (its name, amount and next date on its day); Joe picks the account
+    // and saves. The row says Monthly and Bills lists it; Stop recurring takes it off Bills again.
+    await waitFor(send, "document.querySelector('[data-recurring=\"off\"] [data-txn-action=\"recur\"]') ? 'yes' : ''", "make recurring offered");
+    await pressLabel(send, evalPage, "Make recurring…");
+    await waitFor(send, `(() => {
+      const panel = document.querySelector("[data-overlay='panel'][data-state='open'][data-sheet]");
+      const form = document.querySelector('[data-recur]');
+      if (!panel || !form || !(${still})) return "";
+      const box = panel.getBoundingClientRect();
+      const inner = form.getBoundingClientRect();
+      return inner.left >= box.left - 1 && inner.right <= box.right + 1 && box.left >= -1 && box.right <= window.innerWidth + 2 ? "yes" : "";
+    })()`, "recur sheet");
+    const seeded = JSON.parse(await evalPage(send, "JSON.stringify({ name: document.getElementById('recur-name').value, amount: document.getElementById('recur-amount').value, date: document.getElementById('recur-date').value })"));
+    assert.deepEqual(seeded, { name: "Sample Pizza Night", amount: "32.40", date: "2026-12-10" });
+    await pointerClick(send, evalPage, "document.querySelector('[aria-label=\"Paid from\"] button')");
+    await pressLabel(send, evalPage, "Save");
+    await waitFor(send, "!document.querySelector('[data-recur]') && document.querySelector('[data-recurring=\"on\"] [data-recurring-line]')?.innerText.startsWith('Monthly · next autopay Dec 10') ? 'yes' : ''", "recurring on");
+    assert.match(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /· Monthly$/);
+    const madeBill = await evalPage(send, `${api("/api/finance/bills")}.then((body) => JSON.stringify(body.bills.filter((bill) => bill.txnId === 'fin-pizza').map((bill) => [bill.name, bill.amountCents, bill.recurrence, bill.dueDate])))`);
+    assert.equal(madeBill, JSON.stringify([["Sample Pizza Night", 3240, "monthly", "2026-12-10"]]));
+    // Recurring is not exclude: the spending lead is unchanged.
+    assert.equal((await lead(send)).spent, first.spent);
+    await pressLabel(send, evalPage, "Stop recurring…");
+    await waitFor(send, `document.querySelector('[role="alertdialog"]') && ${still} ? 'yes' : ''`, "stop confirm");
+    await pressLabel(send, evalPage, "Stop");
+    await waitFor(send, "!document.querySelector('[role=\"alertdialog\"]') && document.querySelector('[data-recurring=\"off\"]') ? 'yes' : ''", "recurring off");
+    assert.equal(await evalPage(send, `${api("/api/finance/bills")}.then((body) => body.bills.some((bill) => bill.txnId === 'fin-pizza') ? 'still' : 'gone')`), "gone");
+    assert.doesNotMatch(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /Monthly/);
+
     // Put the row back as the seed had it.
     const restored = await evalPage(send, "fetch('/api/finance/transactions/fin-pizza', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payee: \"Joe's Pizza\", note: '', tags: [] }) }).then((r) => r.status)");
     assert.equal(restored, 200);
