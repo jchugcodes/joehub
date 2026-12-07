@@ -11,12 +11,11 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- FN-8 part 2: exclude a transaction from spending, and mark it recurring (creates a linked bill on Bills).
+- History by name: from a transaction's panel, a 12-month spend chart and every transaction under that name, by month. Also shows the Excluded label on Spending's week rows.
 
 ## Up next
 
-1. History by name.
-2. AE.
+1. AE.
 
 ## Open issues and feedback
 
@@ -43,6 +42,7 @@ Last updated: Dec 7, 2026
 
 ## Recently done
 
+- Dec 7: FN-8 part 2 merged (PR #99, v0.99): exclude from spending (the row stays listed, adds nothing to any total) and make recurring (creates a bill on Bills seeded from the transaction).
 - Dec 7: calm Transactions merged (PR #98, v0.98), finishing the FO Finance calm-down: one week at a time, headline matches Spending and never counts hidden buckets, rows by day, edits in the panel, Reset to Ledger confirms. Fixed Tasks, Goals and Buckets test timing races along the way. Ask Joe whether Add should take tags and a note too (today those come through Edit).
 - Dec 7: calm Caps merged (PR #97, v0.97): Edit caps is a sheet on Spending's week, totals match Spending and Overview, Hide/Show double-send fixed.
 - Dec 6: calm Goals merged (PR #96, v0.96): monthly-to-goals headline that the rows add up to, one row style, details in a panel, Delete confirms, loads in the browser so tab switches don't hang. Open from review: Goals browser tests don't pin asOf (harmless today); desktop first paints the phone layout for a frame. Also fixed a Tasks edit-sheet test race.

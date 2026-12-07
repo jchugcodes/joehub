@@ -470,13 +470,13 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     async financeGoals() {
       return (await state()).goals;
     },
-    async financeTransactions(now = Date.now(), week = "", accountId = "") {
+    async financeTransactions(now = Date.now(), week = "", accountId = "", name = "") {
       const current = await state();
       if (accountId && !ACCOUNT_ID.test(String(accountId))) return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
       if (accountId && !current.manualAccounts.some((account) => account.id === accountId)) {
         return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
       }
-      return transactionsForWeek(current.transactions, now, week, accountId, current.categories);
+      return transactionsForWeek(current.transactions, now, week, accountId, current.categories, name);
     },
     async financeTransaction(id) {
       const current = await state();
