@@ -19,6 +19,7 @@ import { Wordmark } from "./Brand";
 import Link from "next/link";
 import { historyHref } from "../lib/history-view.mjs";
 import { searchActive, TransactionSearch } from "./TransactionSearch";
+import { TransactionReview, type ReviewRow } from "./TransactionReview";
 
 type LedgerValue = { amountCents: number; category: string | null; payee?: string };
 
@@ -40,6 +41,7 @@ type Row = {
   note?: string | null;
   tags?: string[];
   excluded?: boolean;
+  reviewed?: boolean;
   /** Set on screen from Bills: how often the bill made from this row repeats ("Monthly"). */
   recurring?: string;
 };
@@ -152,6 +154,7 @@ export function FinanceTransactions() {
   const searchBucket = search.get("bucket") || "";
   const searchKind = search.get("kind") || "";
   const searching = searchActive(searchQ, searchBucket, searchKind);
+  const review = search.get("review") === "1";
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
   const hold = readSkeletonHold(search, holdsOn);
@@ -173,6 +176,12 @@ export function FinanceTransactions() {
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState("");
+  // FI: the review queue (newest first), what Joe did last (for Undo), and whether a mark is saving.
+  const [queue, setQueue] = useState<{ rows: Row[]; count: number } | null>(null);
+  const [queueFailed, setQueueFailed] = useState(false);
+  const [undoIds, setUndoIds] = useState<string[]>([]);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState("");
   const idem = useRef("");
   const savingRef = useRef(false);
   const ticket = useRef(0);
@@ -199,6 +208,27 @@ export function FinanceTransactions() {
     setFailed(false);
     return body;
   }, [asOf, weekParam]);
+
+  const loadQueue = useCallback(
+    async (front = "") => {
+      try {
+        const response = await fetch(`/api/finance/transactions?review=1${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ""}`, { cache: "no-store" });
+        if (!response.ok) throw new Error("review");
+        const body = (await response.json()) as { rows: Row[]; count: number };
+        // An undone card comes back on top.
+        const rows = front ? [...body.rows.filter((row) => row.id === front), ...body.rows.filter((row) => row.id !== front)] : body.rows;
+        setQueue({ rows, count: body.count });
+        setQueueFailed(false);
+      } catch {
+        setQueueFailed(true);
+      }
+    },
+    [asOf],
+  );
+
+  useEffect(() => {
+    void loadQueue();
+  }, [loadQueue]);
 
   const loadBuckets = useCallback(async () => {
     try {
@@ -271,7 +301,9 @@ export function FinanceTransactions() {
     const bill = billFor.get(row.id);
     return bill ? { ...row, recurring: cadence(bill.recurrence) } : row;
   });
-  const selected = rows.find((row) => row.id === selectedId) || null;
+  const selected = rows.find((row) => row.id === selectedId) || (review ? queue?.rows.find((row) => row.id === selectedId) : undefined) || null;
+  // Fix from the review card opens the edit sheet on a row that may be in another week.
+  const fixing = review && Boolean(selected) && Boolean(queue?.rows.some((row) => row.id === selectedId));
 
   // Old links: ?edit=<id> (a bucket's transaction list) opens that row's edit; ?add=1 opens Add. Once.
   useEffect(() => {
@@ -456,6 +488,65 @@ export function FinanceTransactions() {
     go((next) => next.delete("txn"));
   }
 
+  async function markReviewed(id: string, reviewed: boolean) {
+    const response = await fetch(`/api/finance/transactions/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reviewed }),
+    });
+    return response.ok;
+  }
+
+  const reviewGood = useCallback(
+    async (row: ReviewRow) => {
+      if (reviewBusy) return;
+      setReviewBusy(true);
+      setReviewError("");
+      try {
+        if (!(await markReviewed(row.id, true))) throw new Error("review");
+        setQueue((current) => (current ? { rows: current.rows.filter((item) => item.id !== row.id), count: Math.max(0, current.count - 1) } : current));
+        setUndoIds((ids) => [...ids, row.id]);
+      } catch {
+        setReviewError("Couldn’t save.");
+      } finally {
+        setReviewBusy(false);
+      }
+    },
+    [reviewBusy],
+  );
+
+  const reviewFix = useCallback(
+    (row: ReviewRow) => {
+      if (panelOffline) return;
+      setDraft(draftFrom(row as Row));
+      setError("");
+      setMode("edit");
+      go((next) => next.set("txn", row.id));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [panelOffline],
+  );
+
+  const reviewUndo = useCallback(async () => {
+    const id = undoIds[undoIds.length - 1];
+    if (!id || reviewBusy) return;
+    setReviewBusy(true);
+    setReviewError("");
+    try {
+      if (!(await markReviewed(id, false))) throw new Error("review");
+      setUndoIds((ids) => ids.slice(0, -1));
+      await loadQueue(id);
+    } catch {
+      setReviewError("Couldn’t undo.");
+    } finally {
+      setReviewBusy(false);
+    }
+  }, [undoIds, reviewBusy, loadQueue]);
+
+  function leaveReview() {
+    go((next) => next.delete("review"));
+  }
+
   function change(partial: Partial<Draft>) {
     setDraft((current) => ({ ...current, ...partial }));
     setError("");
@@ -496,7 +587,7 @@ export function FinanceTransactions() {
     const core = { payee: nextPayee, amountCents, date: draft.date, type: draft.kind, category: nextCategory };
     // On an edit, send the core fields only when one changed, so a note or tags edit is never a correction.
     const payload = editing
-      ? { ...(coreChanged ? core : {}), ...(notesChanged ? { note: nextNote, tags: nextTags } : {}), ...(excludedChanged ? { excluded: draft.excluded } : {}) }
+      ? { ...(coreChanged ? core : {}), ...(notesChanged ? { note: nextNote, tags: nextTags } : {}), ...(excludedChanged ? { excluded: draft.excluded } : {}), ...(fixing ? { reviewed: true } : {}) }
       : core;
     savingRef.current = true;
     setSaving(true);
@@ -517,6 +608,12 @@ export function FinanceTransactions() {
       }
       const fresh = await load().catch(() => null);
       setMode("");
+      if (fixing && editing) {
+        // A fixed card counts as reviewed; Undo brings it back.
+        setUndoIds((ids) => [...ids, editing.id]);
+        void loadQueue();
+        go((next) => next.delete("txn"), true);
+      }
       // A date moved out of this week takes the row with it; its panel closes.
       if (editing && fresh && !fresh.rows.some((row) => row.id === editing.id)) go((next) => next.delete("txn"), true);
     } catch {
@@ -830,7 +927,7 @@ export function FinanceTransactions() {
         depth={editing ? 1 : 0}
         title={editing ? (mode === "recur" ? "Make recurring" : "Edit transaction") : selected?.payee || "Transaction"}
         onClose={closePanel}
-        onBack={editing ? closeForm : undefined}
+        onBack={editing ? (fixing ? closePanel : closeForm) : undefined}
         form={editing}
         slim={editing}
         sheet={editing}
@@ -873,6 +970,11 @@ export function FinanceTransactions() {
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Transactions</h1>
         </div>
+        {queue && queue.count > 0 && !review ? (
+          <button type="button" data-txn-action="review" onClick={() => go((next) => next.set("review", "1"))} className="mb-1 ml-auto mr-3 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-body font-medium text-accent">
+            Review {queue.count}
+          </button>
+        ) : null}
         <button
           type="button"
           aria-label="Add expense or income"
@@ -898,7 +1000,25 @@ export function FinanceTransactions() {
           {showError && !searching ? <LoadError onRetry={retry} /> : null}
           {showEmptyHold && !searching ? <p className="px-5 py-16 text-center text-body" data-state="empty">No transactions this week</p> : null}
           {!week && !skeletonOn && !failed && !searching ? <p className="px-5 py-8 text-body text-muted">Loading…</p> : null}
-          {showBody && week && !searching ? (
+          {review && !searching ? (
+            <TransactionReview
+              rows={queue?.rows || []}
+              loaded={Boolean(queue)}
+              failed={queueFailed && !queue}
+              busy={reviewBusy}
+              error={reviewError}
+              canUndo={undoIds.length > 0}
+              paused={mode === "edit" || mode === "add" || Boolean(selectedId)}
+              offline={offline}
+              originalLine={(row) => ledgerLine(row.original as LedgerValue)}
+              onGood={(row) => void reviewGood(row)}
+              onFix={reviewFix}
+              onUndo={() => void reviewUndo()}
+              onRetry={() => void loadQueue()}
+              onClose={leaveReview}
+            />
+          ) : null}
+          {showBody && week && !searching && !review ? (
             <div className="reveal px-5" data-reveal="transactions" data-week={week.weekStart}>
               <div className="-mx-3 mt-3 flex items-center justify-between gap-2" data-week-nav="true">
                 <button type="button" aria-label="Previous week" className="grid h-11 w-11 shrink-0 place-items-center" onClick={() => stepWeek(week.previousWeek)}>

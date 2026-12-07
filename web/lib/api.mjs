@@ -385,7 +385,7 @@ function financeWhen(now, url) {
     range: params.get("range") || "",
     accountId: params.get("accountId") || "",
     name: params.get("name") || "",
-    filters: { q: params.get("q") || "", bucket: params.get("bucket") || "", kind: params.get("kind") || "" },
+    filters: { q: params.get("q") || "", bucket: params.get("bucket") || "", kind: params.get("kind") || "", review: params.get("review") === "1" },
   };
 }
 

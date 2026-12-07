@@ -13,11 +13,15 @@ Last updated: Dec 7, 2026
 
 - FF compare periods: a Compare row on Spending's Week and Month opens a panel with this period against the previous one (months also last year), totals and per-bucket changes, "No data" where nothing is recorded. Waiting for Joe's look at the preview.
 
+- FI swipe review: a Review N entry on Transactions (only when something is queued) opens one card at a time. Swipe right or Looks good marks it reviewed (an annotation, like exclude); swipe left or Fix opens the existing edit sheet; Undo restores the last one; arrows, U and Ctrl/Cmd+Z work on desktop. Queue is Ledger rows from the last 30 days not yet reviewed.
+
 ## Up next
 
-FI swipe review. Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
+Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
 
 ## Open issues and feedback
+
+- From FI: Undo lives in the page, so it clears on reload (marks stay). Undoing a Fix un-reviews the card but keeps the edit (Reset to Ledger is on the transaction). The queue only holds Ledger rows from the last 30 days; manual and bill rows are not queued.
 
 - From TG (#91) review, small: "Created …" hides while the list picker is open. Flaky-looking: the 44px sheet check (now allows 0.5px rounding) and the headline swipe test (timed out once on #91, passes locally).
 - From FM (#90) review: on Upstash the 'day before the range' lookup only reaches 31 days back, so after 6+ weeks away a 1W card can show "History starts" despite older history; the YTD/All MGET grows one key a day; the line runs straight across unrecorded months. Possible flaky browser test: "task overlay shows the detail, marks done, and pushes edit" failed once on #90 with no Tasks changes.
