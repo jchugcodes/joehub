@@ -1,37 +1,29 @@
 # joehub status
 
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 ## Where things stand
 
-- Live in production: Tasks, Grocery, and Finance (Overview, Accounts, Bills, Goals, Spending).
-- Hidden: Jobs and Journal. The Debts page is retired (SA, in review).
+- Live in production: Tasks, Grocery, and Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending). Investments is built but hidden.
+- Hidden: Jobs and Journal. The Debts page is retired; debts live on Accounts.
 - Production storage is Upstash. Turso is chosen but not created yet.
-- Development moved from the Grok bots to Claude and resumed Nov 25.
 
-## In review
+## Just shipped (Dec 7–8)
 
-- VE Archer write path (PR open): `POST /api/ingest/investments` lets Archer replace the whole investments snapshot with his own bot token (same ingest auth as Cato; Archer is a `bot` principal so no migration). Strict validation names the bad field in a 400; works on all three stores, libSQL keeps the row through bundle rewrites, and it works while the page is hidden. Joe still has to mint Archer's token (`ingest-token.mjs --principal archer`) before it can be used.
-- SB Payoff plans (merged #112): a quiet Payoff plans link under the Debt section on Accounts and under the Debt card on Overview opens a panel that compares Minimums only, Avalanche and Snowball, each with its debt-free month, total interest and the order the debts clear. An Extra per month box updates the panel at once and saves nothing. Assumptions are listed (fixed rates and minimums, no new charges, APR/12 monthly, paid-off minimums roll over, 600-month cap reads "Never at this payment"). A debt missing its rate or minimum is listed under Unknown, not included, never guessed; an owed item counts at 0% only if it has a minimum. Read-only `GET /api/finance/payoff?extra=<cents>&strategy=`.
-- SA Debts in Accounts (merged #110): the Debt side of Accounts splits into Loans, Cards and Owed (money still owed on a payment or to a person, entered by hand with an amount left and an optional due date, via Add owed). Tapping a debt shows balance, rate, minimum and due date with when each was updated, and Unknown when missing. Owed counts in the Debt total, net worth and the forecast (out of cash on its due date; no due date is listed under Not counted). The hidden Debts page and its tab are gone. Owed is a manual account type, so all three stores work unchanged. The `/api/finance/debts` route is still there, unused. `live-pages.mjs` lost its Debts tab entry, so its pinned hash in the ingest test changed.
-- BB Installments (PR open, builds on SA): a bill can repeat every 2 weeks and end after N payments or on a date; the row reads "3 left", "Ends Mar 1" or "Done" (Done stays listed). A bill can "Pay off" an Owed debt: Mark paid on its panel counts the payments down and lowers that balance (never below 0); Undo paid puts both back. The forecast stops at the end and uses the bill's schedule instead of also subtracting the Owed balance (listed as "Paid by installments"). Deleting the Owed item just drops the link. Mark paid only shows on bills that end or pay off a debt; other bills still autopay with no tap.
-- FI polish (PR open): the swipe card now tracks the finger with no lag, shows Looks good or Fix as you drag, and confirms "Marked reviewed: name amount" with Undo for 4 s. First use shows a one-line hint (remembered per device), an "N of M" count, and the next card peeking underneath. Keys, buttons, Undo and the Fix sheet are unchanged. Try it on the phone.
-
-- Investments VA-VD (PR open, hidden): `/finance/investments` shows holdings by account with allocation, the performance line with contributions vs gains (missing months stay gaps), 12 months of dividends and Archer's plan, read-only, each figure with its as-of and "Not live" when older than today. It is in no nav. Production returns not-found for the page and `GET /api/finance/investments` unless `JOEHUB_SHOW_INVESTMENTS=1`; preview shows a fictional seed. Archer has no write path yet, so production holds nothing.
-
-## Just shipped (Dec 7)
-
-- FG-2 recurring income (#107): an Income section in the Next 30 days panel; the forecast adds paychecks on their dates.
-- FI polish above is the last of batch 3; CSV export (#106) is merged.
-- FG cashflow forecast (#105): a "Next 30 days" row on Overview opens the projected balance, lowest point, upcoming bills and what is not counted.
-- Batch 2: FE search (#102), FF compare weeks and months on Spending (#103), FI swipe review on Transactions (#104).
+- Batch 6 so far: VE Archer write path (#113): `POST /api/ingest/investments` replaces the whole snapshot with Archer's bot token, strict validation, all three stores; the page stays hidden. Usable once Turso exists and Joe mints Archer's token (`ingest-token.mjs --principal archer`).
+- Batch 5: SA Debts in Accounts (#110), BB installments and simple schedules on Bills (#111: every 2 weeks, ends after N or on a date, Mark paid lowers a linked Owed debt), SB payoff plans (#112: Minimums, Avalanche, Snowball with debt-free month and interest; needs rates and minimums on loans and cards).
+- Batch 4: FI swipe polish (#108), Investments hidden (#109).
+- Batch 3: FG forecast (#105), FH CSV export (#106), FG-2 recurring income (#107).
+- Batch 2: FE search (#102), FF compare periods (#103), FI swipe review (#104).
 
 ## Up next
 
-Proposed batch 5 (waiting on Joe's OK): 1) Debts in Accounts: Loans, Cards and Owed groups with detail on tap, retire the hidden Debts page (SA change); 2) Installments on Bills (BB, in review); 3) Payoff plans from the Debt total (SB). Later: Archer's write path for Investments; Turso cutover (needs Joe's account).
+Batch 6 (approved Dec 8): 1) Archer's write path (merged #113); 2) loosen the Investments "Not live" rule for monthly data; 3) small finance follow-ups (Upstash installment write order, remove the unused `/api/finance/debts`, finance-import carries `income`). Turso cutover needs Joe's account.
 
 ## Open issues and feedback
 
+- From BB: on Upstash, Mark paid writes the bill and the Owed balance as two writes; a failure between them can leave one changed. Turso fixes this with one transaction.
+- From SA: `/api/finance/debts` is unused and can go. The flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.
 - Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
 - From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
 - From FG-2: the Turso cutover must also copy the Upstash `joehub:finance:income` key (one JSON list) into `finance_blobs` as `income`, or entered paychecks are lost. Libsql already stores it there.
