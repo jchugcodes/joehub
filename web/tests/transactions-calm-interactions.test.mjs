@@ -216,6 +216,8 @@ test("transactions: one week that reconciles with Spending, rows by day, and ren
       const message = JSON.parse(event.data);
       if (message.method !== "Fetch.requestPaused") return;
       const id = message.params.requestId;
+      // Only the week load fails; the review-count request passes through.
+      if (message.params.request.url.includes("review=1")) { void send("Fetch.continueRequest", { requestId: id }); return; }
       failures += 1;
       void send(failures === 1 ? "Fetch.failRequest" : "Fetch.continueRequest", failures === 1 ? { requestId: id, errorReason: "Failed" } : { requestId: id });
     });
