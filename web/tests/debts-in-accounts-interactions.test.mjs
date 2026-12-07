@@ -91,6 +91,20 @@ const settled = `(() => {
   return panel.getAnimations({ subtree: true }).some((animation) => animation.playState === "running") ? "" : "yes";
 })()`;
 
+// The sheet's Delete sits still on screen for two frames: a tap mid-slide lands where it was, not where it is.
+const deleteSteady = `new Promise((resolve) => {
+  const sheet = document.querySelector("[data-sheet]");
+  const el = sheet && [...sheet.querySelectorAll("button")].find((b) => (b.innerText || "").replace(/\\s+/g, " ").trim() === "Delete");
+  if (!el) return resolve("");
+  el.scrollIntoView({ block: "center" });
+  const a = el.getBoundingClientRect();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const b = el.getBoundingClientRect();
+    const still = Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5 && b.top >= 0 && b.bottom <= window.innerHeight;
+    resolve(still && !document.getAnimations().some((x) => x.playState === "running" && x.effect && x.effect.getTiming().iterations !== Infinity) ? "yes" : "");
+  }));
+})`;
+
 const read = (attr) => `document.querySelector('[data-headline="netWorth"]').getAttribute('${attr}')`;
 const field = (key) => `(() => { const el = document.querySelector("[data-overlay='panel'] [data-debt-field='${key}']"); return el ? el.innerText.replace(/\\s+/g, " ").trim() : ""; })()`;
 const groupNames = "JSON.stringify([...document.querySelectorAll('[data-side=\"debt\"] [data-group]')].map((group) => group.getAttribute('data-group')))";
@@ -203,11 +217,13 @@ test("accounts: Loans, Cards and Owed, add an owed item, a debt's detail, delete
     await pressLabel(send, evalPage, "Edit", "document.querySelector(\"[data-overlay='panel']\")");
     await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Edit owed') ? 'yes' : ''", "edit owed");
     await waitFor(send, settled, "edit settled");
+    await waitFor(send, deleteSteady, "delete steady");
     await pressLabel(send, evalPage, "Delete", "document.querySelector('[data-sheet]')");
     await waitFor(send, "document.querySelector('[role=\"alertdialog\"]') ? 'yes' : ''", "confirm");
     assert.match(await evalPage(send, "document.querySelector('[role=\"alertdialog\"]').innerText"), /Delete this account\?/);
     await pressLabel(send, evalPage, "Cancel", "document.querySelector('[role=\"alertdialog\"]')");
     await waitFor(send, "document.querySelector('[role=\"alertdialog\"]') ? '' : 'yes'", "confirm closed");
+    await waitFor(send, deleteSteady, "delete steady");
     await pressLabel(send, evalPage, "Delete", "document.querySelector('[data-sheet]')");
     await waitFor(send, "document.querySelector('[role=\"alertdialog\"]') ? 'yes' : ''", "confirm again");
     await pressLabel(send, evalPage, "Delete", "document.querySelector('[role=\"alertdialog\"]')");
