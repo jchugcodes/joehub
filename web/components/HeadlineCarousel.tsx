@@ -150,6 +150,7 @@ type CardProps = {
   production: boolean;
   href?: string;
   onOpen?: () => void;
+  onPayoff?: () => void;
 };
 
 /**
@@ -157,7 +158,7 @@ type CardProps = {
  * its date, and a hairline marks the spot. All of it is written straight to the DOM once per frame, so a drag
  * never re-renders React. Releasing puts today back.
  */
-function Card({ card, index, count, range, production, href, onOpen }: CardProps) {
+function Card({ card, index, count, range, production, href, onOpen, onPayoff }: CardProps) {
   const view = cardView(card, production);
   const values = card.points.map((point) => point.cents);
   const frame = useChartMotion(view.chart ? values : []);
@@ -287,6 +288,12 @@ function Card({ card, index, count, range, production, href, onOpen }: CardProps
         </span>
         <span ref={scrubRef} className="text-muted" data-scrub-label="true" style={{ display: "none" }} />
       </p>
+      {onPayoff && card.valueCents ? (
+        <button type="button" data-open-payoff="true" className="mt-1 flex min-h-11 items-center text-meta font-medium text-muted" onClick={onPayoff}>
+          Payoff plans
+          <Icon name="chevron" size={14} className="ml-1 text-inactive" />
+        </button>
+      ) : null}
       {view.chart ? (
         <div
           className="mt-2 cursor-crosshair select-none"
@@ -343,6 +350,7 @@ export function HeadlineCarousel({
   onRange,
   hrefFor,
   onOpenFlow,
+  onOpenPayoff,
 }: {
   headline: Headline;
   range: Range;
@@ -351,6 +359,7 @@ export function HeadlineCarousel({
   onRange: (range: Range) => void;
   hrefFor: (key: HeadlineCard["key"]) => string | undefined;
   onOpenFlow: () => void;
+  onOpenPayoff?: () => void;
 }) {
   const cards = headline.cards;
   const keys = cards.map((card) => card.key);
@@ -450,6 +459,7 @@ export function HeadlineCarousel({
             production={production}
             href={hrefFor(card.key)}
             onOpen={card.key === "income" ? onOpenFlow : undefined}
+            onPayoff={card.key === "debt" ? onOpenPayoff : undefined}
           />
         ))}
       </div>
