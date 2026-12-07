@@ -11,11 +11,11 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- Nothing open. Batch 1 (FN-8 part 2, history by name, AE) is done; waiting for Joe's OK on the next batch, or 24 hours (until Dec 8, 05:30 UTC).
+- PR #102, FE search and filter transactions: a search field and Bucket/Kind filters on Transactions, across all time, grouped by month; empty state clears in one tap. Waiting for Joe's look at the preview.
 
 ## Up next
 
-The next batch is pending Joe's approval. Candidates: Turso cutover (needs Joe's account), Debts go-live, FI swipe review, FE search, FF compare periods.
+Batch 2: FE search (in review, #102), then FF compare periods, then FI swipe review. Still waiting on Joe: Turso cutover (needs his account) and Debts go-live.
 
 ## Open issues and feedback
 
