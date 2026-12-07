@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { SEED_BILLS, billsSnapshot, projectBills } from "./bills.mjs";
 import { groupedAccounts } from "./account-groups.mjs";
 import { incomeSnapshot } from "./income.mjs";
+import { investmentsSnapshot } from "./investments.mjs";
 import { withHeadline } from "./headline.mjs";
 import {
   ACCOUNTS,
@@ -121,7 +122,8 @@ async function clearFinance(db) {
   await exec(db, "DELETE FROM finance_ids");
   // Balance snapshots (balance:YYYY-MM-DD) are history, not part of the bundle: every write rewrites the bundle,
   // so they must survive it.
-  await exec(db, "DELETE FROM finance_blobs WHERE key NOT LIKE 'balance:%'");
+  // The investments snapshot (VA-VD) is Archer's, not part of the bundle, so it survives the rewrite too.
+  await exec(db, "DELETE FROM finance_blobs WHERE key NOT LIKE 'balance:%' AND key <> 'investments'");
   await exec(db, "DELETE FROM finance_sources");
 }
 
@@ -481,6 +483,9 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     async financeIncome(now = Date.now()) {
       const current = await state();
       return incomeSnapshot(await readBlob(db, "income"), current.manualAccounts, now);
+    },
+    async financeInvestments(now = Date.now()) {
+      return investmentsSnapshot(await readBlob(db, "investments"), await readDocs(db, "account", "ASC"), now, { seed: allowSeed });
     },
     async financeBill(id, now = Date.now()) {
       const view = await bills(now);

@@ -13,6 +13,8 @@ Last updated: Dec 7, 2026
 
 - FG-2 recurring income (PR open): an Income section in the Next 30 days panel to add, edit and delete a paycheck (name, amount, next date, weekly, every 2 weeks, monthly or yearly, and the cash account). The forecast adds it on its dates, labelled Income; non-cash or no-amount income goes to Not counted. Not on the Overview headline cards.
 
+- Investments VA-VD (PR open, hidden): `/finance/investments` shows holdings by account with allocation, the performance line with contributions vs gains (missing months stay gaps), 12 months of dividends and Archer's plan, read-only, each figure with its as-of and "Not live" when older than today. It is in no nav. Production returns not-found for the page and `GET /api/finance/investments` unless `JOEHUB_SHOW_INVESTMENTS=1`; preview shows a fictional seed. Archer has no write path yet, so production holds nothing.
+
 ## Just shipped (Dec 7)
 
 - FG cashflow forecast (#105): a "Next 30 days" row on Overview opens the projected balance, lowest point, upcoming bills and what is not counted.
@@ -20,7 +22,7 @@ Last updated: Dec 7, 2026
 
 ## Up next
 
-CSV export (#106) merging. Batch 4: swipe-review polish (FI), Debts go-live (needs Joe's yes), then Investments VA–VD built hidden until Archer feeds data.
+CSV export (#106) merging. Batch 4: swipe-review polish (FI), Debts go-live (needs Joe's yes), then Archer's write path for Investments (save functions, then flip `JOEHUB_SHOW_INVESTMENTS` once real data is in).
 
 ## Open issues and feedback
 
@@ -28,6 +30,7 @@ CSV export (#106) merging. Batch 4: swipe-review polish (FI), Debts go-live (nee
 - From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
 - From FG-2: the Turso cutover must also copy the Upstash `joehub:finance:income` key (one JSON list) into `finance_blobs` as `income`, or entered paychecks are lost. Libsql already stores it there.
 
+- From Investments: the Turso cutover must also copy the Upstash `joehub:finance:investments` key (one JSON blob) into `finance_blobs` as `investments` if it exists. Libsql keeps that row through every finance write. Archer's write path is still to come: nothing in the hub writes it, so for now it is only ever empty in production.
 - From FI: Undo lives in the page, so it clears on reload (marks stay). Undoing a Fix un-reviews the card but keeps the edit (Reset to Ledger is on the transaction). The queue only holds Ledger rows from the last 30 days; manual and bill rows are not queued.
 
 - From TG (#91) review, small: "Created …" hides while the list picker is open. Flaky-looking: the 44px sheet check (now allows 0.5px rounding) and the headline swipe test (timed out once on #91, passes locally).

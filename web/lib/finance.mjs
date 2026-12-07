@@ -3,6 +3,7 @@
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid } from "./bills.mjs";
 import { productionNav } from "./live-pages.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
+import { investmentsSnapshot } from "./investments.mjs";
 import { headlineMetrics, planDailyBalance } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
@@ -2437,6 +2438,8 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   let income = [];
   let incomeSeq = 0;
   store.financeIncome = async (now = Date.now()) => incomeSnapshot(income, manualAccounts, now);
+  // Investments (VA-VD) is read-only and Archer-owned: the memory store only has the fictional preview seed.
+  store.financeInvestments = async (now = Date.now()) => investmentsSnapshot(null, manualAccounts, now, { seed: syntheticSeedEnabled(process.env) });
   store.financeCreateIncome = async (body, now = Date.now()) => {
     incomeSeq += 1;
     const result = createIncome(income, manualAccounts, body, now, incomeSeq);

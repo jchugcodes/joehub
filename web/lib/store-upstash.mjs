@@ -1,5 +1,6 @@
 import { applyKeyPrefix } from "./keys.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
+import { investmentsSnapshot } from "./investments.mjs";
 import { withHeadline } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
@@ -1030,6 +1031,11 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     async financeIncome(now = Date.now()) {
       await ensureFinance();
       return incomeSnapshot(await readJson(k("joehub:finance:income")), await listManualAccounts(), now);
+    },
+    // Investments (VA-VD): one read-only JSON blob at joehub:finance:investments. Nothing in the hub writes it yet.
+    async financeInvestments(now = Date.now()) {
+      await ensureFinance();
+      return investmentsSnapshot(await readJson(k("joehub:finance:investments")), await listManualAccounts(), now, { seed: allowSeed });
     },
     async financeCreateIncome(body, now = Date.now()) {
       await ensureFinance();
