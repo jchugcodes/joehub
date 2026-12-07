@@ -112,6 +112,7 @@ test("the shared components carry the levels, so screens get depth without their
     "components/FinanceAccounts.tsx": 0,
     // Bills' hand-rolled confirm went the same way (FO).
     "components/FinanceBills.tsx": 0,
+    "components/FinanceTransactions.tsx": 0,
     "components/OverlayPanel.tsx": 1,
   };
   for (const [file, count] of Object.entries(dialogs)) {
@@ -121,9 +122,8 @@ test("the shared components carry the levels, so screens get depth without their
     assert.equal((text.match(/dialog-enter /g) || []).length, count, `${file} dialogs settle in`);
   }
   assert.match(read("components/FinanceAccounts.tsx"), /<ConfirmDialog title="Delete this account\?"/);
-  const transactions = read("components/FinanceTransactions.tsx");
-  assert.match(transactions, /scrim scrim-enter fixed inset-0 z-50 flex items-end justify-center/);
-  assert.match(transactions, /aria-label="Reset to Ledger\?" className="sheet-enter /);
+  // Transactions' hand-rolled Reset confirm moved into the transaction's panel, on the shared ConfirmDialog (FO).
+  assert.match(read("components/FinanceTransactions.tsx"), /<ConfirmDialog\s+title="Reset to Ledger\?"/);
   assert.doesNotMatch(read("components/Sheet.tsx"), /bg-black\/\d+/);
   // The add buttons float.
   assert.match(read("app/tasks/page.tsx"), /aria-label="Add a task" className="reveal fixed [^"]*shadow-floating"/);

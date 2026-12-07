@@ -223,6 +223,8 @@ test("bucket sheets hide, rename, add, and remove on the spending tab", { timeou
     await onScreen(send, hideGroceries, "hide control");
     await pointerClick(send, evalPage, hideGroceries);
     await waitFor(send, "document.querySelector(\"[data-bucket='groceries']\")?.getAttribute('data-hidden') === 'true' && document.querySelector(\"[data-bucket='groceries']\")?.innerText.includes('Hidden') ? 'yes' : ''", "hidden groceries");
+    // The row flips to Hidden from the write's answer; the month total follows when Spending reloads.
+    await waitFor(send, `Number(document.querySelector('[data-month-spent]')?.getAttribute('data-month-spent')) < ${before} ? 'yes' : ''`, "month spent drops");
     const hiddenSpent = Number(await evalPage(send, "document.querySelector('[data-month-spent]')?.getAttribute('data-month-spent')"));
     assert.ok(hiddenSpent < before, `spent ${hiddenSpent} should be under ${before}`);
     await fit(send, 390, 844);
@@ -338,6 +340,7 @@ test("bucket sheets hide, rename, add, and remove on the spending tab", { timeou
     await onScreen(send, closeList, "close after show");
     await pointerClick(send, evalPage, closeList);
     await waitFor(send, "!document.querySelector(\"[data-overlay='panel']\") && !document.querySelector('[data-hidden-buckets]') ? 'yes' : ''", "hidden line gone");
+    await waitFor(send, `Number(document.querySelector('[data-month-spent]')?.getAttribute('data-month-spent')) === ${before} ? 'yes' : ''`, "month spent restored");
     const restored = Number(await evalPage(send, "document.querySelector('[data-month-spent]')?.getAttribute('data-month-spent')"));
     assert.equal(restored, before);
     ws.close();

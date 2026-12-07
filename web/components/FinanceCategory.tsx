@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
 import { OVER_FILL } from "../lib/spending-bars.mjs";
+import { capsPath } from "../lib/spending-href.mjs";
 import { CategoryMark } from "./CategoryMark";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
@@ -204,10 +205,8 @@ export function FinanceCategory({ slug }: { slug?: string }) {
   if (search.get("asOf")) query.set("asOf", search.get("asOf") || "");
   if (search.get("week")) query.set("week", search.get("week") || "");
   query.set("period", period);
-  const capsQuery = new URLSearchParams();
-  if (search.get("asOf")) capsQuery.set("asOf", search.get("asOf") || "");
-  if (search.get("week") || snapshot?.weekStart) capsQuery.set("week", search.get("week") || snapshot?.weekStart || "");
-  const capsHref = `/finance/caps?${capsQuery.toString()}`;
+  // Caps are a sheet on Spending's week view; link there directly (the old /finance/caps only redirects).
+  const capsHref = capsPath({ asOf: search.get("asOf") || "", week: search.get("week") || snapshot?.weekStart || "" });
 
   const backParams = new URLSearchParams();
   if (search.get("asOf")) backParams.set("asOf", search.get("asOf") || "");

@@ -242,6 +242,8 @@ test("goals: the monthly headline reconciles with the rows, one row style, a row
     assert.deepEqual(detail.facts, ["Monthly $220", "Target date None", "Status Active", "Type Savings", "In account Emergency savings"]);
     assert.deepEqual(detail.controls, ["Close", "Edit"]);
     assert.match(String(await evalPage(send, "location.pathname")), /\/finance\/goals\/emergency-fund$/);
+    // The goal's own URL is its own page, so the list behind the panel can arrive a beat after the panel.
+    await waitFor(send, "document.querySelector(\"[data-goal='emergency-fund']\") ? 'yes' : ''", "list behind panel");
     assert.equal(await evalPage(send, "document.querySelector(\"[data-goal='emergency-fund']\").closest('li').classList.contains('row-selected') ? 'yes' : 'no'"), "yes");
     await pressLabel(send, evalPage, "Close");
     await waitFor(send, "location.pathname === '/finance/goals' && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "closed");

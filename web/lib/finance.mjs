@@ -1762,6 +1762,8 @@ export function transactionsForWeek(rows, now = Date.now(), week = "", accountId
       previousWeek: addDays(start, -7),
       nextWeek: addDays(start, 7) <= weekStart(today) ? addDays(start, 7) : null,
       accountId: accountId || null,
+      // Hidden buckets stay out of every total; the screen leaves their spending out of the week's figure.
+      hidden: [...hiddenSlugSet(categories)],
       rows: linked.map((row) => presentTransaction(rows.find((item) => item.id === row.id) || row, categories)),
     },
   };
