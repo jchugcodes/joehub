@@ -20,7 +20,7 @@ export type HeadlineCard = {
   historyStart: string | null;
   history: boolean;
 };
-export type Headline = { range: string; today: string; cards: HeadlineCard[] };
+export type Headline = { range: string; today: string; cards: HeadlineCard[]; excludedGroups?: number };
 
 /** Overview reopens on the last card viewed. Per-browser convenience only, so every access is guarded. */
 export const CARD_KEY = "joehub.finance.headline";

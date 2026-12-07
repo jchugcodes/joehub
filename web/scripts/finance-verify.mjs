@@ -55,6 +55,7 @@ export async function verifyFinance(snapshot, client) {
   if (!same(blob.get("plan") ?? null, snapshot.plan ?? null)) add(bad, "plan");
   if (!same(blob.get("snapshots") ?? null, snapshot.snapshots ?? null)) add(bad, "snapshots");
   if (!same(blob.get("accounts") ?? null, snapshot.legacyAccounts ?? null)) add(bad, "legacy-accounts");
+  if (!same(blob.get("accountGroups") ?? null, Array.isArray(snapshot.accountGroups) ? snapshot.accountGroups : null)) add(bad, "account-groups");
 
   const ids = [...bad].sort();
   return {

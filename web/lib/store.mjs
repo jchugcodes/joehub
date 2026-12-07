@@ -60,6 +60,7 @@ const FINANCE_METHODS = [
   "financeCreateAccount",
   "financePatchAccount",
   "financeDeleteAccount",
+  "financeSaveAccountGroups",
   "financeCreateBill",
   "financePatchBill",
   "financeDeleteBill",

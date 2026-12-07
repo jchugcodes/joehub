@@ -11,16 +11,17 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- History by name: from a transaction's panel, a 12-month spend chart and every transaction under that name, by month. Also shows the Excluded label on Spending's week rows.
+- AE group and hide accounts: Joe groups accounts himself; a group is one parent row with the combined balance, hiding it takes it out of net worth, cash, debt and the Overview cards with an excluded note. The student loans start grouped (derived by account type on read, nothing written until Joe's first save).
 
 ## Up next
 
-1. AE.
+The next batch is pending Joe's approval. Candidates: Turso cutover (needs Joe's account), Debts go-live, FI swipe review, FE search, FF compare periods.
 
 ## Open issues and feedback
 
 - From TG (#91) review, small: "Created …" hides while the list picker is open. Flaky-looking: the 44px sheet check (now allows 0.5px rounding) and the headline swipe test (timed out once on #91, passes locally).
 - From FM (#90) review: on Upstash the 'day before the range' lookup only reaches 31 days back, so after 6+ weeks away a 1W card can show "History starts" despite older history; the YTD/All MGET grows one key a day; the line runs straight across unrecorded months. Possible flaky browser test: "task overlay shows the detail, marks done, and pushes edit" failed once on #90 with no Tasks changes.
+- From AE: the Turso cutover must also copy the Upstash `joehub:finance:account-groups` key if it exists (the export, transform and verify scripts already carry it as `accountGroups`).
 - From FM: the Turso cutover must copy the Upstash `joehub:finance:balance:*` days (and `balance-first`) into `finance_blobs`, or the balance history restarts.
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
@@ -42,6 +43,7 @@ Last updated: Dec 7, 2026
 
 ## Recently done
 
+- Dec 7: history by name merged (PR #100, v0.100): a transaction's panel shows a 12-month spend chart and every transaction under that name, by month; Spending's week rows show Excluded.
 - Dec 7: FN-8 part 2 merged (PR #99, v0.99): exclude from spending (the row stays listed, adds nothing to any total) and make recurring (creates a bill on Bills seeded from the transaction).
 - Dec 7: calm Transactions merged (PR #98, v0.98), finishing the FO Finance calm-down: one week at a time, headline matches Spending and never counts hidden buckets, rows by day, edits in the panel, Reset to Ledger confirms. Fixed Tasks, Goals and Buckets test timing races along the way. Ask Joe whether Add should take tags and a note too (today those come through Edit).
 - Dec 7: calm Caps merged (PR #97, v0.97): Edit caps is a sheet on Spending's week, totals match Spending and Overview, Hide/Show double-send fixed.

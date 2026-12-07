@@ -99,6 +99,8 @@ const READ = `(() => {
   const sides = [...document.querySelectorAll('[data-side]')].map((side) => ({
     key: side.getAttribute('data-side'),
     total: num(side, 'data-side-total'),
+    // Joe's own groups (AE) are parent rows; the student loans start as one.
+    parents: [...side.querySelectorAll('[data-group-row]')].map((row) => ({ id: row.getAttribute('data-group-row'), total: num(row, 'data-group-total') })),
     groups: [...side.querySelectorAll('[data-group]')].map((group) => ({
       name: group.getAttribute('data-group'),
       total: num(group, 'data-group-total'),
@@ -164,7 +166,7 @@ test("accounts: net worth that reconciles with its groups and Overview, a row op
     assert.equal(debt.total, view.debt);
     for (const side of [assets, debt]) {
       assert.ok(side.groups.length > 0, side.key);
-      assert.equal(side.groups.reduce((sum, group) => sum + group.total, 0), side.total, side.key);
+      assert.equal(side.groups.reduce((sum, group) => sum + group.total, 0) + side.parents.reduce((sum, row) => sum + row.total, 0), side.total, side.key);
       for (const group of side.groups) assert.ok(group.rows > 0, group.name);
     }
     assert.deepEqual(debt.groups.map((group) => group.name), ["Credit cards", "Loans"]);

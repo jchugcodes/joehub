@@ -4,6 +4,7 @@ import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransact
 import { productionNav } from "./live-pages.mjs";
 import { syntheticSeedEnabled } from "./seed.mjs";
 import { headlineMetrics, planDailyBalance } from "./headline.mjs";
+import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 
 export const PLAN_CENTS = 420_400;
@@ -284,7 +285,7 @@ export function accountGroup(type) {
 }
 
 export function accountInRollup(account) {
-  return Boolean(account) && !account.hiddenFromNetWorth && !account.closed;
+  return Boolean(account) && !account.hiddenFromNetWorth && !account.groupHidden && !account.closed;
 }
 
 /** Credit cards and loans count against net worth. Hidden and closed accounts do not. */
@@ -319,9 +320,11 @@ export function presentAccount(account, now = Date.now()) {
     closed: Boolean(account.closed),
     estimate: Boolean(account.estimate),
     stale: accountIsStale(account, now),
-    group: account.hiddenFromNetWorth ? "Hidden" : accountGroup(account.type),
+    group: account.hiddenFromNetWorth || account.groupHidden ? "Hidden" : accountGroup(account.type),
     amountCents: account.balanceCents,
   };
+  // Set only when a hidden account group (AE) keeps this account out of the totals.
+  if (account.groupHidden) shown.groupHidden = true;
   if (account.institution) shown.institution = account.institution;
   if (typeof account.mask === "string" && /^\d{4}$/.test(account.mask)) shown.mask = account.mask;
   if (typeof account.sourceId === "string" && account.sourceId) shown.sourceId = account.sourceId;
@@ -341,13 +344,13 @@ export function presentAccount(account, now = Date.now()) {
 export function accountsSnapshot(accounts, fallback = ACCOUNTS, now = Date.now(), options = {}) {
   const visible = accounts.filter((account) => options.includeClosed || !account.closed);
   if (!accounts.length) {
-    return { netWorthCents: null, assetsCents: null, liabilitiesCents: null, updatedAt: null, accounts: [], empty: true };
+    return { netWorthCents: null, assetsCents: null, liabilitiesCents: null, updatedAt: null, accounts: [], accountGroups: [], empty: true };
   }
   const rolled = rollUpAccounts(visible);
   const newest = visible.reduce((max, account) => Math.max(max, account.balanceAsOf || account.updatedAt || 0), 0);
   const groups = [];
   for (const name of [...ACCOUNT_GROUPS, "Hidden"]) {
-    const rows = visible.filter((account) => (account.hiddenFromNetWorth ? "Hidden" : accountGroup(account.type)) === name);
+    const rows = visible.filter((account) => (account.hiddenFromNetWorth || account.groupHidden ? "Hidden" : accountGroup(account.type)) === name);
     if (rows.length) groups.push({ name, totalCents: rows.reduce((sum, account) => sum + account.balanceCents, 0) });
   }
   return {
@@ -357,6 +360,7 @@ export function accountsSnapshot(accounts, fallback = ACCOUNTS, now = Date.now()
     updatedAt: new Date(newest || Date.parse(fallback.updatedAt)).toISOString(),
     empty: visible.length === 0,
     groups,
+    accountGroups: Array.isArray(options.accountGroups) ? options.accountGroups : [],
     accounts: visible.map((account) => presentAccount(account, now)),
   };
 }
@@ -2234,6 +2238,9 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   const legacyAccounts = structuredClone(ACCOUNTS);
   let manualAccounts = structuredClone(SEED_ACCOUNTS);
   let accountSeq = 0;
+  // Account groups (AE): undefined until Joe saves, so the student-loan default is derived on read and never written.
+  let savedGroups;
+  const grouped = () => groupedAccounts(manualAccounts, savedGroups);
   let goals = process.env.JOEHUB_SEED_GOALS === "0" ? [] : structuredClone(GOALS);
   const knownIds = () => new Set(manualAccounts.map((account) => account.id));
   const context = () => ({
@@ -2241,7 +2248,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     snapshot,
     categories: categoryRows,
     budgetsSaved,
-    netWorthCents: manualAccounts.length ? rollUpAccounts(manualAccounts).netWorthCents : snapshot.netWorthCents,
+    netWorthCents: manualAccounts.length ? rollUpAccounts(grouped().accounts).netWorthCents : snapshot.netWorthCents,
   });
   // The daily balance snapshot (FM). In memory it lasts as long as the process, like everything else here.
   let balanceHistory = [];
@@ -2249,14 +2256,14 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     const shared = context();
     const result = overview(rows, now, week, range, caps, shared);
     if (result.status !== 200) return result;
-    const plan = planDailyBalance(balanceHistory, manualAccounts, clock);
+    const plan = planDailyBalance(balanceHistory, grouped().accounts, clock);
     if (plan.write) balanceHistory = plan.history;
     result.body.metrics = headlineMetrics({
       txns: rows,
       now,
       range,
       categories: categoryRows,
-      accounts: manualAccounts,
+      accounts: grouped().accounts,
       history: plan.history,
       live: plan.live,
       netWorthCents: shared.netWorthCents,
@@ -2300,7 +2307,16 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     }
     return { status: result.status, body: result.body };
   };
-  store.financeAccounts = async (now = Date.now(), options = {}) => accountsSnapshot(manualAccounts, legacyAccounts, now, options);
+  store.financeAccounts = async (now = Date.now(), options = {}) => {
+    const view = grouped();
+    return accountsSnapshot(view.accounts, legacyAccounts, now, { ...options, accountGroups: view.groups });
+  };
+  store.financeSaveAccountGroups = async (body, now = Date.now()) => {
+    const parsed = parseGroups(body, manualAccounts, now);
+    if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
+    savedGroups = parsed.groups;
+    return { status: 200, body: { accountGroups: grouped().groups } };
+  };
   store.financeAccount = async (id, now = Date.now()) => {
     const account = manualAccounts.find((item) => item.id === id);
     return account ? { status: 200, body: presentAccount(account, now) } : { status: 404, body: { detail: "That account is not here." } };
@@ -2324,7 +2340,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (result.status === 200) manualAccounts = result.accounts;
     return { status: result.status, body: result.body };
   };
-  store.financeDebts = async (now = Date.now()) => debtsSnapshot(manualAccounts, now);
+  store.financeDebts = async (now = Date.now()) => debtsSnapshot(grouped().accounts, now);
   store.financeDebt = async (id, now = Date.now()) => {
     const debt = debtById(manualAccounts, id, now);
     return debt ? { status: 200, body: debt } : { status: 404, body: { detail: "That debt is not here." } };

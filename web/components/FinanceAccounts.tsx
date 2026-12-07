@@ -10,7 +10,7 @@ import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { AccountsSkeleton, LoadError, TextLine } from "./Skeleton";
 import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/account-warm.mjs";
-import { accountsView, staleSummary } from "../lib/accounts-view.mjs";
+import { accountsView, isDebtType, staleSummary } from "../lib/accounts-view.mjs";
 import { FINANCE_TABS } from "../lib/live-pages.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
@@ -24,13 +24,18 @@ type Account = {
   balanceCents: number;
   institution?: string;
   hiddenFromNetWorth: boolean;
+  groupHidden?: boolean;
+  closed?: boolean;
   estimate?: boolean;
   stale: boolean;
   group: string;
   balanceAsOf: string | null;
 };
 
+type Group = { id: string; name: string; accountIds: string[]; hidden: boolean };
+
 type Snapshot = {
+  accountGroups?: Group[];
   netWorthCents: number | null;
   assetsCents: number | null;
   liabilitiesCents: number | null;
@@ -116,9 +121,9 @@ function RowNote({ account }: { account: Account }) {
   );
 }
 
-function HideSwitch({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
+function HideSwitch({ on, disabled, onToggle, label = "Hide from net worth" }: { on: boolean; disabled: boolean; onToggle: () => void; label?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label="Hide from net worth" disabled={disabled} onClick={onToggle} className="inline-flex min-h-11 min-w-11 items-center justify-end disabled:opacity-40">
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onToggle} className="inline-flex min-h-11 min-w-11 items-center justify-end disabled:opacity-40">
       <span className={`relative h-[31px] w-[51px] rounded-full ${on ? "bg-brand" : "bg-subtle-border"}`}>
         <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow ${on ? "left-[22px]" : "left-[2px]"}`} />
       </span>
@@ -157,6 +162,15 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const [balance, setBalance] = useState("");
   const [institution, setInstitution] = useState("");
   const [hideDraft, setHideDraft] = useState(false);
+  // Account groups (AE): the open group's panel (not in the URL), the group form, and its draft.
+  const [groupOpen, setGroupOpen] = useState("");
+  const [gmode, setGmode] = useState<"" | "new" | "edit">("");
+  const [gName, setGName] = useState("");
+  const [gPicked, setGPicked] = useState<string[]>([]);
+  const [gSaving, setGSaving] = useState(false);
+  const [gError, setGError] = useState("");
+  const [groupError, setGroupError] = useState("");
+  const gFormId = useId();
   const idem = useRef("");
   const savingRef = useRef(false);
   const backTimer = useRef<number | null>(null);
@@ -315,6 +329,9 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const balanceOk = centsFromInput(balance) != null;
   const canSave = name.trim().length > 0 && balanceOk && !saving && !blocked;
   const panelOffline = overlayHold === "offline" || blocked;
+  const groupList = snapshot?.accountGroups ?? [];
+  const activeGroup = groupOpen ? groupList.find((group) => group.id === groupOpen) || null : null;
+  const canSaveGroup = gName.trim().length > 0 && gPicked.length >= 2 && !gSaving && !blocked;
 
   function openAdd() {
     if (blocked) {
@@ -328,6 +345,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     setInstitution("");
     setHideDraft(false);
     setError("");
+    setGroupOpen("");
     setMode("add");
   }
 
@@ -346,6 +364,105 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     // The click that opens edit is still over the header's right edge, where Save
     // appears. Wait until that click finishes so it does not submit the form.
     window.setTimeout(() => setMode("edit"), 0);
+  }
+
+  function closeGroup() {
+    setGroupOpen("");
+    setGmode("");
+    setGError("");
+    setGroupError("");
+    setConfirming(false);
+  }
+
+  function openGroup(id: string) {
+    if (selectedId) router.push(listHref);
+    setMode("");
+    setGmode("");
+    setGroupError("");
+    setGroupOpen(id);
+  }
+
+  function openGroupForm(next: "new" | "edit", group?: Group) {
+    if (blocked || overlayHold === "offline") {
+      setNotice("Can’t edit offline");
+      return;
+    }
+    if (selectedId) router.push(listHref);
+    setGName(group ? group.name : "");
+    setGPicked(group ? group.accountIds : []);
+    setGError("");
+    setNotice("");
+    window.setTimeout(() => setGmode(next), 0);
+  }
+
+  /** Saves the whole list at once. Returns true when it took. */
+  async function putGroups(next: Group[]) {
+    const response = await fetch("/api/finance/accounts/groups", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ groups: next }),
+    }).catch(() => null);
+    if (!response) return "Couldn’t save that group.";
+    if (!response.ok) {
+      const failed = (await response.json().catch(() => null)) as { detail?: string } | null;
+      return failed?.detail || "Couldn’t save that group.";
+    }
+    clearAccountWarm();
+    await load();
+    return "";
+  }
+
+  async function saveGroup(event: React.FormEvent) {
+    event.preventDefault();
+    if (blocked || overlayHold === "offline") {
+      setNotice("Can’t edit offline");
+      return;
+    }
+    if (!gName.trim()) {
+      setGError("Name required.");
+      return;
+    }
+    if (gPicked.length < 2) {
+      setGError("Pick at least two accounts.");
+      return;
+    }
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setGSaving(true);
+    setGError("");
+    const editing = gmode === "edit" && activeGroup;
+    const draft = { id: editing ? activeGroup.id : "", name: gName.trim(), accountIds: gPicked, hidden: editing ? activeGroup.hidden : false };
+    const next = editing ? groupList.map((group) => (group.id === draft.id ? draft : group)) : [...groupList, draft];
+    const failed = await putGroups(next);
+    savingRef.current = false;
+    setGSaving(false);
+    if (failed) {
+      setGError(failed);
+      return;
+    }
+    setGmode("");
+    if (!editing) setGroupOpen("");
+  }
+
+  async function toggleGroupHidden(group: Group) {
+    if (blocked || overlayHold === "offline") {
+      setNotice("Can’t edit offline");
+      return;
+    }
+    setGroupError("");
+    const failed = await putGroups(groupList.map((item) => (item.id === group.id ? { ...item, hidden: !item.hidden } : item)));
+    if (failed) setGroupError(failed);
+  }
+
+  async function removeGroup() {
+    if (!activeGroup || blocked || overlayHold === "offline") return;
+    const failed = await putGroups(groupList.filter((item) => item.id !== activeGroup.id));
+    setConfirming(false);
+    if (failed) {
+      setGroupError(failed);
+      return;
+    }
+    closeGroup();
   }
 
   function closeForm() {
@@ -524,6 +641,66 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     </form>
   );
 
+  // The group form: a name, and the accounts to put in it. Only accounts that are in no other group are offered,
+  // and once one is picked the other side (assets or debt) waits, because a group holds one or the other.
+  const pickable = accounts.filter((account) => {
+    if (account.closed) return false;
+    return !groupList.some((group) => group.accountIds.includes(account.id) && !(gmode === "edit" && group.id === activeGroup?.id));
+  });
+  const pickedSide = gPicked.length ? isDebtType(accounts.find((account) => account.id === gPicked[0])?.type) : null;
+  const groupForm = (
+    <form id={gFormId} onSubmit={saveGroup} className="min-w-0" data-group-form="true">
+      <label className="mb-4 block">
+        <span className="mb-1.5 block text-body">Name</span>
+        <input
+          value={gName}
+          onChange={(event) => setGName(event.target.value)}
+          placeholder="Group name"
+          autoComplete="off"
+          maxLength={40}
+          data-autofocus="true"
+          className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+        />
+      </label>
+      <p className="mb-1 text-body">Accounts</p>
+      <p className="mb-2 text-meta text-muted">Pick two or more. A group holds assets or debts, not both.</p>
+      <ul className="border-t border-line">
+        {pickable.map((account) => {
+          const on = gPicked.includes(account.id);
+          const off = !on && pickedSide !== null && isDebtType(account.type) !== pickedSide;
+          return (
+            <li key={account.id}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={on}
+                disabled={off}
+                data-pick={account.id}
+                onClick={() => setGPicked((current) => (on ? current.filter((id) => id !== account.id) : [...current, account.id]))}
+                className="flex min-h-[56px] w-full items-center gap-3 border-b border-line py-2 text-left disabled:opacity-40"
+              >
+                <span className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md border ${on ? "border-ink bg-ink text-page" : "border-line"}`} aria-hidden="true">
+                  {on ? (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    </svg>
+                  ) : null}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-body">{account.name}</span>
+                <span className="shrink-0 text-body tabular-nums text-muted">{money(account.balanceCents)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {gError ? (
+        <p role="alert" className="mt-3 text-body text-finance-dining">
+          {gError}
+        </p>
+      ) : null}
+    </form>
+  );
+
   const openTxn = rows.find((row) => row.id === txnId) || null;
   const panelHold = overlayHold;
   const offlineBanner = panelOffline ? (
@@ -531,6 +708,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       You are offline.
     </p>
   ) : null;
+  const groupTotal = (group: Group) => group.accountIds.reduce((sum, id) => sum + (accounts.find((account) => account.id === id)?.balanceCents ?? 0), 0);
   const overlayBody = panelHold === "error" ? (
     <LoadError onRetry={() => { clearAccountWarm(); void load(); }} />
   ) : panelHold === "skel" || opening ? (
@@ -548,6 +726,56 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         </div>
       ))}
     </div>
+  ) : gmode ? (
+    <div className="px-5 py-4">{groupForm}</div>
+  ) : groupOpen ? (
+    activeGroup ? (
+      <div className="px-5 py-4" data-group-panel={activeGroup.id}>
+        <p className="text-meta text-muted">{activeGroup.accountIds.length} accounts</p>
+        <p className={`mt-1 text-title font-medium tabular-nums ${activeGroup.hidden ? "text-muted" : ""}`} data-group-total={groupTotal(activeGroup)}>
+          {money(groupTotal(activeGroup))}
+        </p>
+        <p className="mt-1 text-meta text-muted">{activeGroup.hidden ? "Not counted in net worth" : "Counted in net worth"}</p>
+        <div className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line px-4">
+          <span className="text-body font-medium">Hide group from net worth</span>
+          <HideSwitch on={activeGroup.hidden} disabled={panelOffline} label="Hide group from net worth" onToggle={() => void toggleGroupHidden(activeGroup)} />
+        </div>
+        {groupError ? (
+          <p role="alert" data-group-error="true" className="mt-2 text-meta text-warn">
+            {groupError}
+          </p>
+        ) : null}
+        <h2 className="mt-5 text-section font-medium">Accounts</h2>
+        <ul className="mt-1 border-t border-line">
+          {activeGroup.accountIds
+            .map((id) => accounts.find((account) => account.id === id))
+            .filter((account): account is Account => Boolean(account))
+            .map((account) => (
+              <li key={account.id}>
+                <Link
+                  href={`/finance/accounts/${account.id}${suffix}`}
+                  data-group-member={account.id}
+                  onClick={() => {
+                    rememberAccount(account.id);
+                    setGroupOpen("");
+                  }}
+                  className="flex min-h-[56px] items-center gap-3 border-b border-line py-2 text-ink hover:text-ink focus:text-ink"
+                >
+                  <span className="min-w-0 flex-1 truncate text-body">{account.name}</span>
+                  <span className="shrink-0 text-body font-medium tabular-nums">{money(account.balanceCents)}</span>
+                  <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+                </Link>
+              </li>
+            ))}
+        </ul>
+        <button type="button" disabled={panelOffline} onClick={() => { if (!panelOffline) setConfirming(true); }} className="mt-2 flex min-h-11 items-center text-body font-medium" style={{ color: "var(--ink)", opacity: panelOffline ? 0.4 : 1 }}>
+          Delete group
+        </button>
+        {offlineBanner}
+      </div>
+    ) : (
+      <p className="px-5 py-16 text-center text-body text-muted">That group is gone.</p>
+    )
   ) : mode ? (
     <div className="px-5 py-4">
       {form}
@@ -621,10 +849,32 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     <p className="px-5 py-16 text-center text-body text-muted">Select an account</p>
   );
 
-  const view = accountsView(accounts);
+  const view = accountsView(accounts, groupList);
+  const ungrouped = accounts.filter((account) => !account.closed && !groupList.some((group) => group.accountIds.includes(account.id)));
+  const canGroup = ungrouped.filter((account) => isDebtType(account.type)).length >= 2 || ungrouped.filter((account) => !isDebtType(account.type)).length >= 2;
   const stale = staleSummary(accounts);
   const totals = view.totals;
-  const panelOpen = Boolean(selected || mode || opening);
+  const panelOpen = Boolean(selected || mode || opening || groupOpen || gmode);
+  const panelTitle = gmode ? (gmode === "edit" ? "Edit group" : "New group") : activeGroup && groupOpen ? activeGroup.name : mode ? (mode === "edit" ? "Edit account" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account";
+  const saveButton = (formId: string, enabled: boolean) => (
+    <button type="submit" form={formId} disabled={!enabled} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+      <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
+    </button>
+  );
+  const editButton = (onEdit: () => void) => (
+    <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={onEdit} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
+      Edit
+    </button>
+  );
+  const panelAction = gmode
+    ? saveButton(gFormId, canSaveGroup)
+    : groupOpen && activeGroup
+      ? editButton(() => openGroupForm("edit", activeGroup))
+      : mode
+        ? saveButton(formDomId, canSave)
+        : selected?.source === "manual" && !openTxn
+          ? editButton(() => openEdit(selected))
+          : null;
   const bannerInset = "mx-5 mt-3";
   const statusBanners = (
     <>
@@ -678,6 +928,32 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           </span>
           <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
         </Link>
+      </li>
+    );
+  }
+
+  // One of Joe's own groups: a parent row with the combined balance. It opens the group's panel, which lists its accounts.
+  function groupRow(group: { id: string; name: string; totalCents: number; accounts: Account[]; allAccounts?: Account[] }, hidden: boolean) {
+    const count = (group.allAccounts || group.accounts).length;
+    return (
+      <li key={group.id}>
+        <button
+          type="button"
+          data-group-row={group.id}
+          data-group-total={group.totalCents}
+          onClick={() => openGroup(group.id)}
+          aria-current={group.id === groupOpen ? "true" : undefined}
+          className={`flex min-h-[64px] w-full items-center gap-3 border-b border-line py-3 text-left text-ink ${group.id === groupOpen ? "row-selected -mx-3 rounded-xl px-3" : ""}`}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-body text-ink">{group.name}</span>
+              <span className={`shrink-0 text-body font-medium tabular-nums ${hidden ? "text-muted" : ""}`}>{money(group.totalCents)}</span>
+            </span>
+            <span className="mt-0.5 block text-meta text-muted">{count} accounts</span>
+          </span>
+          <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
+        </button>
       </li>
     );
   }
@@ -794,6 +1070,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                 <p className="mt-2 text-meta text-muted tabular-nums" data-reconcile="true">
                   {money(totals.assetsCents)} assets − {money(totals.debtCents)} debt
                 </p>
+                {view.hidden.groups.length ? (
+                  <p className="mt-1 text-meta text-muted" data-excluded-note={view.hidden.groups.length}>
+                    Not counting {view.hidden.groups.length} hidden {view.hidden.groups.length === 1 ? "group" : "groups"}
+                  </p>
+                ) : null}
                 {stale.count ? (
                   <p className="mt-1 text-meta text-warn" data-stale-summary={stale.count}>
                     {stale.count} {stale.count === 1 ? "balance" : "balances"} not updated{stale.since ? ` since ${shortDate(stale.since)}` : ""}
@@ -816,19 +1097,28 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                       <span>{side.label}</span>
                       <span className="tabular-nums">{money(side.totalCents)}</span>
                     </h2>
+                    {side.parents.length ? <ul className="mt-2 border-t border-line">{side.parents.map((group) => groupRow(group, false))}</ul> : null}
                     {side.groups.map((group) => groupBlock(group.name, group.totalCents, group.accounts))}
                   </section>
                 ) : null,
               )}
-              {view.hidden.accounts.length ? (
+              {view.hidden.accounts.length || view.hidden.groups.length ? (
                 <section className="mt-8" data-side="hidden" data-side-total={view.hidden.totalCents}>
                   <h2 className="flex items-baseline justify-between gap-3 text-section font-medium text-muted">
                     <span>Hidden</span>
                     <span className="tabular-nums">{money(view.hidden.totalCents)}</span>
                   </h2>
                   <p className="mt-0.5 text-meta text-muted">Not counted in net worth</p>
-                  <ul className="mt-2 border-t border-line">{view.hidden.accounts.map((account) => accountRow(account, true))}</ul>
+                  <ul className="mt-2 border-t border-line">
+                    {view.hidden.groups.map((group) => groupRow(group, true))}
+                    {view.hidden.accounts.map((account) => accountRow(account, true))}
+                  </ul>
                 </section>
+              ) : null}
+              {canGroup && !blocked ? (
+                <button type="button" data-group-new="true" onClick={() => openGroupForm("new")} className="mt-6 flex min-h-11 items-center text-body font-medium text-finance-primary">
+                  Group accounts
+                </button>
               ) : null}
               {snapshot.updatedAt ? (
                 <p className="mt-6 text-meta text-muted" data-updated="true">
@@ -839,54 +1129,38 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           ) : null}
         </div>
 
-        {wide && (selected || mode || opening) ? (
+        {wide && (selected || mode || opening || groupOpen || gmode) ? (
           <OverlayPanel
             wide
-            depth={openTxn || mode ? 1 : 0}
-            title={mode ? (mode === "edit" ? "Edit account" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account"}
-            onClose={selected || opening ? closeOverlay : closeForm}
-            onBack={openTxn ? () => setTxnId("") : mode && selected ? closeForm : undefined}
-            form={Boolean(mode)}
+            depth={openTxn || mode || gmode ? 1 : 0}
+            title={panelTitle}
+            onClose={gmode || groupOpen ? closeGroup : selected || opening ? closeOverlay : closeForm}
+            onBack={gmode === "edit" ? () => { setGmode(""); setGError(""); } : openTxn ? () => setTxnId("") : mode && selected ? closeForm : undefined}
+            form={Boolean(mode || gmode)}
             nested={Boolean(openTxn)}
             confirming={confirming}
-            slim={Boolean(mode)}
-            sheet={Boolean(mode)}
-            action={mode ? (
-              <button type="submit" form={formDomId} disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-                <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
-              </button>
-            ) : selected?.source === "manual" && !openTxn ? (
-              <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openEdit(selected)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
-                Edit
-              </button>
-            ) : null}
+            slim={Boolean(mode || gmode)}
+            sheet={Boolean(mode || gmode)}
+            action={panelAction}
           >
             {overlayBody}
           </OverlayPanel>
         ) : null}
       </div>
 
-      {!wide && (selected || mode || opening) ? (
+      {!wide && (selected || mode || opening || groupOpen || gmode) ? (
         <OverlayPanel
           wide={false}
-          depth={openTxn || mode ? 1 : 0}
-          title={mode ? (mode === "edit" ? "Edit account" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account"}
-          onClose={selected || opening ? closeOverlay : closeForm}
-          onBack={openTxn ? () => setTxnId("") : mode && selected ? closeForm : undefined}
-          form={Boolean(mode)}
+          depth={openTxn || mode || gmode ? 1 : 0}
+          title={panelTitle}
+          onClose={gmode || groupOpen ? closeGroup : selected || opening ? closeOverlay : closeForm}
+          onBack={gmode === "edit" ? () => { setGmode(""); setGError(""); } : openTxn ? () => setTxnId("") : mode && selected ? closeForm : undefined}
+          form={Boolean(mode || gmode)}
           nested={Boolean(openTxn)}
           confirming={confirming}
-          slim={Boolean(mode)}
-          sheet={Boolean(mode)}
-          action={mode ? (
-            <button type="submit" form={formDomId} disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-              <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
-            </button>
-          ) : selected?.source === "manual" && !openTxn ? (
-            <button type="button" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openEdit(selected)} className={`inline-flex h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-finance-primary"}`}>
-              Edit
-            </button>
-          ) : null}
+          slim={Boolean(mode || gmode)}
+          sheet={Boolean(mode || gmode)}
+          action={panelAction}
         >
           {overlayBody}
         </OverlayPanel>
@@ -894,7 +1168,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
 
       {confirming ? (
         <div ref={confirmRef}>
-          <ConfirmDialog title="Delete this account?" onCancel={() => setConfirming(false)} onConfirm={() => void remove()} />
+          {groupOpen && activeGroup ? (
+            <ConfirmDialog title="Delete this group?" detail="Its accounts stay. They just aren’t grouped." onCancel={() => setConfirming(false)} onConfirm={() => void removeGroup()} />
+          ) : (
+            <ConfirmDialog title="Delete this account?" onCancel={() => setConfirming(false)} onConfirm={() => void remove()} />
+          )}
         </div>
       ) : null}
 

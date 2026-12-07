@@ -6,6 +6,10 @@
  * and Debt cards, so the two screens always agree. A group sits under Debt exactly when headline.mjs counts
  * its accounts as debt (the Cards and Loans roll-up groups); everything else in the roll-up is an asset.
  * Hidden accounts are listed apart and count nowhere. Closed accounts are not listed at all.
+ *
+ * Joe's own groups (AE) sit on top of that: a group with counted accounts is one parent row on its side, with
+ * the combined balance of its counted accounts. A hidden group is one row under Hidden, and its accounts count
+ * nowhere (accountInRollup leaves out anything marked groupHidden, so balanceTotals needs no special case).
  */
 import { accountGroup, accountInRollup } from "./finance.mjs";
 import { balanceTotals } from "./headline.mjs";
@@ -34,28 +38,52 @@ function sum(rows) {
 }
 
 /**
- * The whole screen from one account list:
+ * The whole screen from one account list and the saved groups:
  * - totals: balanceTotals (assetsCents, cashCents, debtCents, netWorthCents), unchanged.
- * - sides: Assets and Debt, each with its total and its non-empty groups; side totals equal the totals.
- * - hidden: accounts kept out of net worth, with their own sum.
+ * - sides: Assets and Debt, each with its total, its user groups (parent rows) and its non-empty type groups;
+ *   side totals equal the totals.
+ * - hidden: accounts kept out of net worth (alone, or through a hidden group), with their own sum.
+ * - userGroups: every group with its open accounts, for the panel.
  */
-export function accountsView(accounts) {
+export function accountsView(accounts, groups = []) {
   const list = Array.isArray(accounts) ? accounts : [];
+  const byId = new Map(list.map((account) => [account.id, account]));
+  const userGroups = (Array.isArray(groups) ? groups : [])
+    .map((group) => ({
+      id: group.id,
+      name: group.name,
+      hidden: group.hidden === true,
+      accounts: (group.accountIds || []).map((id) => byId.get(id)).filter((account) => account && !account.closed),
+    }))
+    .filter((group) => group.accounts.length)
+    .map((group) => ({ ...group, totalCents: sum(group.accounts) }));
   const counted = list.filter(accountInRollup);
   const totals = balanceTotals(list);
   const side = (debt) => {
     const rows = counted.filter((account) => isDebtType(account.type) === debt);
-    const groups = GROUPS.map(({ name, match }) => {
-      const inGroup = rows.filter((account) => match(account.type));
+    const parents = userGroups
+      .filter((group) => !group.hidden)
+      .map((group) => {
+        const inRollup = group.accounts.filter(accountInRollup);
+        return { ...group, accounts: inRollup, allAccounts: group.accounts, totalCents: sum(inRollup) };
+      })
+      .filter((group) => group.accounts.length && isDebtType(group.accounts[0].type) === debt);
+    const grouped = new Set(parents.flatMap((group) => group.accounts.map((account) => account.id)));
+    const loose = rows.filter((account) => !grouped.has(account.id));
+    const groupsByType = GROUPS.map(({ name, match }) => {
+      const inGroup = loose.filter((account) => match(account.type));
       return { name, totalCents: sum(inGroup), accounts: inGroup };
     }).filter((group) => group.accounts.length);
-    return { key: debt ? "debt" : "assets", label: debt ? "Debt" : "Assets", totalCents: sum(rows), groups };
+    return { key: debt ? "debt" : "assets", label: debt ? "Debt" : "Assets", totalCents: sum(rows), parents, groups: groupsByType };
   };
-  const hidden = list.filter((account) => account && account.hiddenFromNetWorth && !account.closed);
+  const hiddenGroups = userGroups.filter((group) => group.hidden);
+  const inHiddenGroup = new Set(hiddenGroups.flatMap((group) => group.accounts.map((account) => account.id)));
+  const alone = list.filter((account) => account && account.hiddenFromNetWorth && !account.closed && !inHiddenGroup.has(account.id));
   return {
     totals,
     sides: [side(false), side(true)],
-    hidden: { accounts: hidden, totalCents: sum(hidden) },
+    hidden: { accounts: alone, groups: hiddenGroups, totalCents: sum(alone) + hiddenGroups.reduce((total, group) => total + group.totalCents, 0) },
+    userGroups,
   };
 }
 

@@ -514,15 +514,22 @@ export function FinanceOverview() {
         <div className={wide && openPanel ? "flex min-w-0 items-start gap-6" : ""}>
           <div className="reveal min-w-0 flex-1 px-5 pb-10 lg:max-w-[600px]" data-reveal="overview">
             {overview.metrics ? (
-              <HeadlineCarousel
-                headline={overview.metrics}
-                range={range}
-                production={production}
-                offline={offline}
-                onRange={chooseRange}
-                hrefFor={hrefFor}
-                onOpenFlow={() => setPanel("flow")}
-              />
+              <>
+                <HeadlineCarousel
+                  headline={overview.metrics}
+                  range={range}
+                  production={production}
+                  offline={offline}
+                  onRange={chooseRange}
+                  hrefFor={hrefFor}
+                  onOpenFlow={() => setPanel("flow")}
+                />
+                {overview.metrics.excludedGroups ? (
+                  <p className="mt-2 text-meta text-muted" data-excluded-note={overview.metrics.excludedGroups}>
+                    Not counting {overview.metrics.excludedGroups} hidden {overview.metrics.excludedGroups === 1 ? "group" : "groups"} of accounts
+                  </p>
+                ) : null}
+              </>
             ) : (
               <section className="pt-7" data-headline="netWorth">
                 <span className="block text-meta text-muted">Net worth</span>

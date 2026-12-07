@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { SEED_BILLS, billsSnapshot, projectBills } from "./bills.mjs";
+import { groupedAccounts } from "./account-groups.mjs";
 import { withHeadline } from "./headline.mjs";
 import {
   ACCOUNTS,
@@ -274,6 +275,8 @@ export async function writeFinanceBundle(db, bundle) {
     accounts: bundle.legacyAccounts,
     goals: bundle.goals || [],
     seeded: "1",
+    // Account groups (AE): written only once Joe has saved a list, so a derived default is never persisted.
+    ...(Array.isArray(bundle.accountGroups) ? { accountGroups: bundle.accountGroups } : {}),
   };
   for (const [key, value] of Object.entries(blobs)) {
     await exec(db, "INSERT INTO finance_blobs (key, body) VALUES (?, ?)", [key, JSON.stringify(value)]);
@@ -329,6 +332,7 @@ export async function loadFinanceRaw(db, { allowSeed = false, env = {} } = {}) {
     snapshot,
     legacyAccounts,
     goals,
+    accountGroups: await readBlob(db, "accountGroups"),
     accounts: await readDocs(db, "account", "ASC"),
     bills: await readDocs(db, "bill", "ASC"),
   };
@@ -360,6 +364,7 @@ export async function loadFinanceState(db, { allowSeed = false, env = {} } = {})
     snapshot,
     legacyAccounts,
     goals,
+    accountGroups: await readBlob(db, "accountGroups"),
     manualAccounts: await readDocs(db, "account", "ASC"),
     bills: await readDocs(db, "bill", "ASC"),
   };
@@ -392,7 +397,8 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
   return {
     async financeOverview(now, week, range, clock = Date.now()) {
       const current = await state();
-      const rolled = current.manualAccounts.length ? rollUpAccounts(current.manualAccounts) : null;
+      const counted = groupedAccounts(current.manualAccounts, current.accountGroups).accounts;
+      const rolled = counted.length ? rollUpAccounts(counted) : null;
       const netWorthCents = rolled ? rolled.netWorthCents : current.snapshot.netWorthCents;
       const result = overview(current.transactions, now, week, range, current.caps, {
         planCents: current.planCents,
@@ -407,7 +413,7 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
         now,
         range,
         categories: current.categories,
-        accounts: current.manualAccounts,
+        accounts: counted,
         netWorthCents,
         clock,
         readHistory: async () => {
@@ -443,7 +449,8 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     },
     async financeAccounts(now = Date.now(), options = {}) {
       const current = await state();
-      return accountsSnapshot(current.manualAccounts, current.legacyAccounts, now, options);
+      const view = groupedAccounts(current.manualAccounts, current.accountGroups);
+      return accountsSnapshot(view.accounts, current.legacyAccounts, now, { ...options, accountGroups: view.groups });
     },
     async financeAccount(id, now = Date.now()) {
       await state();
@@ -454,7 +461,7 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     },
     async financeDebts(now = Date.now()) {
       const current = await state();
-      return debtsSnapshot(current.manualAccounts, now);
+      return debtsSnapshot(groupedAccounts(current.manualAccounts, current.accountGroups).accounts, now);
     },
     async financeDebt(id, now = Date.now()) {
       const current = await state();
@@ -500,6 +507,7 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
         accounts: current.legacyAccounts,
         goals: current.goals,
         manualAccounts: current.manualAccounts,
+        accountGroups: current.accountGroups,
       };
     },
   };

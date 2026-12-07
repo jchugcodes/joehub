@@ -43,6 +43,7 @@ export function transformFinanceSnapshot(snapshot) {
       snapshot: snapshot.snapshots,
       legacyAccounts: snapshot.legacyAccounts,
       goals: snapshot.goals,
+      ...(Array.isArray(snapshot.accountGroups) ? { accountGroups: snapshot.accountGroups } : {}),
     },
   };
 }
