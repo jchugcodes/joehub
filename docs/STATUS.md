@@ -24,6 +24,7 @@ CSV export (#106) merging. Batch 4: swipe-review polish (FI), Debts go-live (nee
 
 ## Open issues and feedback
 
+- Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
 - From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
 - From FG-2: the Turso cutover must also copy the Upstash `joehub:finance:income` key (one JSON list) into `finance_blobs` as `income`, or entered paychecks are lost. Libsql already stores it there.
 

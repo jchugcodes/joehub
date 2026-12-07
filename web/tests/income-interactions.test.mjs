@@ -101,6 +101,20 @@ function money(cents) {
   return `${cents < 0 ? "−" : ""}$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${frac ? `.${frac}` : ""}`;
 }
 
+// The Delete row sits at the foot of a sheet that can still be settling (height, scroll) after it opens.
+// Tap it only once its box holds still across two frames, so the tap can't land on the scrim instead.
+const deleteSteady = `new Promise((resolve) => {
+  const el = document.querySelector("[data-overlay='panel'] [data-delete-row]");
+  if (!el) return resolve("");
+  el.scrollIntoView({ block: "center" });
+  const a = el.getBoundingClientRect();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const b = el.getBoundingClientRect();
+    const still = Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5 && b.top >= 0 && b.bottom <= window.innerHeight;
+    resolve(still && !document.getAnimations().some((x) => x.playState === "running" && x.effect && x.effect.getTiming().iterations !== Infinity) ? "yes" : "");
+  }));
+})`;
+
 const sheetReady = `(() => {
   const panel = document.querySelector("[data-overlay='panel'][data-sheet]");
   if (!panel || panel.getAttribute("data-state") !== "open") return "";
@@ -195,13 +209,15 @@ test("income: add a paycheck in the forecast panel, it is counted and persists, 
     await pointerClick(send, evalPage, "document.querySelector('[data-income-row]')");
     await waitFor(send, `${sheetReady} && document.body.innerText.includes('Edit income') ? 'yes' : ''`, "edit sheet");
     assert.equal(await evalPage(send, "document.querySelector('input[aria-label=\"Name\"]').value"), "Paycheck (example)");
-    await pointerClick(send, evalPage, "document.querySelector('[data-delete-row]')");
+    await waitFor(send, deleteSteady, "delete steady");
+    await pointerClick(send, evalPage, "document.querySelector(\"[data-overlay='panel'] [data-delete-row]\")");
     await waitFor(send, "document.body.innerText.includes('Delete this income?') ? 'yes' : ''", "confirm");
     // Cancel (last in the DOM, first on screen) keeps it.
     await pointerClick(send, evalPage, "[...document.querySelectorAll('[role=alertdialog] button')].at(-1)");
     await waitFor(send, "document.body.innerText.includes('Delete this income?') ? '' : 'closed'", "cancelled");
     assert.equal(JSON.parse(await evalPage(send, "fetch('/api/finance/income', { cache: 'no-store' }).then((r) => r.json()).then((b) => JSON.stringify(b))")).income.length, 1);
-    await pointerClick(send, evalPage, "document.querySelector('[data-delete-row]')");
+    await waitFor(send, deleteSteady, "delete steady");
+    await pointerClick(send, evalPage, "document.querySelector(\"[data-overlay='panel'] [data-delete-row]\")");
     await waitFor(send, "document.body.innerText.includes('Delete this income?') ? 'yes' : ''", "confirm again");
     await pointerClick(send, evalPage, "[...document.querySelectorAll('[role=alertdialog] button')].at(0)");
     await waitFor(send, "!document.querySelector('[data-sheet]') && !document.querySelector('[data-income-row]') && document.querySelector('[data-income-none]') ? 'yes' : ''", "deleted");
