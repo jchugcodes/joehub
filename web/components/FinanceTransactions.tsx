@@ -499,16 +499,18 @@ export function FinanceTransactions() {
   }
 
   const reviewGood = useCallback(
-    async (row: ReviewRow) => {
-      if (reviewBusy) return;
+    async (row: ReviewRow): Promise<boolean> => {
+      if (reviewBusy) return false;
       setReviewBusy(true);
       setReviewError("");
       try {
         if (!(await markReviewed(row.id, true))) throw new Error("review");
         setQueue((current) => (current ? { rows: current.rows.filter((item) => item.id !== row.id), count: Math.max(0, current.count - 1) } : current));
         setUndoIds((ids) => [...ids, row.id]);
+        return true;
       } catch {
         setReviewError("Couldn’t save.");
+        return false;
       } finally {
         setReviewBusy(false);
       }
@@ -1012,7 +1014,7 @@ export function FinanceTransactions() {
               paused={mode === "edit" || mode === "add" || Boolean(selectedId)}
               offline={offline}
               originalLine={(row) => ledgerLine(row.original as LedgerValue)}
-              onGood={(row) => void reviewGood(row)}
+              onGood={reviewGood}
               onFix={reviewFix}
               onUndo={() => void reviewUndo()}
               onRetry={() => void loadQueue()}

@@ -11,16 +11,18 @@ Last updated: Dec 7, 2026
 
 ## In review
 
-- FG-2 recurring income (PR open): an Income section in the Next 30 days panel to add, edit and delete a paycheck (name, amount, next date, weekly, every 2 weeks, monthly or yearly, and the cash account). The forecast adds it on its dates, labelled Income; non-cash or no-amount income goes to Not counted. Not on the Overview headline cards.
+- FI polish (PR open): the swipe card now tracks the finger with no lag, shows Looks good or Fix as you drag, and confirms "Marked reviewed: name amount" with Undo for 4 s. First use shows a one-line hint (remembered per device), an "N of M" count, and the next card peeking underneath. Keys, buttons, Undo and the Fix sheet are unchanged. Try it on the phone.
 
 ## Just shipped (Dec 7)
 
+- FG-2 recurring income (#107): an Income section in the Next 30 days panel; the forecast adds paychecks on their dates.
+- FI polish above is the last of batch 3; CSV export (#106) is merged.
 - FG cashflow forecast (#105): a "Next 30 days" row on Overview opens the projected balance, lowest point, upcoming bills and what is not counted.
 - Batch 2: FE search (#102), FF compare weeks and months on Spending (#103), FI swipe review on Transactions (#104).
 
 ## Up next
 
-CSV export (#106) merging. Batch 4: swipe-review polish (FI), Debts go-live (needs Joe's yes), then Investments VA–VD built hidden until Archer feeds data.
+Batch 4: Debts go-live (needs Joe's yes), then Investments VA–VD built hidden until Archer feeds data.
 
 ## Open issues and feedback
 
