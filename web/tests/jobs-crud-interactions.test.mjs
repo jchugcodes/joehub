@@ -169,6 +169,11 @@ test("jobs: add, edit, set stage and outcome, reload, then delete with Cancel an
     const open = async () => {
       await send("Page.navigate", { url: `${base()}/jobs` });
       await waitFor(send, `${section} && document.querySelector('[data-add-job]') ? 'yes' : ''`, "jobs list loaded");
+      // The board is the first view; these steps read the rows of the List view (remembered after the first tap).
+      if ((await evalPage(send, section)) === "list") {
+        await pointerClick(send, evalPage, "document.querySelector('[data-view=\"list\"]')");
+        await waitFor(send, "document.querySelector('[data-job-row]') ? 'yes' : ''", "list view");
+      }
     };
 
     await open();
@@ -196,6 +201,8 @@ test("jobs: add, edit, set stage and outcome, reload, then delete with Cancel an
     await evalPage(send, "window.__restore(); 'yes'");
     await pressLabel(send, evalPage, "Save", "document.querySelector('[data-sheet]')");
     await waitFor(send, `${section} === 'list' && !document.querySelector('[data-sheet]') ? 'yes' : ''`, "job added");
+    await pointerClick(send, evalPage, "document.querySelector('[data-view=\"list\"]')");
+    await waitFor(send, "document.querySelector('[data-job-row]') ? 'yes' : ''", "list view after add");
     assert.deepEqual(JSON.parse(await evalPage(send, rows)), ["Operations Analyst Northwind Traders (example) · Remote Saved"]);
     assert.equal(await evalPage(send, fits), "fit");
 

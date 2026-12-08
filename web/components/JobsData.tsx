@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Icon } from "./Icon";
 import { DeleteRow } from "./FieldGroup";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
@@ -20,13 +19,13 @@ export type Job = {
   updatedAt: number;
 };
 
-const STAGES = [
+export const STAGES = [
   { id: "saved", name: "Saved" },
   { id: "applied", name: "Applied" },
   { id: "interviewing", name: "Interviewing" },
   { id: "offer", name: "Offer" },
 ];
-const OUTCOMES = [
+export const OUTCOMES = [
   { id: "", name: "Open" },
   { id: "accepted", name: "Accepted" },
   { id: "declined", name: "Declined" },
@@ -34,8 +33,8 @@ const OUTCOMES = [
   { id: "withdrawn", name: "Withdrawn" },
 ];
 
-const stageName = (id: string) => STAGES.find((item) => item.id === id)?.name || id;
-const outcomeName = (id: string | null) => (id ? OUTCOMES.find((item) => item.id === id)?.name || id : "");
+export const stageName = (id: string) => STAGES.find((item) => item.id === id)?.name || id;
+export const outcomeName = (id: string | null) => (id ? OUTCOMES.find((item) => item.id === id)?.name || id : "");
 const newestFirst = (list: Job[]) => list.slice().sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
 
 const INPUT = "h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink";
@@ -187,76 +186,6 @@ export function useJobs() {
 }
 
 export type JobsState = ReturnType<typeof useJobs>;
-
-/** The list on the Jobs page: your jobs with their stage, an Add job button, and loading, empty and error states. */
-export function JobsSection({ state }: { state: JobsState }) {
-  const { jobs, failed } = state;
-  return (
-    <section aria-labelledby="your-jobs" className="mt-4 px-4" data-jobs-section={failed ? "error" : jobs ? (jobs.length ? "list" : "empty") : "loading"}>
-      <div className="flex min-w-0 items-center justify-between gap-2 px-1">
-        <h2 id="your-jobs" className="text-ui-17 font-bold text-ink">
-          Your jobs
-        </h2>
-        {jobs && !failed ? (
-          <button
-            type="button"
-            data-add-job=""
-            onClick={state.openAdd}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand"
-          >
-            <Icon name="plus" size={16} />
-            Add job
-          </button>
-        ) : null}
-      </div>
-      {failed ? (
-        <div className="card mt-2 p-4" role="alert">
-          <p className="text-body text-ink">Couldn’t load your jobs. Nothing was changed.</p>
-          <button type="button" onClick={() => void state.load()} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl bg-support-linkBlue px-4 text-ui-14 font-bold text-white">
-            Retry
-          </button>
-        </div>
-      ) : !jobs ? (
-        <p role="status" className="mt-3 px-1 text-ui-12 text-muted">
-          Loading your jobs…
-        </p>
-      ) : jobs.length === 0 ? (
-        <div className="card mt-2 p-4">
-          <p className="text-body font-medium text-ink">No jobs yet</p>
-          <p className="mt-1 text-ui-14 text-muted">Add a role to keep its stage and notes in one place.</p>
-        </div>
-      ) : (
-        <ul className="mt-2 space-y-2">
-          {jobs.map((job) => (
-            <li key={job.id}>
-              <button
-                type="button"
-                data-job-row={job.id}
-                onClick={() => state.openEdit(job)}
-                className="card flex min-h-14 w-full min-w-0 items-center gap-3 p-3 text-left [overflow-wrap:anywhere]"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-ui-15 font-bold text-ink">{job.title}</span>
-                  <span className="block truncate text-ui-12 text-muted">{[job.company, job.location].filter(Boolean).join(" · ")}</span>
-                </span>
-                <span className="shrink-0 text-right">
-                  <span data-job-stage="" className="block text-ui-12 font-semibold text-ink">
-                    {stageName(job.stage)}
-                  </span>
-                  {job.outcome ? (
-                    <span data-job-outcome="" className="block text-ui-11 text-muted">
-                      {outcomeName(job.outcome)}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
 
 function Pills({ label, field, items, value, onPick }: { label: string; field: string; items: { id: string; name: string }[]; value: string; onPick: (id: string) => void }) {
   return (

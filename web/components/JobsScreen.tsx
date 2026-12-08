@@ -1,24 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
-import { JobEditor, JobsSection, useJobs } from "./JobsData";
+import { JobEditor, useJobs } from "./JobsData";
+import { JobsViews } from "./JobsViews";
 import { JobsTabs } from "./JobsTabs";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { OverlayPanel } from "./OverlayPanel";
 import { JobsSkeleton, LoadError, RefreshBar } from "./Skeleton";
 import { useSkeletonPhase } from "./SkeletonHold";
-import { jobDetail, pipeline } from "../lib/design-fixtures";
+import { jobDetail } from "../lib/design-fixtures";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
-
-const valueClass: Record<string, string> = {
-  jobs: "text-jobs",
-  interview: "text-finance-subscriptions",
-  finance: "text-finance-primary",
-};
 
 type View = "list" | "loading" | "empty" | "error";
 
@@ -37,7 +31,6 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
   const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(search, useOverlayHolds());
   const [view, setView] = useState<View>(viewFrom(requested));
-  const [busy, setBusy] = useState(false);
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
   const jobs = useJobs();
@@ -52,7 +45,6 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
 
   useEffect(() => {
     setView(viewFrom(requested));
-    setBusy(false);
   }, [requested]);
 
   useEffect(() => {
@@ -87,12 +79,8 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
   }, [overlayOn, selectedId]);
 
   function retry() {
-    if (busy) return;
-    setBusy(true);
-    window.setTimeout(() => {
-      setBusy(false);
-      setView("list");
-    }, 400);
+    setView("list");
+    void jobs.load();
   }
 
   function closeOverlay() {
@@ -119,20 +107,12 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
           You are offline.
         </p>
       ) : null}
-      {view === "loading" && !skeletonOn ? <Loading /> : null}
       {bones ? <JobsSkeleton /> : null}
       {showError ? <LoadError onRetry={retry} /> : null}
       {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No jobs.</p> : null}
-      {!blocked && view === "empty" ? <Empty /> : null}
-      {!blocked && view === "error" ? <ErrorState busy={busy} onRetry={retry} /> : null}
-      {!blocked && (view === "list" || hold === "refresh") ? (
-        <>
-          <JobsSection state={jobs} />
-          <p className="mt-6 px-5 text-ui-12 text-muted">Example pipeline below · design reference, not your jobs</p>
-          <Pipeline overlayOn={overlayOn} selectedId={selectedId} />
-        </>
+      {!blocked ? (
+        <JobsViews state={jobs} forced={view === "list" ? "" : view} onRetry={retry} />
       ) : null}
-      {blocked ? null : <p className="mb-4 mt-6 text-center text-ui-10 text-muted">SYNTHETIC DATA · design reference</p>}
     </div>
   );
 
@@ -232,175 +212,6 @@ function RoleDetail({ offline }: { offline: boolean }) {
           You are offline.
         </p>
       ) : null}
-    </>
-  );
-}
-
-function Loading() {
-  return (
-    <div>
-      <div className="space-y-3 px-4 pt-4" aria-hidden="true">
-        <div className="card p-4">
-          <div className="h-[18px] w-2/5 rounded-lg bg-line" />
-          <div className="mt-3 h-[100px] rounded-lg bg-line" />
-        </div>
-        <div className="card p-4">
-          <div className="h-[22px] w-[65%] rounded-lg bg-line" />
-          <div className="mt-3 h-[50px] w-[90%] rounded-lg bg-line" />
-        </div>
-      </div>
-      <p className="mt-5 px-5 text-ui-12 text-muted" role="status">
-        Loading your pipeline…
-      </p>
-    </div>
-  );
-}
-
-function Empty() {
-  return (
-    <div className="px-4">
-      <div className="card mt-4 p-4 text-left">
-        <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-jobs/10 text-jobs">
-          <Icon name="jobs" size={24} />
-        </div>
-        <h2 className="text-ui-20 font-bold">Your next chapter starts here</h2>
-        <p className="mt-2 text-ui-14 leading-relaxed text-muted">
-          Save a role to keep its notes, next step and stage in one place. No applications yet.
-        </p>
-      </div>
-      <div className="mt-4 space-y-3">
-        <Link
-          href="/jobs#matches"
-          className="flex min-h-11 items-center justify-center rounded-xl bg-support-linkBlue px-4 text-ui-14 font-bold text-white"
-        >
-          Explore matches
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function ErrorState({ busy, onRetry }: { busy: boolean; onRetry: () => void }) {
-  return (
-    <div>
-      <div className="px-4">
-        <div className="card mt-4 p-4 text-left">
-          <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-finance-dining/10 text-finance-dining">
-            <Icon name="subscriptions" size={24} />
-          </div>
-          <h2 className="text-ui-20 font-bold">Pipeline unavailable</h2>
-          <p className="mt-2 text-ui-14 leading-relaxed text-muted">
-            We couldn’t load your roles. Your saved applications haven’t been changed.
-          </p>
-        </div>
-        <div className="mt-4">
-          <button
-            type="button"
-            className="flex min-h-11 w-full items-center justify-center rounded-xl bg-support-linkBlue px-4 text-ui-14 font-bold text-white disabled:opacity-60"
-            onClick={onRetry}
-            disabled={busy}
-            aria-busy={busy}
-          >
-            {busy ? "Retrying…" : "Retry"}
-          </button>
-        </div>
-      </div>
-      <p className="mt-5 px-5 text-left text-ui-12 text-muted">No cached pipeline available</p>
-    </div>
-  );
-}
-
-function Pipeline({ overlayOn, selectedId }: { overlayOn: boolean; selectedId: string }) {
-  return (
-    <>
-      <ul className="mt-4 grid min-w-0 grid-cols-3 gap-2.5 px-4">
-        {pipeline.counts.map((item) => (
-          <li key={item.label} className="card min-w-0 p-3 [overflow-wrap:anywhere]">
-            <p className="text-ui-12 text-muted">{item.label}</p>
-            <p className={`text-ui-28 font-extrabold tabular-nums ${valueClass[item.tone]}`}>{item.value}</p>
-            <p className="text-ui-11 text-muted">{item.note}</p>
-          </li>
-        ))}
-      </ul>
-      <div id="overview" className="mt-4 flex min-w-0 items-end justify-between gap-2 px-5">
-        <h2 className="shrink-0 text-ui-17 font-bold text-ink">Board</h2>
-        <span className="text-right text-ui-12 text-muted lg:hidden">swipe →</span>
-      </div>
-      <div
-        id="board"
-        tabIndex={0}
-        aria-label="Pipeline columns"
-        className="scroll-x mt-2 flex min-w-0 gap-2.5 overflow-x-auto px-4 pb-1"
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-          const node = event.currentTarget;
-          const column = node.querySelector("section");
-          const gap = parseFloat(getComputedStyle(node).columnGap || "0") || 0;
-          const distance = (column?.getBoundingClientRect().width ?? 150) + gap;
-          node.scrollBy({ left: event.key === "ArrowRight" ? distance : -distance });
-          event.preventDefault();
-        }}
-      >
-        {pipeline.columns.map((column) => (
-          <section key={column.name} aria-label={column.name} className="w-[150px] shrink-0 rounded-2xl border border-line bg-white/60 p-2.5 dark:bg-surface">
-            <header className="mb-2 flex items-center justify-between text-ui-12 font-bold">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: column.dot }} />
-                {column.name}
-              </span>
-              <span className="font-medium text-muted">{column.total}</span>
-            </header>
-            {column.cards.map((card) => {
-              if (card.startsWith("Globex")) {
-                const selected = overlayOn && selectedId === jobDetail.id;
-                const className = `card mb-1.5 block w-full p-2.5 text-left text-ui-12 font-semibold${
-                  overlayOn ? " min-h-11 text-ink hover:text-ink focus:text-ink" : ""
-                }${selected ? " row-selected" : ""}`;
-                return (
-                  <Link key={card} href="/jobs/globex" data-job="globex" className={className} style={{ borderRadius: 12 }}>
-                    {card}
-                  </Link>
-                );
-              }
-              return (
-                <p key={card} className="card mb-1.5 w-full p-2.5 text-left text-ui-12 font-semibold" style={{ borderRadius: 12 }}>
-                  {card}
-                </p>
-              );
-            })}
-          </section>
-        ))}
-      </div>
-      <div id="matches" className="mt-5 px-5">
-        <h2 className="text-ui-17 font-bold text-ink">Top matches</h2>
-      </div>
-      <ul className="mt-2.5 space-y-2.5 px-4">
-        {pipeline.matches.map((match) => (
-          <li key={match.id} className="card p-4">
-            <div className="flex items-start gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-ink text-ui-16 font-bold text-page">{match.initial}</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-ui-15 font-bold">{match.title}</p>
-                <p className="text-ui-12 text-muted">{match.meta}</p>
-              </div>
-              <p className="text-right">
-                <span className={`text-ui-20 font-extrabold tabular-nums ${match.scoreClass}`}>{match.score}</span>
-                <span className="block text-ui-10 text-muted">/10 fit</span>
-              </p>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {match.tags.map((tag) => (
-                <span
-                  key={tag.label}
-                  className={`rounded-lg px-2 py-1 text-ui-11 font-medium ${tag.tint ? "bg-jobs/10 text-support-linkBlue" : "bg-page text-muted"}`}
-                >
-                  {tag.label}
-                </span>
-              ))}
-            </div>
-          </li>
-        ))}
-      </ul>
     </>
   );
 }

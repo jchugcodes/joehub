@@ -83,6 +83,27 @@ export function deleteJob(list, id) {
   return { status: 200, body: { deleted: true, id }, jobs: current.filter((item) => item.id !== id) };
 }
 
+/**
+ * JF: the jobs a search and the filters leave. Every word typed must appear in the company or the title
+ * (any case); stage and outcome are exact. outcome "open" means no outcome yet. Empty values filter nothing.
+ */
+export function filterJobs(list, { query = "", stage = "", outcome = "" } = {}) {
+  const items = Array.isArray(list) ? list : [];
+  const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter((job) => {
+    if (stage && job.stage !== stage) return false;
+    if (outcome === "open" ? job.outcome : outcome && job.outcome !== outcome) return false;
+    const haystack = `${job.company || ""} ${job.title || ""}`.toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  });
+}
+
+/** One count per stage, in pipeline order. */
+export function countByStage(list) {
+  const items = Array.isArray(list) ? list : [];
+  return JOB_STAGES.map((stage) => ({ stage, count: items.filter((job) => job.stage === stage).length }));
+}
+
 /** The memory store used by dev, preview without Upstash, and unit tests. Starts empty. */
 export function installMemoryJobs(store) {
   let jobs = [];
