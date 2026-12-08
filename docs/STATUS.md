@@ -19,11 +19,12 @@ Last updated: Dec 8, 2026
 
 Batch 8 done Dec 8 (Jobs, still hidden): add, edit, delete, stages and outcomes (#118, own `jobs_docs` table behind `JOEHUB_BACKEND_JOBS`); board and searchable list (#119). Also fixed: debt terms can be entered by hand (#117); an impossible income date answers 400 (#118).
 
-Batch 9 approved Dec 8: 1) JE job detail on real data (`/jobs/[id]`: description, link, pay, location, arrangement, fit, notes, questions, blockers), replacing the `/jobs/globex` fixture. In review. Still open in JE: interested, pass or save, and ask Scout (they belong with JB and the Scout write path); next in the batch: JG dated history per job (only recorded events); then JH recruiter contacts and messages. Then: turn Jobs on (Joe's call), Scout's write path, and the Turso cutover once Joe creates the database.
+Batch 9 approved Dec 8: 1) JE job detail on real data merged (#120): `/jobs/[id]` with description, link, pay, location, arrangement, fit, notes, questions and blockers. Still open in JE: interested, pass or save, and ask Scout (they belong with JB and the Scout write path). 2) JG dated history and JH recruiter contacts and messages are in review (one PR, Jobs still hidden): the server records created and stage/outcome changes, Joe can add and delete his own dated events, and contacts and messages live on the job doc (changed through PATCH ops, no new routes). Then: turn Jobs on (Joe's call), Scout's write path, and the Turso cutover once Joe creates the database.
 
 ## Open issues and feedback
 
 - Dec 8, bug (Joe): no way to enter a rate, minimum or due date on debts. Fixed in PR #117.
+- From JG: jobs made before JG have no history, so the page says "History starts here" until the first stage change or event. Deleting a message keeps its history line; deleting a contact keeps their messages without a name. On Upstash a job's writes are one whole-list SET, so two writes at the same instant can lose one (one user).
 - From JC: jobs live in their own `jobs_docs` table, not the old Notion-shaped `applications` table; Scout's writes will need mapping to it.
 - From SD: on Upstash two spends at the same instant can lose one (same pattern as income; one user). Edit changes a set-aside's name and amount only.
 - From BB: on Upstash, Mark paid writes the bill and the Owed balance as two writes; a failure between them can leave one changed. Turso fixes this with one transaction.

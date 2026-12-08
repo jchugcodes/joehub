@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ExtraConfirm, ExtraSheet, JobContacts, JobHistory, JobMessages, useExtras } from "./JobExtras";
 import { Icon } from "./Icon";
 import { arrangementName, fitName, JobEditor, outcomeName, stageName, useJobs, type Job } from "./JobsData";
 import { Block, Card, TextLine } from "./Skeleton";
@@ -85,7 +86,9 @@ export function JobDetail({ id }: { id: string }) {
   const [wide, setWide] = useState(false);
   const seen = useRef(false);
   const job: Job | null = state.jobs ? state.jobs.find((item) => item.id === id) || null : null;
+  const extras = useExtras(job, state.replaceJob);
   const editorOpen = state.mode !== "";
+  const extraOpen = extras.sheet !== null;
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -94,6 +97,12 @@ export function JobDetail({ id }: { id: string }) {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, []);
+
+  // One side panel at a time: opening an add or edit sheet for history, contacts or messages closes the job editor.
+  const closeEditor = state.close;
+  useEffect(() => {
+    if (extraOpen && editorOpen) closeEditor();
+  }, [extraOpen, editorOpen, closeEditor]);
 
   // A job that was here and is gone was just deleted from this page: go back to the pipeline.
   useEffect(() => {
@@ -129,7 +138,7 @@ export function JobDetail({ id }: { id: string }) {
               {job.company}
             </p>
           </div>
-          <button type="button" data-edit-job="" onClick={() => state.openEdit(job)} className="inline-flex min-h-11 shrink-0 items-center px-1 text-body font-medium text-accent">
+          <button type="button" data-edit-job="" onClick={() => { extras.close(); state.openEdit(job); }} className="inline-flex min-h-11 shrink-0 items-center px-1 text-body font-medium text-accent">
             Edit
           </button>
         </div>
@@ -228,20 +237,27 @@ export function JobDetail({ id }: { id: string }) {
             </p>
           )}
         </section>
+
+        <JobHistory job={job} extras={extras} />
+        <JobContacts job={job} extras={extras} />
+        <JobMessages job={job} extras={extras} />
       </div>
     );
   }
 
   return (
     <div className="min-w-0 pb-6" data-layout={wide ? "panel" : "sheet"} data-job-phase={phase}>
-      <div className={wide && editorOpen ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+      <div className={wide && (editorOpen || extraOpen) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
         <div className="min-w-0 flex-1">
           {header}
           {body}
         </div>
         {wide && editorOpen ? <JobEditor state={state} wide /> : null}
+        {wide && job && extraOpen ? <ExtraSheet key={`${extras.sheet?.kind}-${extras.sheet && "id" in extras.sheet ? extras.sheet.id : ""}`} job={job} extras={extras} wide /> : null}
       </div>
       {!wide && editorOpen ? <JobEditor state={state} wide={false} /> : null}
+      {!wide && job && extraOpen ? <ExtraSheet key={`${extras.sheet?.kind}-${extras.sheet && "id" in extras.sheet ? extras.sheet.id : ""}`} job={job} extras={extras} wide={false} /> : null}
+      <ExtraConfirm extras={extras} />
     </div>
   );
 }
