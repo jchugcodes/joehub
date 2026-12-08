@@ -7,7 +7,7 @@ import { investmentsSnapshot } from "./investments.mjs";
 import { headlineMetrics, planDailyBalance } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
-import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside } from "./set-asides.mjs";
+import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 
 export const PLAN_CENTS = 420_400;
@@ -2483,8 +2483,10 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     return { status: result.status, body: result.body };
   };
   store.financePatchIncome = async (id, body, now = Date.now()) => {
+    const before = income.find((item) => item.id === id);
     const result = patchIncome(income, manualAccounts, id, body, now);
     income = result.income;
+    if (result.status === 200) setAsides = rebaseForIncomeEdit(setAsides, before, income.find((item) => item.id === id), now);
     return { status: result.status, body: result.body };
   };
   store.financeDeleteIncome = async (id, now = Date.now()) => {

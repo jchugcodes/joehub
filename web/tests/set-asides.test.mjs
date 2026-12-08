@@ -12,7 +12,7 @@ import {
 } from "../lib/api.mjs";
 import { createLimiter } from "../lib/ratelimit.mjs";
 import { seal } from "../lib/sessions.mjs";
-import { createSetAside, deleteSetAside, earnedCents, freezeForIncome, heldCents, paydaysBetween, patchSetAside, setAsideSnapshot, setAsideTotals } from "../lib/set-asides.mjs";
+import { createSetAside, deleteSetAside, earnedCents, freezeForIncome, heldCents, paydaysBetween, patchSetAside, rebaseForIncomeEdit, setAsideSnapshot, setAsideTotals } from "../lib/set-asides.mjs";
 import { createRuntime } from "../lib/store.mjs";
 import { createUpstashStore } from "../lib/store-upstash.mjs";
 import { migrateLibsql } from "../scripts/libsql-migrate.mjs";
@@ -69,16 +69,63 @@ test("held amount: today a payday, a start date after today, biweekly and monthl
   assert.equal(heldCents(monthly, MONTHLY, "2026-11-30"), 55_000);
 });
 
-test("used beyond what was held floors at 0, and the next paydays pay it back", () => {
-  const item = make();
-  const spent = patchSetAside([item], INCOME, item.id, { spendCents: 25_000 }, NOW);
-  assert.equal(spent.status, 200, "spending more than is held is allowed");
-  assert.equal(spent.body.heldCents, 0);
-  assert.equal(spent.body.usedCents, 25_000);
-  const row = spent.setAsides[0];
+test("used beyond what was earned floors at 0, and the next paydays pay it back", () => {
+  // A stored row whose used total is past what was earned (it cannot be spent into, but the math must still hold).
+  const row = { ...make(), usedCents: 25_000 };
+  assert.equal(heldCents(row, BIWEEKLY, "2026-11-20"), 0);
   assert.equal(heldCents(row, BIWEEKLY, "2026-12-04"), 5_000, "30,000 earned by Dec 4, 25,000 used");
   assert.equal(heldCents(row, BIWEEKLY, "2026-12-03"), 0);
   assert.equal(earnedCents(row, BIWEEKLY, "2026-11-20"), 20_000);
+});
+
+test("a spend is capped at what is held: equal is accepted, one more is refused, and nothing is saved", () => {
+  const item = make();
+  const over = patchSetAside([item], INCOME, item.id, { spendCents: 20_001 }, NOW);
+  assert.equal(over.status, 400);
+  assert.equal(over.body.field, "spendCents");
+  assert.equal(over.body.detail, "That is more than is set aside ($200)");
+  assert.deepEqual(over.setAsides, [item], "nothing saved on a refusal");
+  assert.equal(patchSetAside([item], INCOME, item.id, { spendCents: 20_000, name: "Renamed (example)" }, NOW).setAsides[0].name, "Renamed (example)");
+  const exact = patchSetAside([item], INCOME, item.id, { spendCents: 20_000 }, NOW);
+  assert.equal(exact.status, 200);
+  assert.deepEqual([exact.body.heldCents, exact.body.usedCents], [0, 20_000]);
+  const again = patchSetAside(exact.setAsides, INCOME, item.id, { spendCents: 1 }, NOW);
+  assert.equal(again.status, 400);
+  assert.equal(again.body.detail, "That is more than is set aside ($0)");
+  const cents = patchSetAside([{ ...item, usedCents: 17_550 }], INCOME, item.id, { spendCents: 2_451 }, NOW);
+  assert.equal(cents.body.detail, "That is more than is set aside ($24.50)");
+  // A mixed body that overspends changes nothing, not even the name.
+  assert.equal(patchSetAside([item], INCOME, item.id, { name: "Nope (example)", spendCents: 99_999 }, NOW).status, 400);
+  // Undo is unaffected.
+  assert.equal(patchSetAside(exact.setAsides, INCOME, item.id, { spendCents: -20_000 }, NOW).body.heldCents, 20_000);
+});
+
+test("changing an income's repeat or date keeps what its set-asides held, then grows on the new schedule", () => {
+  const item = make();
+  const other = createSetAside([item], INCOME, { name: "Fund (example)", perPaydayCents: 100, incomeId: "inc-mo", startDate: "2026-11-01" }, NOW, 2).setAsides;
+  const weekly = { ...BIWEEKLY, recurrence: "weekly" };
+  const edited = rebaseForIncomeEdit(other, BIWEEKLY, weekly, at("2026-11-27"));
+  const row = edited.find((entry) => entry.id === item.id);
+  assert.equal(heldCents(row, weekly, "2026-11-27"), 20_000, "Nov 6 and Nov 20 held, and nothing moves at the edit");
+  assert.equal(row.carriedCents, 20_000);
+  assert.equal(row.periodStart, "2026-11-28", "the new schedule counts from tomorrow");
+  assert.equal(heldCents(row, weekly, "2026-11-26"), 20_000, "held is the same the day before");
+  assert.equal(heldCents(row, weekly, "2026-12-04"), 30_000, "weekly from here: Nov 27 and Dec 4");
+  assert.equal(heldCents(row, weekly, "2026-12-11"), 40_000);
+  assert.equal(edited.find((entry) => entry.incomeId === "inc-mo"), other[1], "another income's set-aside is untouched");
+  // Held right after the edit equals held right before it, with spending in the mix.
+  const spent = patchSetAside([item], INCOME, item.id, { spendCents: 5_000 }, NOW).setAsides;
+  const before = heldCents(spent[0], BIWEEKLY, "2026-11-27");
+  const monthly = { ...BIWEEKLY, recurrence: "monthly", nextDate: "2026-11-30" };
+  const moved = rebaseForIncomeEdit(spent, BIWEEKLY, monthly, at("2026-11-27"));
+  assert.equal(heldCents(moved[0], monthly, "2026-11-27"), before, "unchanged by the move itself");
+  assert.equal(heldCents(moved[0], monthly, "2026-11-30"), before + 10_000, "then Nov 30 on the new date");
+  // An amount-only income edit changes nothing, and neither does a missing set-aside list.
+  assert.equal(rebaseForIncomeEdit(other, BIWEEKLY, { ...BIWEEKLY, amountCents: 1 }, NOW), other);
+  assert.equal(rebaseForIncomeEdit(undefined, BIWEEKLY, weekly, NOW), undefined);
+  // A frozen set-aside is left alone.
+  const frozen = freezeForIncome([item], BIWEEKLY, NOW);
+  assert.equal(rebaseForIncomeEdit(frozen, BIWEEKLY, weekly, NOW), frozen);
 });
 
 test("spent from it raises used, and Undo puts it back", () => {
@@ -265,6 +312,16 @@ async function journey(store, label) {
   assert.equal((await store.financePatchSetAside("sa-missing", { name: "x" }, NOW)).status, 404, label);
   const after = (await store.financeSetAsideRows()).setAsides[0];
   assert.deepEqual([after.usedCents, after.carriedCents, after.periodStart, after.perPaydayCents], [4_000, 20_000, "2026-11-27", 30_000], label);
+
+  // An income repeat change keeps what the set-aside held, in the same write, then grows on the new schedule.
+  const heldAt = async (ymd) => setAsideSnapshot((await store.financeSetAsideRows()).setAsides, (await store.financeSetAsideRows()).income, [], at(ymd)).setAsides[0].heldCents;
+  const beforeEdit = await heldAt("2026-11-27");
+  assert.equal((await store.financePatchIncome(pay.body.id, { amountCents: 260_000 }, at("2026-11-27"))).status, 200, label);
+  assert.equal((await store.financeSetAsideRows()).setAsides[0].periodStart, "2026-11-27", `${label}: an amount-only income edit changes nothing`);
+  assert.equal((await store.financePatchIncome(pay.body.id, { recurrence: "weekly" }, at("2026-11-27"))).status, 200, label);
+  assert.equal(await heldAt("2026-11-27"), beforeEdit, `${label}: held is the same right after a cadence change`);
+  assert.equal(await heldAt("2026-12-04"), beforeEdit + 30_000, `${label}: then it grows on the new schedule`);
+  assert.equal((await store.financePatchIncome(pay.body.id, { recurrence: "biweekly" }, at("2026-11-27"))).status, 200, label);
 
   // Other finance writes must not drop the list.
   await store.financeCreateBill({ name: "Power (example)", amountCents: 1_000, dueDate: "2026-11-28", recurrence: "monthly", accountId: "acct-checking", category: "utilities" }, NOW);

@@ -24,7 +24,7 @@ import {
 } from "./finance.mjs";
 import { parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, patchIncome } from "./income.mjs";
-import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside } from "./set-asides.mjs";
+import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { createBill, deleteBill, importLedgerTransaction, patchBill, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { loadFinanceRaw, writeFinanceBundle } from "./finance-box.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -237,9 +237,12 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
     async financePatchIncome(id, body, now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
-        const result = patchIncome(Array.isArray(raw.income) ? raw.income : [], raw.accounts, id, body, now);
+        const list = Array.isArray(raw.income) ? raw.income : [];
+        const result = patchIncome(list, raw.accounts, id, body, now);
         if (result.status === 200) {
           raw.income = result.income;
+          // AC/SD: the set-asides that follow it keep what they held, in the same transaction.
+          raw.setAsides = rebaseForIncomeEdit(raw.setAsides, list.find((item) => item.id === id), result.income.find((item) => item.id === id), now);
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };

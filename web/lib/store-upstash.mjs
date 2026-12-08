@@ -4,7 +4,7 @@ import { investmentsSnapshot } from "./investments.mjs";
 import { withHeadline } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
-import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside } from "./set-asides.mjs";
+import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -1055,8 +1055,15 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financePatchIncome(id, body, now = Date.now()) {
       await ensureFinance();
-      const result = patchIncome((await readJson(k("joehub:finance:income"))) || [], await listManualAccounts(), id, body, now);
-      if (result.status === 200) await command(["SET", k("joehub:finance:income"), JSON.stringify(result.income)]);
+      const existing = (await readJson(k("joehub:finance:income"))) || [];
+      const result = patchIncome(existing, await listManualAccounts(), id, body, now);
+      if (result.status === 200) {
+        // AC/SD: rebase the set-asides that follow it first, like a delete.
+        const saved = (await readJson(k("joehub:finance:set-asides"))) || [];
+        const rebased = rebaseForIncomeEdit(saved, existing.find((item) => item.id === id), result.income.find((item) => item.id === id), now);
+        if (rebased !== saved) await command(["SET", k("joehub:finance:set-asides"), JSON.stringify(rebased)]);
+        await command(["SET", k("joehub:finance:income"), JSON.stringify(result.income)]);
+      }
       return { status: result.status, body: result.body };
     },
     async financeDeleteIncome(id, now = Date.now()) {

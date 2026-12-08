@@ -90,6 +90,12 @@ export function heldCents(item, incomeItem, today) {
   return Math.max(0, earnedCents(item, incomeItem, today) - used);
 }
 
+function fmt(cents) {
+  const text = cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100);
+  const [whole, frac] = text.split(".");
+  return `$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${frac ? `.${frac}` : ""}`;
+}
+
 function readName(source, fallback) {
   const name = String(source.name != null ? source.name : fallback.name || "").trim();
   if (!name) return fail("Name required.", "name");
@@ -206,6 +212,8 @@ export function patchSetAside(list, incomeList, id, body, now = Date.now()) {
   if ("spendCents" in source) {
     const delta = source.spendCents;
     if (!Number.isSafeInteger(delta) || delta === 0 || Math.abs(delta) > MAX_CENTS) return refuse("Enter a valid amount.", "spendCents");
+    const held = heldCents(item, incomeItem, today);
+    if (delta > held) return refuse(`That is more than is set aside (${fmt(held)})`, "spendCents");
     const used = (Number.isSafeInteger(item.usedCents) ? item.usedCents : 0) + delta;
     if (used < 0) return refuse("That is more than was spent.", "spendCents");
     if (used > MAX_CENTS) return refuse("Enter a valid amount.", "spendCents");
@@ -230,4 +238,22 @@ export function freezeForIncome(list, incomeItem, now = Date.now()) {
   if (!incomeItem || !current.some((item) => item.incomeId === incomeItem.id && !item.incomeRemoved)) return current;
   const today = detroitYmd(now);
   return current.map((item) => (item.incomeId === incomeItem.id && !item.incomeRemoved ? { ...item, carriedCents: earnedCents(item, incomeItem, today), periodStart: today, incomeRemoved: true, updatedAt: now } : item));
+}
+
+/**
+ * The income's date or repeat changed: each set-aside that follows it keeps what it earned through today on the old
+ * schedule and counts the new schedule from tomorrow, so what it holds does not move at the edit. An amount-only income
+ * edit changes nothing.
+ */
+export function rebaseForIncomeEdit(list, before, after, now = Date.now()) {
+  if (!Array.isArray(list) || !before || !after || (before.recurrence === after.recurrence && before.nextDate === after.nextDate)) return list;
+  if (!list.some((item) => item.incomeId === before.id && !item.incomeRemoved)) return list;
+  const today = detroitYmd(now);
+  const tomorrow = addDays(today, 1);
+  return list.map((item) => {
+    if (item.incomeId !== before.id || item.incomeRemoved) return item;
+    const carried = Number.isSafeInteger(item.carriedCents) ? item.carriedCents : 0;
+    const earned = item.periodStart <= today ? item.perPaydayCents * paydaysBetween(before, item.periodStart, today) : 0;
+    return { ...item, carriedCents: carried + earned, periodStart: item.periodStart > today ? item.periodStart : tomorrow, updatedAt: now };
+  });
 }
