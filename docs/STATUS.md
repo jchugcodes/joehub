@@ -10,20 +10,18 @@ Last updated: Dec 8, 2026
 
 ## Just shipped (Dec 7–8)
 
-- Batch 6 so far: VE Archer write path (#113): `POST /api/ingest/investments` replaces the whole snapshot with Archer's bot token, strict validation, all three stores; the page stays hidden. Usable once Turso exists and Joe mints Archer's token (`ingest-token.mjs --principal archer`).
-- Batch 5: SA Debts in Accounts (#110), BB installments and simple schedules on Bills (#111: every 2 weeks, ends after N or on a date, Mark paid lowers a linked Owed debt), SB payoff plans (#112: Minimums, Avalanche, Snowball with debt-free month and interest; needs rates and minimums on loans and cards).
-- Batch 4: FI swipe polish (#108), Investments hidden (#109).
-- Batch 3: FG forecast (#105), FH CSV export (#106), FG-2 recurring income (#107).
-- Batch 2: FE search (#102), FF compare periods (#103), FI swipe review (#104).
+- Batch 7: BC renew or cancel plans on bills (#115); AC + SD set aside per payday with Available to spend on Overview (#116, `?panel=setaside`; overspending is refused; an income schedule edit keeps what was held).
+- Batch 6: Archer write path (#113; usable once Turso exists and Joe mints Archer's token with `ingest-token.mjs --principal archer`); follow-ups (#114: investments Not live after 7 days, plan after 45; unused debts route removed; cutover scripts carry income, investments and set-asides).
+- Batch 5: Debts in Accounts (#110), installments on Bills (#111), payoff plans (#112).
+- Earlier: batch 4 (#108-#109), batch 3 (#105-#107), batch 2 (#102-#104).
 
 ## Up next
 
-Batch 6 done Dec 8: Archer write path (#113); follow-ups (#114: investments go Not live after 7 days, the plan after 45, history never; unused debts route removed; cutover scripts carry income and investments, and a repeat import replaces stored blobs). Still open from it: the Upstash installment write order (Turso fixes it).
-
-Batch 7: BC renewal and cancellation intentions on bills merged (#115). AC + SD set aside per payday, with available vs set aside on Overview (`?panel=setaside`), are in review. FL (income vs spent chart) already exists as `IncomeSpent.tsx`, so it is out of the batch. After that: Jobs (JB-JH), or the Turso cutover once Joe creates the database.
+Proposed batch 8 (waiting on Joe's OK): 1) Jobs JC add, edit and delete plus JD stages and outcomes on real storage, still hidden; 2) Jobs JF board and searchable list; 3) small fix: an impossible income date (month 13) answers 503 instead of 400. Turning Jobs on stays Joe's call. The Turso cutover needs Joe to create the database.
 
 ## Open issues and feedback
 
+- From SD: on Upstash two spends at the same instant can lose one (same pattern as income; one user). Edit changes a set-aside's name and amount only.
 - From BB: on Upstash, Mark paid writes the bill and the Owed balance as two writes; a failure between them can leave one changed. Turso fixes this with one transaction.
 - From SA: the flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.
 - Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
