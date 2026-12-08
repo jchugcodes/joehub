@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { billMoney } from "../lib/bills.mjs";
-import { billDay, billDone, billLine, billsView, cadence, endLabel, nextAutopay, nextLine } from "../lib/bills-view.mjs";
+import { billDay, billDone, billLine, billsView, cadence, endLabel, nextAutopay, nextLine, planLabel } from "../lib/bills-view.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { BillsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
@@ -27,6 +27,9 @@ type Bill = {
   endsOn?: string | null;
   owedId?: string | null;
   owedName?: string;
+  plan?: "renew" | "cancel" | null;
+  planBy?: string | null;
+  planNote?: string;
   category: string | null;
   categoryName: string;
   accountId: string;
@@ -41,6 +44,7 @@ type Bill = {
 type AccountOption = { id: string; name: string };
 type Snapshot = { updatedAt: string | null; empty?: boolean; today?: string; bills: Bill[]; accounts: AccountOption[]; owed?: AccountOption[] };
 type EndsMode = "never" | "after" | "on";
+type Plan = "" | "renew" | "cancel";
 
 const REPEATS = [
   { id: "monthly", name: "Monthly" },
@@ -48,6 +52,12 @@ const REPEATS = [
   { id: "biweekly", name: "Every 2 weeks" },
   { id: "yearly", name: "Yearly" },
 ] as const;
+const PLANS: { id: Plan; name: string }[] = [
+  { id: "", name: "None" },
+  { id: "renew", name: "Renew" },
+  { id: "cancel", name: "Cancel" },
+];
+const PLAN_NOTE_MAX = 140;
 const ENDS: { id: EndsMode; name: string }[] = [
   { id: "never", name: "Never" },
   { id: "after", name: "After N payments" },
@@ -144,6 +154,9 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const [endsAfter, setEndsAfter] = useState("");
   const [endsOn, setEndsOn] = useState("");
   const [owedId, setOwedId] = useState("");
+  const [plan, setPlan] = useState<Plan>("");
+  const [planBy, setPlanBy] = useState("");
+  const [planNote, setPlanNote] = useState("");
   const idem = useRef("");
   const savingRef = useRef(false);
   const backTimer = useRef<number | null>(null);
@@ -326,6 +339,9 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     setEndsAfter("");
     setEndsOn("");
     setOwedId("");
+    setPlan("");
+    setPlanBy("");
+    setPlanNote("");
     setError("");
     setConfirming(false);
     setMode("add");
@@ -346,6 +362,9 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     setEndsAfter(Number.isInteger(bill.endsAfter) ? String(bill.endsAfter) : "");
     setEndsOn(bill.endsOn || "");
     setOwedId(bill.owedId || "");
+    setPlan(bill.plan || "");
+    setPlanBy(bill.planBy || "");
+    setPlanNote(bill.planNote || "");
     setError("");
     setConfirming(false);
     window.setTimeout(() => setMode("edit"), 0);
@@ -416,6 +435,14 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       }
       ends = { endsAfter: null, endsOn };
     }
+    if (plan && !/^(\d{4}-\d{2}-\d{2})?$/.test(planBy)) {
+      setError("Enter a valid date.");
+      return;
+    }
+    if (planNote.trim().length > PLAN_NOTE_MAX) {
+      setError("Keep the note to 140 characters.");
+      return;
+    }
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
@@ -429,6 +456,10 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
       accountId,
       ...ends,
       owedId: owedId || null,
+      // Tracking only: a blank plan clears all three.
+      plan: plan || null,
+      planBy: plan ? planBy || null : null,
+      planNote: plan ? planNote.trim() || null : null,
     };
     const response = await fetch(clockQuery(editing ? `/api/finance/bills/${selected.id}` : "/api/finance/bills"), {
       method: editing ? "PATCH" : "POST",
@@ -643,6 +674,56 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           </button>
         ))}
       </div>
+      <p className="mb-2 mt-4 text-body">Plan</p>
+      <div className="mb-3 flex flex-wrap gap-2" data-field="plan">
+        {PLANS.map((item) => (
+          <button
+            key={item.id || "none"}
+            type="button"
+            aria-pressed={plan === item.id}
+            onClick={() => {
+              setPlan(item.id);
+              setError("");
+            }}
+            className={`inline-flex min-h-11 items-center rounded-full border px-4 text-body font-medium ${plan === item.id ? "border-ink bg-ink text-page" : "border-line text-muted"}`}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
+      {plan ? (
+        <div className="grid gap-3" data-field="plan-details">
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-body">By (optional)</span>
+            <input
+              type="date"
+              value={planBy}
+              onChange={(event) => {
+                setPlanBy(event.target.value);
+                setError("");
+              }}
+              aria-label="Plan by"
+              className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+            />
+          </label>
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-body">Note (optional)</span>
+            <input
+              value={planNote}
+              onChange={(event) => {
+                setPlanNote(event.target.value);
+                setError("");
+              }}
+              maxLength={PLAN_NOTE_MAX}
+              aria-label="Plan note"
+              placeholder="Why, or what to check first"
+              autoComplete="off"
+              className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+            />
+          </label>
+          <p className="text-meta text-muted">Just a reminder. Nothing is cancelled, paid or sent for you.</p>
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-3 text-body text-warn">
           {error}
@@ -696,6 +777,11 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
             <span className="truncate">{selected.owedName}</span>
           </FactRow>
         ) : null}
+        {planLabel(selected, today) ? (
+          <FactRow icon="clock" label="Plan" fact="plan">
+            <span className={`truncate ${planLabel(selected, today)?.overdue ? "text-warn" : ""}`}>{planLabel(selected, today)?.text}</span>
+          </FactRow>
+        ) : null}
         <FactRow icon="hash" label="Category" fact="category">
           <span className="truncate">{categoryLabel(selected)}</span>
         </FactRow>
@@ -703,6 +789,11 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           <span className="truncate">{selected.accountName || "—"}</span>
         </FactRow>
       </FieldGroup>
+      {selected.plan && selected.planNote ? (
+        <p className="mt-3 break-words text-meta text-muted" data-plan-note="">
+          {selected.planNote}
+        </p>
+      ) : null}
       {isInstallment(selected) && (selected.paid || !billDone(selected, today)) ? (
         <button
           type="button"
@@ -759,6 +850,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   // One kind of row: name and amount, one muted line, chevron. The whole row opens the bill's panel.
   function billRow(bill: Bill, next: string | null) {
     const current = bill.id === selectedId;
+    const plan = planLabel(bill, today);
     return (
       <li key={bill.id} className={`border-b border-line ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}>
         <Link
@@ -776,6 +868,11 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
             <span className="mt-0.5 block truncate text-meta text-muted" data-bill-line="">
               {billLine(bill, next, today, categoryLabel(bill))}
             </span>
+            {plan ? (
+              <span className={`mt-0.5 block truncate text-meta ${plan.overdue ? "text-warn" : "text-muted"}`} data-bill-plan={plan.overdue ? "overdue" : "set"}>
+                {plan.text}
+              </span>
+            ) : null}
           </span>
           <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
         </Link>

@@ -6,6 +6,8 @@ const GROUPS = ["Overdue", "This week", "Later"];
 const RECURRENCES = new Set(["monthly", "weekly", "biweekly", "yearly"]);
 const LIABILITY = new Set(["credit card", "loan", "installment", "student", "owed"]);
 const STOPWORDS = new Set(["example", "the", "pos", "debit", "card", "payment", "purchase", "ach", "visa", "mastercard"]);
+const PLANS = new Set(["renew", "cancel"]);
+const PLAN_NOTE_MAX = 140;
 const BILL_ID = /^bill-[A-Za-z0-9._:-]{1,70}$/;
 const CHECKING = "acct-checking";
 const SNAPSHOT_AT = Date.parse("2026-11-11T11:42:00.000Z");
@@ -216,6 +218,9 @@ function presentBill(bill, rows, accounts, today) {
     endsAfter: Number.isInteger(bill.endsAfter) ? bill.endsAfter : null,
     endsOn: bill.endsOn || null,
     owedId: bill.owedId || null,
+    plan: PLANS.has(bill.plan) ? bill.plan : null,
+    planBy: PLANS.has(bill.plan) && realDate(bill.planBy) ? bill.planBy : null,
+    planNote: PLANS.has(bill.plan) && typeof bill.planNote === "string" ? bill.planNote : "",
     owedName: bill.owedId ? accounts.find((item) => item.id === bill.owedId)?.name || "" : "",
     category: bill.category,
     categoryName: bill.category ? CATEGORY_NAMES[bill.category] || "Uncategorized" : "Uncategorized",
@@ -320,6 +325,30 @@ function readBill(body, accounts, fallback = {}, categories = null) {
     else if (source.owedId !== fallback.owedId && !accounts.some((item) => item.id === source.owedId && item.type === "owed" && !item.closed)) return fail("Choose an owed item.", "owedId");
     else owedId = source.owedId;
   }
+  // BC: a renewal or cancellation intention. Tracking only: nothing reads these fields but the Bills screen.
+  // Leaving them out keeps what is saved; a blank plan clears all three.
+  let plan = PLANS.has(fallback.plan) ? fallback.plan : null;
+  let planBy = plan ? fallback.planBy ?? null : null;
+  let planNote = plan ? fallback.planNote ?? "" : "";
+  if (touched("plan")) {
+    if (blank(source.plan)) {
+      plan = null;
+      planBy = null;
+      planNote = "";
+    } else if (!PLANS.has(source.plan)) return fail("Choose renew or cancel.", "plan");
+    else plan = source.plan;
+  }
+  if (touched("planBy")) {
+    if (blank(source.planBy)) planBy = null;
+    else if (!realDate(source.planBy)) return fail("Enter a valid date.", "planBy");
+    else planBy = source.planBy;
+  }
+  if (touched("planNote")) {
+    if (blank(source.planNote)) planNote = "";
+    else if (typeof source.planNote !== "string" || source.planNote.trim().length > PLAN_NOTE_MAX) return fail("Keep the note to 140 characters.", "planNote");
+    else planNote = source.planNote.trim();
+  }
+  if (!plan && (planBy || planNote)) return fail("Choose renew or cancel first.", "plan");
   return {
     ok: true,
     draft: {
@@ -332,6 +361,7 @@ function readBill(body, accounts, fallback = {}, categories = null) {
       ...(endsAfter != null ? { endsAfter } : {}),
       ...(endsOn != null ? { endsOn } : {}),
       ...(owedId != null ? { owedId } : {}),
+      ...(plan ? { plan, ...(planBy ? { planBy } : {}), ...(planNote ? { planNote } : {}) } : {}),
     },
   };
 }
@@ -392,7 +422,7 @@ export function patchBill(bills, rows, accounts, id, body, now = Date.now(), cat
       return row;
     });
   }
-  const { endsAfter: _a, endsOn: _o, owedId: _w, ...kept } = current;
+  const { endsAfter: _a, endsOn: _o, owedId: _w, plan: _p, planBy: _pb, planNote: _pn, ...kept } = current;
   const next = { ...kept, ...parsed.draft, updatedAt: now };
   if (next.owedId !== current.owedId) delete next.owedApplied;
   const copy = bills.slice();
