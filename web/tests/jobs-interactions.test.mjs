@@ -87,8 +87,9 @@ async function withPage(path, width, height, run) {
   await send("Page.enable");
   await send("Network.enable");
   await send("Network.setCookie", { name: "joehub_session", value: session, url: `${base()}/`, httpOnly: true });
-  await send("Page.navigate", { url: `${base()}${path}` });
+  // Size the tab before loading so the page never lays out at the browser's default width first.
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+  await send("Page.navigate", { url: `${base()}${path}` });
   try {
     return await run(send);
   } finally {
