@@ -18,17 +18,17 @@ Last updated: Dec 8, 2026
 
 ## Up next
 
-Batch 6 (approved Dec 8): 1) Archer's write path (merged #113); 2) loosen the Investments "Not live" rule for monthly data; 3) small finance follow-ups (Upstash installment write order, remove the unused `/api/finance/debts`, finance-import carries `income`). Turso cutover needs Joe's account.
+Batch 6 (approved Dec 8): 1) Archer's write path (merged #113); 2) loosen the Investments "Not live" rule for monthly data (in review: 7 days for figures, 45 for the plan, never for history); 3) small finance follow-ups (Upstash installment write order still to do; the unused `/api/finance/debts` removal and finance-import carrying `income` and `investments` are in review). Turso cutover needs Joe's account.
 
 ## Open issues and feedback
 
 - From BB: on Upstash, Mark paid writes the bill and the Owed balance as two writes; a failure between them can leave one changed. Turso fixes this with one transaction.
-- From SA: `/api/finance/debts` is unused and can go. The flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.
+- From SA: the flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.
 - Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
 - From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
-- From FG-2: the Turso cutover must also copy the Upstash `joehub:finance:income` key (one JSON list) into `finance_blobs` as `income`, or entered paychecks are lost. Libsql already stores it there.
+- From FG-2: the finance export, transform, import and verify scripts now carry the Upstash `joehub:finance:income` key into `finance_blobs` as `income` (in review), so the cutover needs no extra step for it.
 
-- From Investments: the Turso cutover must also copy the Upstash `joehub:finance:investments` key (one JSON blob) into `finance_blobs` as `investments` if it exists. Libsql keeps that row through every finance write. Archer's write path is still to come: nothing in the hub writes it, so for now it is only ever empty in production.
+- From Investments: the same scripts now carry `joehub:finance:investments` into `finance_blobs` as `investments` (in review). Libsql keeps that row through every finance write.
 - From FI: Undo lives in the page, so it clears on reload (marks stay). Undoing a Fix un-reviews the card but keeps the edit (Reset to Ledger is on the transaction). The queue only holds Ledger rows from the last 30 days; manual and bill rows are not queued.
 
 - From TG (#91) review, small: "Created …" hides while the list picker is open. Flaky-looking: the 44px sheet check (now allows 0.5px rounding) and the headline swipe test (timed out once on #91, passes locally).

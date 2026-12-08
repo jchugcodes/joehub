@@ -102,19 +102,32 @@ test("dividends cover the last 12 months only, newest first, with month subtotal
   assert.equal(dividendsLast12([{ date: "2026-12-01", name: "Future (example)", amountCents: 5 }], NOW).months.length, 0, "nothing from the future");
 });
 
-test("figures older than today are Not live, on the same rule as account balances", () => {
+test("monthly data stays live: 7 days for figures, 45 for the plan, never for history", () => {
+  const ago = (days) => `2026-11-${String(20 - days).padStart(2, "0")}`;
   assert.equal(investmentStale("2026-11-20T09:00:00-05:00", NOW), false);
-  assert.equal(investmentStale("2026-11-19T23:59:00-05:00", NOW), true);
-  assert.equal(investmentStale("2026-11-20", NOW), false);
+  assert.equal(investmentStale("2026-11-19T23:59:00-05:00", NOW), false, "yesterday is still live now");
+  assert.equal(investmentStale(ago(6), NOW), false, "6 days");
+  assert.equal(investmentStale(ago(7), NOW), false, "7 days is the edge, still live");
+  assert.equal(investmentStale(ago(8), NOW), true, "8 days");
   assert.equal(investmentStale("", NOW), true);
   assert.equal(investmentStale(null, NOW), true);
+  assert.equal(investmentStale("not a date", NOW), true);
+  const day = 86_400_000;
+  const planAt = (days) => ({ name: "Plan (example)", targets: [], updatedAt: new Date(NOW - days * day).toISOString() });
+  const planStale = (days) => investmentsSnapshot({ plan: planAt(days) }, [], NOW).plan.stale;
+  assert.equal(planStale(44), false, "44 days");
+  assert.equal(planStale(45), false, "45 days");
+  assert.equal(planStale(46), true, "46 days");
   const snapshot = investmentsSnapshot(seedInvestments(), [], NOW);
   assert.equal(snapshot.stale, false);
   assert.deepEqual(snapshot.positions.filter((position) => position.stale).map((position) => position.name), ["Example Dividend ETF"]);
-  const later = investmentsSnapshot(seedInvestments(), [], NOW + 2 * 86_400_000);
+  const week = investmentsSnapshot(seedInvestments(), [], NOW + 7 * day);
+  assert.equal(week.stale, false, "a week after the snapshot is still live");
+  const later = investmentsSnapshot(seedInvestments(), [], NOW + 8 * day);
   assert.equal(later.stale, true);
-  assert.equal(later.plan.stale, true);
   assert.ok(later.positions.every((position) => position.stale));
+  assert.equal(later.plan.stale, false, "the plan is judged on 45 days");
+  assert.equal(investmentsSnapshot(seedInvestments(), [], NOW + 60 * day).plan.stale, true);
 });
 
 test("the plan shows targets beside current shares and leaves missing ones missing", () => {

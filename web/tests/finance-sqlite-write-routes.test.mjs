@@ -12,7 +12,6 @@ import {
   handleFinanceDeleteAccount,
   handleFinanceDeleteBill,
   handleFinanceDeleteGoal,
-  handleFinanceDebts,
   handleFinanceGoals,
   handleFinanceImportTransaction,
   handleFinancePatchAccount,
@@ -240,7 +239,6 @@ test("finance write routes match on sqlite and do not touch redis", async () => 
     await both((store) => handleFinanceGoals(headersFor(cookie), env, store, limiter, NOW, IP));
     await both((store) => handleFinanceAccounts(headersFor(cookie), env, store, limiter, NOW, IP, ""));
     await both((store) => handleFinanceBills(headersFor(cookie), env, store, limiter, NOW, IP));
-    await both((store) => handleFinanceDebts(headersFor(cookie), env, store, limiter, NOW, IP));
     await both((store) => handleFinanceTransactions(headersFor(cookie), env, store, limiter, NOW, IP, "https://joehub.test/api/finance/transactions"));
     assert.equal(financeHit(pair.base.commands), false);
   } finally {
