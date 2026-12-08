@@ -24,6 +24,7 @@ import {
 } from "./finance.mjs";
 import { parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, patchIncome } from "./income.mjs";
+import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { createBill, deleteBill, importLedgerTransaction, patchBill, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { loadFinanceRaw, writeFinanceBundle } from "./finance-box.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -236,20 +237,60 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
     async financePatchIncome(id, body, now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
-        const result = patchIncome(Array.isArray(raw.income) ? raw.income : [], raw.accounts, id, body, now);
+        const list = Array.isArray(raw.income) ? raw.income : [];
+        const result = patchIncome(list, raw.accounts, id, body, now);
         if (result.status === 200) {
           raw.income = result.income;
+          // AC/SD: the set-asides that follow it keep what they held, in the same transaction.
+          raw.setAsides = rebaseForIncomeEdit(raw.setAsides, list.find((item) => item.id === id), result.income.find((item) => item.id === id), now);
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };
       });
     },
-    async financeDeleteIncome(id) {
+    async financeDeleteIncome(id, now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
-        const result = deleteIncome(Array.isArray(raw.income) ? raw.income : [], id);
+        const list = Array.isArray(raw.income) ? raw.income : [];
+        const result = deleteIncome(list, id);
         if (result.status === 200) {
           raw.income = result.income;
+          // AC/SD: the set-asides that followed it keep what they held and stop growing, in the same transaction.
+          raw.setAsides = freezeForIncome(raw.setAsides, list.find((item) => item.id === id), now);
+          await writeFinanceBundle(db, raw);
+        }
+        return { status: result.status, body: result.body };
+      });
+    },
+    async financeCreateSetAside(body, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const list = Array.isArray(raw.setAsides) ? raw.setAsides : [];
+        const result = createSetAside(list, raw.income, body, now, list.length + 1);
+        if (result.status === 201) {
+          raw.setAsides = result.setAsides;
+          await writeFinanceBundle(db, raw);
+        }
+        return { status: result.status, body: result.body };
+      });
+    },
+    async financePatchSetAside(id, body, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const result = patchSetAside(Array.isArray(raw.setAsides) ? raw.setAsides : [], raw.income, id, body, now);
+        if (result.status === 200) {
+          raw.setAsides = result.setAsides;
+          await writeFinanceBundle(db, raw);
+        }
+        return { status: result.status, body: result.body };
+      });
+    },
+    async financeDeleteSetAside(id) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const result = deleteSetAside(Array.isArray(raw.setAsides) ? raw.setAsides : [], id);
+        if (result.status === 200) {
+          raw.setAsides = result.setAsides;
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };

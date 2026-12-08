@@ -20,7 +20,7 @@ Last updated: Dec 8, 2026
 
 Batch 6 done Dec 8: Archer write path (#113); follow-ups (#114: investments go Not live after 7 days, the plan after 45, history never; unused debts route removed; cutover scripts carry income and investments, and a repeat import replaces stored blobs). Still open from it: the Upstash installment write order (Turso fixes it).
 
-Proposed batch 7 (waiting on Joe's OK): 1) SD set aside per payday; 2) BC renewal and cancellation intentions on bills (in review). FL (income vs spent chart) already exists as `IncomeSpent.tsx`, so it is out of the batch. Check each against the code first in case part is built. After that: Jobs (JB-JH), or the Turso cutover once Joe creates the database.
+Batch 7: BC renewal and cancellation intentions on bills merged (#115). AC + SD set aside per payday, with available vs set aside on Overview (`?panel=setaside`), are in review. FL (income vs spent chart) already exists as `IncomeSpent.tsx`, so it is out of the batch. After that: Jobs (JB-JH), or the Turso cutover once Joe creates the database.
 
 ## Open issues and feedback
 

@@ -283,6 +283,8 @@ export async function writeFinanceBundle(db, bundle) {
     ...(Array.isArray(bundle.accountGroups) ? { accountGroups: bundle.accountGroups } : {}),
     // FG-2 recurring income: the same, written only once Joe has added one.
     ...(Array.isArray(bundle.income) ? { income: bundle.income } : {}),
+    // AC/SD set-asides: the same.
+    ...(Array.isArray(bundle.setAsides) ? { "set-asides": bundle.setAsides } : {}),
     // Investments (Archer's snapshot): one JSON object, written only if the Upstash key existed.
     ...(bundle.investments && typeof bundle.investments === "object" && !Array.isArray(bundle.investments) ? { investments: bundle.investments } : {}),
   };
@@ -342,6 +344,7 @@ export async function loadFinanceRaw(db, { allowSeed = false, env = {} } = {}) {
     goals,
     accountGroups: await readBlob(db, "accountGroups"),
     income: await readBlob(db, "income"),
+    setAsides: await readBlob(db, "set-asides"),
     accounts: await readDocs(db, "account", "ASC"),
     bills: await readDocs(db, "bill", "ASC"),
   };
@@ -485,6 +488,9 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     async financeIncome(now = Date.now()) {
       const current = await state();
       return incomeSnapshot(await readBlob(db, "income"), current.manualAccounts, now);
+    },
+    async financeSetAsideRows() {
+      return { setAsides: (await readBlob(db, "set-asides")) || [], income: (await readBlob(db, "income")) || [] };
     },
     async financeInvestments(now = Date.now()) {
       return investmentsSnapshot(await readBlob(db, "investments"), await readDocs(db, "account", "ASC"), now, { seed: allowSeed });

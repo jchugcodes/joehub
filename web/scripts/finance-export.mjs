@@ -75,6 +75,7 @@ function classify(logical) {
   if (logical === "joehub:finance:accounts") return { kind: "legacyAccounts" };
   if (logical === "joehub:finance:account-groups") return { kind: "accountGroups" };
   if (logical === "joehub:finance:income") return { kind: "income" };
+  if (logical === "joehub:finance:set-asides") return { kind: "setAsides" };
   if (logical === "joehub:finance:investments") return { kind: "investments" };
   if (logical.startsWith("joehub:finance:txn:")) {
     const id = logical.slice("joehub:finance:txn:".length);

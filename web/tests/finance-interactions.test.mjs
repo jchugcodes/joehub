@@ -182,8 +182,8 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
       await waitFor(send, "document.body && document.body.innerText.includes('Dining Out $') && document.body.innerText.includes('This week') ? 'yes' : ''", `overview ${width}`);
       if (width === 390) assert.equal(await evalPage(send, "document.querySelector('[data-row=\"week\"]')?.innerText.includes('Dining Out $12 over') ? 'yes' : 'no'"), "yes");
-      // The calm Overview: one swipeable headline of five cards and six rows (the quiet Next 30 days row is the sixth), no caps grid on the surface.
-      assert.equal(await evalPage(send, "document.querySelectorAll('[data-row]').length"), 6);
+      // The calm Overview: one swipeable headline of five cards and seven rows (the quiet Next 30 days and Available to spend rows are the sixth and seventh), no caps grid on the surface.
+      assert.equal(await evalPage(send, "document.querySelectorAll('[data-row]').length"), 7);
       assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-carousel=\"headline\"] [data-card]')].map((node) => node.getAttribute('data-card')).join(',')"), "netWorth,cash,debt,spent,income");
       assert.equal(await evalPage(send, "document.querySelector('[data-flow]') ? 'yes' : 'no'"), "no");
       await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('next Streaming Club (example), Nov 12') ? 'yes' : ''", `bills row ${width}`);

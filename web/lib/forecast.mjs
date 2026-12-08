@@ -21,7 +21,7 @@ function dated(value) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
-function isCash(account) {
+export function isCash(account) {
   return Boolean(account) && account.group === "Banking" && !account.closed && !account.hiddenFromNetWorth && !account.groupHidden && Number.isInteger(account.balanceCents);
 }
 

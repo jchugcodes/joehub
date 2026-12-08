@@ -3,6 +3,7 @@ import { exportRange, transactionsCsv } from "./csv-export.mjs";
 import { accountInRollup, detroitYmd, isLiabilityType } from "./finance.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import { forecastCashflow } from "./forecast.mjs";
+import { setAsideSnapshot } from "./set-asides.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
 import {
@@ -783,8 +784,30 @@ export function handleFinancePatchIncome(id, headers, env, store, limiter, now, 
   return incomeCall(headers, env, store, limiter, now, ip, "financePatchIncome", (body) => store.financePatchIncome(id, body, financeWhen(now, request.url).now), request);
 }
 
-export function handleFinanceDeleteIncome(id, headers, env, store, limiter, now, ip) {
-  return incomeCall(headers, env, store, limiter, now, ip, "financeDeleteIncome", () => store.financeDeleteIncome(id));
+export function handleFinanceDeleteIncome(id, headers, env, store, limiter, now, ip, url = "") {
+  return incomeCall(headers, env, store, limiter, now, ip, "financeDeleteIncome", () => store.financeDeleteIncome(id, financeWhen(now, url).now));
+}
+
+/** AC/SD: set-asides and the available vs set aside totals. The same gate and body reading as income. */
+export function handleFinanceSetAsides(headers, env, store, limiter, now, ip, url = "") {
+  return incomeCall(headers, env, store, limiter, now, ip, "financeSetAsideRows", async () => {
+    if (typeof store.financeAccounts !== "function") return { status: 503, body: { detail: "unavailable" } };
+    const at = financeWhen(now, url).now;
+    const [rows, accounts] = await Promise.all([store.financeSetAsideRows(), store.financeAccounts(at)]);
+    return { status: 200, body: setAsideSnapshot(rows.setAsides, rows.income, accounts.accounts, at) };
+  });
+}
+
+export function handleFinanceCreateSetAside(headers, env, store, limiter, now, ip, request) {
+  return incomeCall(headers, env, store, limiter, now, ip, "financeCreateSetAside", (body) => store.financeCreateSetAside(body, financeWhen(now, request.url).now), request);
+}
+
+export function handleFinancePatchSetAside(id, headers, env, store, limiter, now, ip, request) {
+  return incomeCall(headers, env, store, limiter, now, ip, "financePatchSetAside", (body) => store.financePatchSetAside(id, body, financeWhen(now, request.url).now), request);
+}
+
+export function handleFinanceDeleteSetAside(id, headers, env, store, limiter, now, ip) {
+  return incomeCall(headers, env, store, limiter, now, ip, "financeDeleteSetAside", () => store.financeDeleteSetAside(id));
 }
 
 export async function handleFinanceImportTransaction(headers, env, store, limiter, now, ip, request) {
