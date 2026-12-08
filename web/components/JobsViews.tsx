@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "./Icon";
 import { OUTCOMES, STAGES, outcomeName, stageName, type Job, type JobsState } from "./JobsData";
@@ -133,7 +134,7 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
           </div>
 
           {mode === "board" ? (
-            <Board jobs={jobs} onOpen={state.openEdit} />
+            <Board jobs={jobs} />
           ) : (
             <div id="list" className="mt-3">
               <div className="grid min-w-0 grid-cols-2 gap-2">
@@ -179,10 +180,9 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
                 <ul className="mt-2 space-y-2">
                   {matches.map((job) => (
                     <li key={job.id}>
-                      <button
-                        type="button"
+                      <Link
+                        href={`/jobs/${job.id}`}
                         data-job-row={job.id}
-                        onClick={() => state.openEdit(job)}
                         className="card flex min-h-14 w-full min-w-0 items-center gap-3 p-3 text-left [overflow-wrap:anywhere]"
                       >
                         <span className="min-w-0 flex-1">
@@ -199,7 +199,7 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
                             </span>
                           ) : null}
                         </span>
-                      </button>
+                      </Link>
                     </li>
                   ))}
                 </ul>
@@ -212,7 +212,7 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
   );
 }
 
-function Board({ jobs, onOpen }: { jobs: Job[]; onOpen: (job: Job) => void }) {
+function Board({ jobs }: { jobs: Job[] }) {
   return (
     <>
       <div className="mt-4 flex min-w-0 items-end justify-between gap-2 px-1">
@@ -246,11 +246,10 @@ function Board({ jobs, onOpen }: { jobs: Job[]; onOpen: (job: Job) => void }) {
                 <span className="font-medium text-muted">{cards.length}</span>
               </header>
               {cards.map((job) => (
-                <button
+                <Link
                   key={job.id}
-                  type="button"
+                  href={`/jobs/${job.id}`}
                   data-job-card={job.id}
-                  onClick={() => onOpen(job)}
                   className="card mb-1.5 block min-h-11 w-full min-w-0 p-2.5 text-left [overflow-wrap:anywhere]"
                   style={{ borderRadius: 12 }}
                 >
@@ -261,7 +260,7 @@ function Board({ jobs, onOpen }: { jobs: Job[]; onOpen: (job: Job) => void }) {
                       {outcomeName(job.outcome)}
                     </span>
                   ) : null}
-                </button>
+                </Link>
               ))}
               {cards.length === 0 ? <p className="px-1 py-2 text-ui-11 text-muted">Nothing here</p> : null}
             </section>

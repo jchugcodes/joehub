@@ -15,6 +15,13 @@ export type Job = {
   notes: string;
   stage: string;
   outcome: string | null;
+  // JE: optional. Jobs saved before JE have none of these, so every reader falls back to "not added".
+  description?: string;
+  pay?: string;
+  arrangement?: string;
+  fit?: string;
+  questions?: string;
+  blockers?: string[];
   createdAt: number;
   updatedAt: number;
 };
@@ -33,11 +40,28 @@ export const OUTCOMES = [
   { id: "withdrawn", name: "Withdrawn" },
 ];
 
+export const ARRANGEMENTS = [
+  { id: "", name: "Not set" },
+  { id: "remote", name: "Remote" },
+  { id: "hybrid", name: "Hybrid" },
+  { id: "onsite", name: "Onsite" },
+];
+export const FITS = [
+  { id: "", name: "Not set" },
+  { id: "strong", name: "Strong" },
+  { id: "good", name: "Good" },
+  { id: "weak", name: "Weak" },
+];
+export const MAX_BLOCKERS = 10;
+export const arrangementName = (id?: string) => (id ? ARRANGEMENTS.find((item) => item.id === id)?.name || id : "");
+export const fitName = (id?: string) => (id ? FITS.find((item) => item.id === id)?.name || id : "");
+
 export const stageName = (id: string) => STAGES.find((item) => item.id === id)?.name || id;
 export const outcomeName = (id: string | null) => (id ? OUTCOMES.find((item) => item.id === id)?.name || id : "");
 const newestFirst = (list: Job[]) => list.slice().sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
 
 const INPUT = "h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink";
+const AREA = "w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
 const PILL = "inline-flex min-h-11 items-center rounded-full border px-4 text-body font-medium";
 
 type Mode = "" | "add" | "edit";
@@ -54,6 +78,12 @@ export function useJobs() {
   const [notes, setNotes] = useState("");
   const [stage, setStage] = useState("saved");
   const [outcome, setOutcome] = useState("");
+  const [description, setDescription] = useState("");
+  const [pay, setPay] = useState("");
+  const [arrangement, setArrangement] = useState("");
+  const [fit, setFit] = useState("");
+  const [questions, setQuestions] = useState("");
+  const [blockers, setBlockers] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -86,6 +116,12 @@ export function useJobs() {
     setNotes("");
     setStage("saved");
     setOutcome("");
+    setDescription("");
+    setPay("");
+    setArrangement("");
+    setFit("");
+    setQuestions("");
+    setBlockers([]);
     setError("");
   }
 
@@ -99,6 +135,12 @@ export function useJobs() {
     setNotes(job.notes);
     setStage(job.stage);
     setOutcome(job.outcome || "");
+    setDescription(job.description || "");
+    setPay(job.pay || "");
+    setArrangement(job.arrangement || "");
+    setFit(job.fit || "");
+    setQuestions(job.questions || "");
+    setBlockers(job.blockers ? job.blockers.slice() : []);
     setError("");
   }
 
@@ -121,7 +163,7 @@ export function useJobs() {
     setSaving(true);
     setError("");
     try {
-      const payload = { company, title, location, link, notes, stage, outcome: outcome || null };
+      const payload = { company, title, location, link, notes, stage, outcome: outcome || null, description, pay, arrangement, fit, questions, blockers: blockers.map((item) => item.trim()).filter(Boolean) };
       const response = await fetch(mode === "edit" ? `/api/jobs/${editingId}` : "/api/jobs", {
         method: mode === "edit" ? "PATCH" : "POST",
         headers: { "content-type": "application/json" },
@@ -181,7 +223,7 @@ export function useJobs() {
     setConfirming,
     deleteError,
     setDeleteError,
-    form: { company, setCompany, title, setTitle, location, setLocation, link, setLink, notes, setNotes, stage, setStage, outcome, setOutcome },
+    form: { company, setCompany, title, setTitle, location, setLocation, link, setLink, notes, setNotes, stage, setStage, outcome, setOutcome, description, setDescription, pay, setPay, arrangement, setArrangement, fit, setFit, questions, setQuestions, blockers, setBlockers },
   };
 }
 
@@ -252,12 +294,66 @@ export function JobEditor({ state, wide }: { state: JobsState; wide: boolean }) 
               <span className="mb-1.5 block text-body">Link (optional)</span>
               <input id="job-link" type="url" inputMode="url" value={form.link} onChange={touch(form.setLink)} maxLength={500} autoComplete="off" placeholder="https://" className={INPUT} />
             </label>
+            <label className="mb-4 block">
+              <span className="mb-1.5 block text-body">Pay (optional)</span>
+              <input id="job-pay" value={form.pay} onChange={touch(form.setPay)} maxLength={80} autoComplete="off" className={INPUT} />
+            </label>
             <Pills label="Stage" field="stage" items={STAGES} value={form.stage} onPick={(id) => { form.setStage(id); state.setError(""); }} />
             <Pills label="Outcome" field="outcome" items={OUTCOMES} value={form.outcome} onPick={(id) => { form.setOutcome(id); state.setError(""); }} />
+            <Pills label="Work arrangement" field="arrangement" items={ARRANGEMENTS} value={form.arrangement} onPick={(id) => { form.setArrangement(id); state.setError(""); }} />
+            <Pills label="Fit" field="fit" items={FITS} value={form.fit} onPick={(id) => { form.setFit(id); state.setError(""); }} />
+            <label className="mb-2 mt-4 block">
+              <span className="mb-1.5 block text-body">Description (optional)</span>
+              <textarea id="job-description" value={form.description} onChange={touch(form.setDescription)} maxLength={4000} rows={5} className={AREA} />
+            </label>
             <label className="mb-2 mt-4 block">
               <span className="mb-1.5 block text-body">Notes (optional)</span>
-              <textarea id="job-notes" value={form.notes} onChange={touch(form.setNotes)} maxLength={2000} rows={4} className="w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none focus:border-2 focus:border-ink" />
+              <textarea id="job-notes" value={form.notes} onChange={touch(form.setNotes)} maxLength={2000} rows={4} className={AREA} />
             </label>
+            <label className="mb-2 mt-4 block">
+              <span className="mb-1.5 block text-body">Questions (optional)</span>
+              <textarea id="job-questions" value={form.questions} onChange={touch(form.setQuestions)} maxLength={2000} rows={3} className={AREA} />
+            </label>
+            <p className="mb-2 mt-4 text-body">Blockers (optional)</p>
+            <ul className="space-y-2" data-field="blockers">
+              {form.blockers.map((item, index) => (
+                <li key={index} className="flex items-center gap-2">
+                  <input
+                    data-blocker-input=""
+                    aria-label={`Blocker ${index + 1}`}
+                    value={item}
+                    onChange={(event) => {
+                      const next = form.blockers.slice();
+                      next[index] = event.target.value;
+                      form.setBlockers(next);
+                      state.setError("");
+                    }}
+                    maxLength={120}
+                    autoComplete="off"
+                    className={`${INPUT} min-w-0 flex-1`}
+                  />
+                  <button
+                    type="button"
+                    data-remove-blocker=""
+                    aria-label={`Remove blocker ${index + 1}`}
+                    onClick={() => form.setBlockers(form.blockers.filter((_, at) => at !== index))}
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line text-body text-muted"
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {form.blockers.length < MAX_BLOCKERS ? (
+              <button
+                type="button"
+                data-add-blocker=""
+                onClick={() => form.setBlockers([...form.blockers, ""])}
+                className="mt-2 inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-body font-medium text-accent"
+              >
+                Add a blocker
+              </button>
+            ) : null}
             {state.error ? (
               <p role="alert" data-job-error="" className="mt-3 text-body text-warn">
                 {state.error}
