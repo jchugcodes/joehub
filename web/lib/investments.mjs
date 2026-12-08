@@ -1,6 +1,6 @@
 /**
- * Investments (VA-VD): one read-only snapshot, owned by Archer. The hub only reads it. There is no write path
- * yet (Archer's save functions come later), so a store holds the snapshot under one key: Upstash
+ * Investments (VA-VD): one snapshot, owned by Archer. The hub only reads it; Archer replaces it whole through
+ * POST /api/ingest/investments (parseInvestmentsPayload below). A store holds the snapshot under one key: Upstash
  * joehub:finance:investments, libSQL finance_blobs row `investments`, memory a fictional seed.
  *
  *   { asOf, positions: [{ accountId, accountName?, name, symbol?, valueCents, costCents?, asOf }],
@@ -25,7 +25,7 @@ export function emptyInvestments(now = Date.now()) {
   return { at: new Date(now).toISOString(), asOf: null, stale: true, positions: [], history: [], dividends: [], plan: null, empty: true };
 }
 
-const int = (value) => Number.isInteger(value);
+const int = (value) => Number.isSafeInteger(value);
 const text = (value, max) => (typeof value === "string" && value.trim() && value.trim().length <= max ? value.trim() : "");
 const when = (value) => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : "");
 const ymd = (value) => (typeof value === "string" && YMD.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value ? value : "");
@@ -98,6 +98,101 @@ export function investmentsSnapshot(stored, accounts = [], now = Date.now(), { s
   const asOf = when(raw.asOf) || null;
   const empty = !positions.length && !history.length && !dividends.length && !plan;
   return { at: new Date(now).toISOString(), asOf, stale: investmentStale(asOf, now), positions, history, dividends, plan, empty };
+}
+
+const PAYLOAD_KEYS = ["asOf", "positions", "history", "dividends", "plan"];
+const POSITION_KEYS = ["accountId", "accountName", "name", "symbol", "valueCents", "costCents", "asOf"];
+const HISTORY_KEYS = ["date", "valueCents", "contributedCents"];
+const DIVIDEND_KEYS = ["date", "name", "amountCents"];
+const PLAN_KEYS = ["name", "summary", "targets", "updatedAt"];
+const TARGET_KEYS = ["label", "targetPct", "currentPct"];
+const STAMP = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+const isObject = (value) => value && typeof value === "object" && !Array.isArray(value);
+const cleanText = (value, max) => typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
+const cleanStamp = (value) => typeof value === "string" && STAMP.test(value) && Number.isFinite(Date.parse(value));
+const pct = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+
+/**
+ * Archer's write: check a whole snapshot against exactly the shape the page reads. Returns { ok: true, snapshot }
+ * or { ok: false, fields } where each field names the first problem path (positions[2].valueCents). Money is
+ * integer cents. Unknown keys are rejected, nothing is repaired, and the caller replaces the stored value whole.
+ */
+export function parseInvestmentsPayload(body) {
+  if (!isObject(body)) return { ok: false, fields: ["body"] };
+  const fields = [];
+  const bad = (path) => fields.push(path);
+  const extra = (item, keys, path) => {
+    for (const key of Object.keys(item)) if (!keys.includes(key)) bad(path ? `${path}.${key}` : key);
+  };
+  extra(body, PAYLOAD_KEYS, "");
+  if (!cleanStamp(body.asOf)) bad("asOf");
+  const list = (key, max, each) => {
+    const items = body[key];
+    if (!Array.isArray(items) || items.length > max) return bad(key);
+    items.forEach((item, index) => {
+      const path = `${key}[${index}]`;
+      if (!isObject(item)) return bad(path);
+      each(item, path);
+    });
+  };
+  list("positions", 200, (item, path) => {
+    extra(item, POSITION_KEYS, path);
+    if (!cleanText(item.accountId, 80)) bad(`${path}.accountId`);
+    if (!cleanText(item.name, 80)) bad(`${path}.name`);
+    if (item.accountName !== undefined && !cleanText(item.accountName, 80)) bad(`${path}.accountName`);
+    if (item.symbol !== undefined && !cleanText(item.symbol, 12)) bad(`${path}.symbol`);
+    if (!int(item.valueCents) || item.valueCents < 0) bad(`${path}.valueCents`);
+    if (item.costCents !== undefined && (!int(item.costCents) || item.costCents < 0)) bad(`${path}.costCents`);
+    if (!cleanStamp(item.asOf)) bad(`${path}.asOf`);
+  });
+  const dates = new Set();
+  list("history", 600, (item, path) => {
+    extra(item, HISTORY_KEYS, path);
+    if (!ymd(item.date) || dates.has(item.date)) bad(`${path}.date`);
+    dates.add(item.date);
+    for (const key of ["valueCents", "contributedCents"]) {
+      if (item[key] !== null && !(int(item[key]) && item[key] >= 0)) bad(`${path}.${key}`);
+    }
+  });
+  list("dividends", 1000, (item, path) => {
+    extra(item, DIVIDEND_KEYS, path);
+    if (!ymd(item.date)) bad(`${path}.date`);
+    if (!cleanText(item.name, 80)) bad(`${path}.name`);
+    if (!int(item.amountCents) || item.amountCents <= 0) bad(`${path}.amountCents`);
+  });
+  if (body.plan !== null) {
+    const plan = body.plan;
+    if (!isObject(plan)) bad("plan");
+    else {
+      extra(plan, PLAN_KEYS, "plan");
+      if (!cleanText(plan.name, 80)) bad("plan.name");
+      if (plan.summary !== undefined && (typeof plan.summary !== "string" || plan.summary.length > 600)) bad("plan.summary");
+      if (!cleanStamp(plan.updatedAt)) bad("plan.updatedAt");
+      if (!Array.isArray(plan.targets) || plan.targets.length > 20) bad("plan.targets");
+      else {
+        plan.targets.forEach((target, index) => {
+          const path = `plan.targets[${index}]`;
+          if (!isObject(target)) return bad(path);
+          extra(target, TARGET_KEYS, path);
+          if (!cleanText(target.label, 60)) bad(`${path}.label`);
+          if (!pct(target.targetPct)) bad(`${path}.targetPct`);
+          if (target.currentPct !== undefined && !pct(target.currentPct)) bad(`${path}.currentPct`);
+        });
+      }
+    }
+  }
+  if (fields.length) return { ok: false, fields: [...new Set(fields)].slice(0, 20) };
+  const trim = (item, keys) => Object.fromEntries(keys.filter((key) => item[key] !== undefined).map((key) => [key, typeof item[key] === "string" ? item[key].trim() : item[key]]));
+  return {
+    ok: true,
+    snapshot: {
+      asOf: body.asOf,
+      positions: body.positions.map((item) => trim(item, POSITION_KEYS)),
+      history: body.history.map((item) => trim(item, HISTORY_KEYS)),
+      dividends: body.dividends.map((item) => trim(item, DIVIDEND_KEYS)),
+      plan: body.plan && { ...trim(body.plan, PLAN_KEYS), targets: body.plan.targets.map((item) => trim(item, TARGET_KEYS)) },
+    },
+  };
 }
 
 /** Parts of 1000 (tenths of a percent) that add to exactly 1000, by largest remainder. All zeros when the total is zero. */

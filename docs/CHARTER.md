@@ -219,12 +219,50 @@ The functions are the contract between the bots and the app. Dashboard reads use
 | log\_transaction, update\_category, spending\_summary | Finance bookkeeping and reports | Ledger (Cato reads) |
 | get\_balances | Return account balances | Ledger, Archer, Cato |
 | save\_recommendation, update\_watchlist, save\_portfolio\_summary | Archer's advisory records | Archer |
+| save\_investments | Replace the investments snapshot (`POST /api/ingest/investments`, see below) | Archer |
 | add\_job, score\_job, log\_application | Job pipeline | Scout |
 | add\_idea | Save a side hustle idea | Bustler |
 | create\_listing, update\_listing, log\_buyer\_message | Sales tracking | Sella |
 | list\_events, add\_event, find\_free\_time | Calendar reads and writes | Cato (simple), Sync (all) |
 | add\_dev\_request | Drop a request in the dev inbox | Cato |
 | list\_dev\_requests | Read the dev inbox | Tinker |
+
+### Archer: saving the investments snapshot
+
+`POST /api/ingest/investments` is Archer's one write into the hub today. It uses the same bearer-token ingest as Cato's tasks: mint Archer's token with `node web/scripts/ingest-token.mjs --principal archer` (against the libSQL database that holds the principals table), then send `Authorization: Bearer <token>`. Only Archer's token is accepted for this path, and Archer's token is refused on every other ingest path. No `Idempotency-Key` is needed, because each call replaces the whole snapshot, so sending it twice is harmless.
+
+- Replaces the whole snapshot every time; nothing is merged. Send everything that should be on the page.
+- Money is integer cents. Every position, history point, dividend and plan carries its own date, and `asOf` is when the snapshot was taken.
+- A history point with `null` value or contribution is a recorded gap and stays a gap.
+- Unknown or malformed fields get a 400 such as `{"fields": ["positions[1].valueCents"]}`. Nothing is saved on a 400. The body limit is 128 KB.
+- Saving works whether or not the Investments page is visible, and it never changes `JOEHUB_SHOW_INVESTMENTS`.
+- It saves to whichever store the finance area is on (Upstash `joehub:finance:investments` today, libSQL `finance_blobs` row `investments` later).
+
+Fictional example:
+
+```json
+{
+  "asOf": "2026-11-20T09:00:00-05:00",
+  "positions": [
+    { "accountId": "acct-a", "accountName": "Retirement (example)", "name": "Index fund (example)", "valueCents": 250000, "costCents": 200000, "asOf": "2026-11-20T09:00:00-05:00" },
+    { "accountId": "acct-b", "name": "Growth fund (example)", "symbol": "XGRO", "valueCents": 90000, "asOf": "2026-11-20T09:00:00-05:00" }
+  ],
+  "history": [
+    { "date": "2026-09-30", "valueCents": 320000, "contributedCents": 300000 },
+    { "date": "2026-10-31", "valueCents": null, "contributedCents": null },
+    { "date": "2026-11-20", "valueCents": 340000, "contributedCents": 310000 }
+  ],
+  "dividends": [{ "date": "2026-09-17", "name": "Index fund (example)", "amountCents": 4400 }],
+  "plan": {
+    "name": "Steady plan (example)",
+    "summary": "Broad index funds.",
+    "targets": [{ "label": "Stocks", "targetPct": 80, "currentPct": 78.5 }, { "label": "Bonds", "targetPct": 20 }],
+    "updatedAt": "2026-11-20T09:00:00-05:00"
+  }
+}
+```
+
+`plan` may be `null`; every other top-level key is required. A 200 answers `{"saved": true, "asOf": "..."}`.
 
 The escape hatch is add\_note. The notes Joe sees most often get promoted into proper functions later.
 

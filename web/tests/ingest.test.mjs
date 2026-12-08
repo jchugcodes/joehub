@@ -77,7 +77,7 @@ test("bearer tokens are hashed and compared in constant time", () => {
   assert.equal(hashesEqual(digest, digest), true);
   assert.equal(hashesEqual(digest, "0".repeat(64)), false);
   assert.equal(INGEST_RATE_LIMIT, 60);
-  assert.deepEqual(Object.keys(INGEST_ENTITIES), ["tasks"]);
+  assert.deepEqual(Object.keys(INGEST_ENTITIES), ["tasks", "investments"]);
   assert.deepEqual(INGEST_ENTITIES.tasks.owners, ["Cato"]);
 });
 
@@ -127,7 +127,7 @@ test("the mint script stores the hash and not the plaintext", async () => {
     assert.equal(old.status, 401);
     const current = await post(ctx, { token: rotated, key: "rotated" });
     assert.equal(current.status, 201);
-    await assert.rejects(() => mintIngestToken(ctx.client, "operator"), /ledger, scout, or cato/);
+    await assert.rejects(() => mintIngestToken(ctx.client, "operator"), /ledger, scout, cato, or archer/);
   } finally {
     ctx.client.close();
   }

@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createClient } from "@libsql/client";
 import { readAreaBackends } from "./backend.mjs";
 import { readLibsqlConfig } from "./libsql-config.mjs";
+import { parseInvestmentsPayload } from "./investments.mjs";
 import { isCalendarDate } from "./tasks.mjs";
 import { readSourceId } from "./source-id.mjs";
 import { createSqliteStore } from "./store-sqlite.mjs";
@@ -14,13 +15,17 @@ const KEY_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;
 const ENTITY_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 
 export const INGEST_BODY_LIMIT = 16 * 1024;
+export const INVESTMENTS_BODY_LIMIT = 128 * 1024;
 export const INGEST_RATE_LIMIT = 60;
 export const INGEST_RATE_WINDOW_MS = 60 * 1000;
 
 // Tasks is not a box table, so table_registry and delegations do not name it.
-// Delegations bind a human principal to an owner. This slice allows one owner.
+// Delegations bind a human principal to an owner. This slice allows one owner. Archer is a plain bot principal:
+// the principals table only lets Ledger, Scout and Cato be owners, and a bot row needs no migration.
 export const INGEST_ENTITIES = {
   tasks: { owners: ["Cato"] },
+  // Archer replaces the whole investments snapshot. Whole-value replace is its own duplicate protection, so no Idempotency-Key.
+  investments: { owners: [], bots: ["Archer"] },
 };
 
 export function tokenDigest(token) {
@@ -99,6 +104,7 @@ function allowed(entity, principal) {
   if (typeof entity !== "string" || !ENTITY_PATTERN.test(entity)) return false;
   const spec = INGEST_ENTITIES[entity];
   if (!spec) return false;
+  if (principal.kind === "bot") return (spec.bots || []).includes(principal.name);
   return principal.kind === "owner" && spec.owners.includes(principal.ownerName);
 }
 
@@ -240,6 +246,26 @@ function parsePayload(rawBody) {
   return { ok: true, body: parsed };
 }
 
+// Writes through the app's finance store, whichever backend it is on. Visibility of the page is not touched.
+async function saveInvestments(input) {
+  const raw = input.rawBody;
+  if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > INVESTMENTS_BODY_LIMIT) return { status: 400, body: { fields: ["body"] } };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { status: 400, body: { fields: ["body"] } };
+  }
+  const result = parseInvestmentsPayload(parsed);
+  if (!result.ok) return { status: 400, body: { fields: result.fields } };
+  // Loaded only here, so the tasks path never touches the app store.
+  const store = input.store || (await import("./store.mjs")).store;
+  if (!store || typeof store.financeSaveInvestments !== "function") return { status: 503, body: { detail: "unavailable" } };
+  const saved = await store.financeSaveInvestments(result.snapshot);
+  if (!saved || saved.status !== 200) return { status: 503, body: { detail: "unavailable" } };
+  return { status: 200, body: { saved: true, asOf: result.snapshot.asOf } };
+}
+
 async function ingestWithClient(client, input, env) {
   const headers = input.headers instanceof Headers ? input.headers : new Headers(input.headers || {});
   const now = typeof input.now === "number" ? input.now : Date.now();
@@ -252,6 +278,7 @@ async function ingestWithClient(client, input, env) {
     return { status: 429, body: { detail: "Too many requests." }, retryAfter: rate.retryAfter };
   }
   if (!allowed(input.entity, principal)) return { status: 403, body: { detail: "not allowed" } };
+  if (input.entity === "investments") return saveInvestments(input);
   const key = idempotencyKey(headers);
   if (!key) return { status: 400, body: { fields: ["Idempotency-Key"] } };
   const payload = parsePayload(input.rawBody);
@@ -291,7 +318,7 @@ export async function handleIngest(input = {}) {
   } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
-  if (areas.tasks !== "sqlite") return { status: 503, body: { detail: "ingest not enabled" } };
+  if (input.entity !== "investments" && areas.tasks !== "sqlite") return { status: 503, body: { detail: "ingest not enabled" } };
   const opened = input.client ? null : await openClient(env);
   const client = input.client || opened;
   if (!client) return { status: 503, body: { detail: "unavailable" } };

@@ -67,6 +67,7 @@ const FINANCE_METHODS = [
   "financeDeleteBill",
   "financeIncome",
   "financeInvestments",
+  "financeSaveInvestments",
   "financeCreateIncome",
   "financePatchIncome",
   "financeDeleteIncome",

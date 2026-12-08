@@ -2468,8 +2468,13 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   let income = [];
   let incomeSeq = 0;
   store.financeIncome = async (now = Date.now()) => incomeSnapshot(income, manualAccounts, now);
-  // Investments (VA-VD) is read-only and Archer-owned: the memory store only has the fictional preview seed.
-  store.financeInvestments = async (now = Date.now()) => investmentsSnapshot(null, manualAccounts, now, { seed: syntheticSeedEnabled(process.env) });
+  // Investments (VA-VD) is Archer's: until he saves one, the memory store only has the fictional preview seed.
+  let investments = null;
+  store.financeInvestments = async (now = Date.now()) => investmentsSnapshot(investments, manualAccounts, now, { seed: syntheticSeedEnabled(process.env) });
+  store.financeSaveInvestments = async (snapshot) => {
+    investments = structuredClone(snapshot);
+    return { status: 200, body: { saved: true } };
+  };
   store.financeCreateIncome = async (body, now = Date.now()) => {
     incomeSeq += 1;
     const result = createIncome(income, manualAccounts, body, now, incomeSeq);
