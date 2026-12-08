@@ -14,6 +14,13 @@ const INCOME_ID = /^inc-[A-Za-z0-9._:-]{1,70}$/;
 const LIABILITY = new Set(["credit card", "loan", "installment", "student", "owed"]);
 const NOT_HERE = { detail: "That income is not here." };
 
+/** A real calendar date as YYYY-MM-DD. Month 13 makes an invalid Date, whose toISOString() throws, so check it first. */
+function realDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 function fail(detail, field) {
   return { ok: false, detail, field };
 }
@@ -32,7 +39,7 @@ function readIncome(body, accounts, fallback = {}) {
   const amount = source.amountCents != null ? source.amountCents : fallback.amountCents;
   if (!Number.isInteger(amount) || amount <= 0 || amount > 100_000_000) return fail("Enter a valid amount.", "amount");
   const nextDate = String(source.nextDate != null ? source.nextDate : fallback.nextDate || "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate) || new Date(`${nextDate}T00:00:00Z`).toISOString().slice(0, 10) !== nextDate) return fail("Enter a valid date.", "nextDate");
+  if (!realDate(nextDate)) return fail("Enter a valid date.", "nextDate");
   const recurrence = String(source.recurrence != null ? source.recurrence : fallback.recurrence || "");
   if (!INCOME_RECURRENCES.includes(recurrence)) return fail("Choose how often it repeats.", "recurrence");
   const accountId = String(source.accountId != null ? source.accountId : fallback.accountId || "");

@@ -1,0 +1,106 @@
+/**
+ * JC and JD: jobs Joe tracks by hand. One small document per job, the same on every store:
+ * { id, company, title, location, link, notes, stage, outcome, createdAt, updatedAt }.
+ * The stage is where it is in the pipeline; the outcome is how it ended, and null while it is still open.
+ *
+ * The functions here take the saved list and return the next one, like income.mjs, so memory, Upstash and
+ * libSQL share one set of rules. A failed or invalid write returns the list unchanged.
+ */
+
+export const JOB_STAGES = ["saved", "applied", "interviewing", "offer"];
+export const JOB_OUTCOMES = ["accepted", "declined", "rejected", "withdrawn"];
+
+const JOB_ID = /^job-[A-Za-z0-9._:-]{1,70}$/;
+const NOT_HERE = { detail: "That job is not here." };
+
+function fail(detail, field) {
+  return { ok: false, detail, field };
+}
+
+function text(source, fallback, key) {
+  const value = source[key] != null ? source[key] : fallback[key];
+  return value == null ? "" : String(value).trim();
+}
+
+function readJob(body, fallback = {}) {
+  const source = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const company = text(source, fallback, "company");
+  if (!company || company.length > 80) return fail("Enter the company.", "company");
+  const title = text(source, fallback, "title");
+  if (!title || title.length > 120) return fail("Enter the job title.", "title");
+  const location = text(source, fallback, "location");
+  if (location.length > 80) return fail("Location is too long.", "location");
+  const link = text(source, fallback, "link");
+  if (link) {
+    let url = null;
+    try {
+      url = new URL(link);
+    } catch {
+      url = null;
+    }
+    if (!url || (url.protocol !== "https:" && url.protocol !== "http:") || link.length > 500) return fail("Enter a web link that starts with http or https.", "link");
+  }
+  const notes = text(source, fallback, "notes");
+  if (notes.length > 2000) return fail("Notes are too long.", "notes");
+  const stage = source.stage != null ? source.stage : fallback.stage != null ? fallback.stage : "saved";
+  if (!JOB_STAGES.includes(stage)) return fail("Choose a stage.", "stage");
+  const outcome = source.outcome !== undefined ? source.outcome : fallback.outcome != null ? fallback.outcome : null;
+  const cleanOutcome = outcome === "" ? null : outcome;
+  if (cleanOutcome !== null && !JOB_OUTCOMES.includes(cleanOutcome)) return fail("Choose an outcome.", "outcome");
+  return { ok: true, draft: { company, title, location, link, notes, stage, outcome: cleanOutcome } };
+}
+
+/** The list as the screen reads it: newest first. */
+export function jobsSnapshot(list) {
+  const items = Array.isArray(list) ? list : [];
+  const jobs = items.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+  return { jobs, stages: JOB_STAGES, outcomes: JOB_OUTCOMES };
+}
+
+export function createJob(list, body, now = Date.now(), suffix = globalThis.crypto.randomUUID().slice(0, 8)) {
+  const current = Array.isArray(list) ? list : [];
+  const parsed = readJob(body);
+  if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, jobs: current };
+  const item = { id: `job-${now}-${suffix}`, ...parsed.draft, createdAt: now, updatedAt: now };
+  return { status: 201, body: item, jobs: [...current, item], job: item };
+}
+
+export function patchJob(list, id, body, now = Date.now()) {
+  const current = Array.isArray(list) ? list : [];
+  const index = JOB_ID.test(String(id || "")) ? current.findIndex((item) => item.id === id) : -1;
+  if (index < 0) return { status: 404, body: NOT_HERE, jobs: current };
+  const parsed = readJob(body, current[index]);
+  if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, jobs: current };
+  const next = { ...current[index], ...parsed.draft, updatedAt: now };
+  const copy = current.slice();
+  copy[index] = next;
+  return { status: 200, body: next, jobs: copy, job: next };
+}
+
+export function deleteJob(list, id) {
+  const current = Array.isArray(list) ? list : [];
+  if (!JOB_ID.test(String(id || "")) || !current.some((item) => item.id === id)) return { status: 404, body: NOT_HERE, jobs: current };
+  return { status: 200, body: { deleted: true, id }, jobs: current.filter((item) => item.id !== id) };
+}
+
+/** The memory store used by dev, preview without Upstash, and unit tests. Starts empty. */
+export function installMemoryJobs(store) {
+  let jobs = [];
+  store.listJobs = async () => jobsSnapshot(jobs);
+  store.createJob = async (body, now = Date.now()) => {
+    const result = createJob(jobs, body, now);
+    jobs = result.jobs;
+    return { status: result.status, body: result.body };
+  };
+  store.patchJob = async (id, body, now = Date.now()) => {
+    const result = patchJob(jobs, id, body, now);
+    jobs = result.jobs;
+    return { status: result.status, body: result.body };
+  };
+  store.deleteJob = async (id) => {
+    const result = deleteJob(jobs, id);
+    jobs = result.jobs;
+    return { status: result.status, body: result.body };
+  };
+  return store;
+}

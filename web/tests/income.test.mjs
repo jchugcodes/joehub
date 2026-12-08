@@ -151,6 +151,14 @@ async function journey(store, label) {
   assert.equal((await store.financeCreateIncome({ name: "Odd (example)", amountCents: 1, nextDate: "2026-11-27", recurrence: "monthly", accountId: "acct-card" }, NOW)).body.field, "accountId", label);
   assert.equal((await store.financePatchIncome("inc-missing", { amountCents: 5 }, NOW)).status, 404, label);
   assert.equal((await store.financePatchIncome(id, { nextDate: "nope" }, NOW)).status, 400, label);
+  // An impossible date is a 400 naming the field, never a thrown RangeError that surfaces as a 503.
+  for (const nextDate of ["2026-13-01", "2026-02-30", "2026-00-10", "2026-11-31"]) {
+    const bad = await store.financeCreateIncome({ name: "Odd (example)", amountCents: 1, nextDate, recurrence: "monthly", accountId: "acct-checking" }, NOW);
+    assert.deepEqual([bad.status, bad.body.field], [400, "nextDate"], `${label}: create ${nextDate}`);
+    const badPatch = await store.financePatchIncome(id, { nextDate }, NOW);
+    assert.deepEqual([badPatch.status, badPatch.body.field], [400, "nextDate"], `${label}: patch ${nextDate}`);
+  }
+  assert.equal((await store.financeIncome(NOW)).income.length, 1, `${label}: a refused date leaves the list alone`);
 
   // Other finance writes must not drop the list.
   await store.financeCreateBill({ name: "Power (example)", amountCents: 1_000, dueDate: "2026-11-28", recurrence: "monthly", accountId: "acct-checking", category: "utilities" }, NOW);

@@ -15,6 +15,22 @@ let chrome = null;
 let release = async () => {};
 const base = () => `http://127.0.0.1:${port}`;
 
+// The Jobs page loads your jobs from /api/jobs, so this test signs in first; with no session the page
+// would (correctly) send the browser to sign-in.
+async function signIn() {
+  const logged = await fetch(`${base()}/api/session/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "synthetic", password: "synthetic", device_label: "jobs-demo" }),
+  });
+  assert.equal(logged.status, 200);
+  const rows = typeof logged.headers.getSetCookie === "function" ? logged.headers.getSetCookie() : [];
+  const raw = rows.find((row) => row.startsWith("joehub_session=")) || logged.headers.get("set-cookie") || "";
+  return raw.split(";", 1)[0].slice("joehub_session=".length);
+}
+
+let session = "";
+
 async function boot() {
   release = await acquireBrowserLock();
   port = await reservePort();
@@ -38,6 +54,7 @@ async function boot() {
     log: started.log,
     accept: (response) => response.status === 200 && (response.headers.get("content-type") || "").includes("text/html"),
   });
+  session = await signIn();
   chrome = startChrome(chromeBin, cdp, `/tmp/chrome-jobs-overlay-${process.pid}`);
   await waitForChrome(cdp, chrome);
 }
@@ -66,6 +83,8 @@ async function openPage() {
     });
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("Network.enable");
+  await send("Network.setCookie", { name: "joehub_session", value: session, url: `${base()}/`, httpOnly: true });
   return {
     send,
     async close() {
