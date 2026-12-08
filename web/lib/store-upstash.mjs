@@ -1036,10 +1036,14 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       await ensureFinance();
       return incomeSnapshot(await readJson(k("joehub:finance:income")), await listManualAccounts(), now);
     },
-    // Investments (VA-VD): one read-only JSON blob at joehub:finance:investments. Nothing in the hub writes it yet.
+    // Investments (VA-VD): one JSON blob at joehub:finance:investments. Archer's ingest replaces it whole.
     async financeInvestments(now = Date.now()) {
       await ensureFinance();
       return investmentsSnapshot(await readJson(k("joehub:finance:investments")), await listManualAccounts(), now, { seed: allowSeed });
+    },
+    async financeSaveInvestments(snapshot) {
+      await command(["SET", k("joehub:finance:investments"), JSON.stringify(snapshot)]);
+      return { status: 200, body: { saved: true } };
     },
     async financeCreateIncome(body, now = Date.now()) {
       await ensureFinance();

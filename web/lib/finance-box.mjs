@@ -487,6 +487,11 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     async financeInvestments(now = Date.now()) {
       return investmentsSnapshot(await readBlob(db, "investments"), await readDocs(db, "account", "ASC"), now, { seed: allowSeed });
     },
+    // Archer's write: one upsert replaces the whole snapshot. clearFinance leaves this row alone.
+    async financeSaveInvestments(snapshot) {
+      await exec(db, "INSERT INTO finance_blobs (key, body) VALUES ('investments', ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body", [JSON.stringify(snapshot)]);
+      return { status: 200, body: { saved: true } };
+    },
     async financeBill(id, now = Date.now()) {
       const view = await bills(now);
       const bill = view.bills.find((item) => item.id === id);

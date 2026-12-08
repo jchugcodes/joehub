@@ -5,7 +5,7 @@ import { tokenDigest } from "../lib/ingest.mjs";
 import { readLibsqlConfig } from "../lib/libsql-config.mjs";
 import { isFileOrMemoryUrl, migrateLibsql, utcStamp } from "./libsql-migrate.mjs";
 
-const NAMES = { ledger: "Ledger", scout: "Scout", cato: "Cato" };
+const NAMES = { ledger: "Ledger", scout: "Scout", cato: "Cato", archer: "Archer" };
 
 function remoteLibsqlUrl(value) {
   if (!value || value === ":memory:" || String(value).toLowerCase().startsWith("file:")) return false;
@@ -33,7 +33,7 @@ export function assertIngestUrl(url, { test = false } = {}) {
 
 export function principalName(value) {
   const name = NAMES[String(value || "").trim().toLowerCase()];
-  if (!name) throw new Error("refusing to mint: principal must be ledger, scout, or cato");
+  if (!name) throw new Error("refusing to mint: principal must be ledger, scout, cato, or archer");
   return name;
 }
 
@@ -62,8 +62,8 @@ export async function mintIngestToken(client, principal, now = new Date()) {
       sql: `INSERT INTO principals (
               id, notion_id, migrated_on, last_modified_by, last_modified_at,
               name, kind, owner_name, token_sha256
-            ) VALUES (?, NULL, NULL, 'system', ?, ?, 'owner', ?, ?)`,
-      args: [randomUUID(), stamp, name, name, digest],
+            ) VALUES (?, NULL, NULL, 'system', ?, ?, ?, ?, ?)`,
+      args: [randomUUID(), stamp, name, name === "Archer" ? "bot" : "owner", name === "Archer" ? null : name, digest],
     });
   }
   return token;
