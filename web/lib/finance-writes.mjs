@@ -15,6 +15,7 @@ import {
   patchBucket,
   patchGoal,
   patchTransaction,
+  presentAccount,
   presentTransaction,
   publicCategories,
   removeAccount,
@@ -23,6 +24,7 @@ import {
   simulateLedgerRefresh,
 } from "./finance.mjs";
 import { parseGroups } from "./account-groups.mjs";
+import { dropTerms, patchDebtTerms } from "./debt-terms.mjs";
 import { createIncome, deleteIncome, patchIncome } from "./income.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { createBill, deleteBill, importLedgerTransaction, patchBill, setBillPaid, unlinkOwed } from "./bills.mjs";
@@ -199,6 +201,16 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         return { status: result.status, body: result.body };
       });
     },
+    async financePatchDebtTerms(id, body, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const result = patchDebtTerms(raw.accounts, raw.debtTerms, id, body, now);
+        if (result.status !== 200) return result;
+        raw.debtTerms = result.terms;
+        await writeFinanceBundle(db, raw);
+        return { status: 200, body: presentAccount(result.account, now) };
+      });
+    },
     async financeSaveAccountGroups(body, now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
@@ -217,6 +229,7 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         if (result.status === 200) {
           raw.accounts = raw.accounts.filter((item) => item.id !== id);
           raw.bills = unlinkOwed(raw.bills, id);
+          raw.debtTerms = dropTerms(raw.debtTerms, id);
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };

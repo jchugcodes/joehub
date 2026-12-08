@@ -21,6 +21,7 @@ Proposed batch 8 (waiting on Joe's OK): 1) Jobs JC add, edit and delete plus JD 
 
 ## Open issues and feedback
 
+- Dec 8, bug (Joe): no way to enter a rate, minimum or due date on debts. Fix in review.
 - From SD: on Upstash two spends at the same instant can lose one (same pattern as income; one user). Edit changes a set-aside's name and amount only.
 - From BB: on Upstash, Mark paid writes the bill and the Owed balance as two writes; a failure between them can leave one changed. Turso fixes this with one transaction.
 - From SA: the flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.
