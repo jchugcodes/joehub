@@ -15,6 +15,9 @@ export const JOB_OUTCOMES = ["accepted", "declined", "rejected", "withdrawn"];
 export const JOB_ARRANGEMENTS = ["remote", "hybrid", "onsite"];
 export const JOB_FITS = ["strong", "good", "weak"];
 export const MAX_BLOCKERS = 10;
+export const MAX_EVENTS = 200;
+export const MAX_CONTACTS = 30;
+export const MAX_MESSAGES = 200;
 
 const JOB_ID = /^job-[A-Za-z0-9._:-]{1,70}$/;
 const NOT_HERE = { detail: "That job is not here." };
@@ -83,6 +86,150 @@ function readJob(body, fallback = {}) {
   return { ok: true, draft: { company, title, location, link, notes, stage, outcome: cleanOutcome, description, pay, arrangement, fit, questions, blockers } };
 }
 
+// JG and JH: history, contacts and messages live on the job doc. They are changed only through PATCH ops
+// ({ op: "addEvent", ... }), never by the full-job edit, so an edit can not wipe them.
+const STAGE_LABEL = { saved: "Saved", applied: "Applied", interviewing: "Interviewing", offer: "Offer" };
+const OUTCOME_LABEL = { accepted: "Accepted", declined: "Declined", rejected: "Rejected", withdrawn: "Withdrawn" };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE = /^[0-9+().\-#x\s]*$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+const newId = (prefix, now) => `${prefix}-${now}-${globalThis.crypto.randomUUID().slice(0, 6)}`;
+const dayOf = (event) => event.date || String(event.at).slice(0, 10);
+
+/** Newest first: by day, then by when it was recorded. */
+function newestEvents(events) {
+  return events.slice().sort((a, b) => dayOf(b).localeCompare(dayOf(a)) || String(b.at).localeCompare(String(a.at)));
+}
+
+function withEvents(job, additions, now) {
+  const list = Array.isArray(job.events) ? job.events : [];
+  const at = new Date(now).toISOString();
+  const made = additions.map((add, i) => ({ id: newId("ev", now + i), at, ...add }));
+  return newestEvents([...list, ...made]).slice(0, MAX_EVENTS);
+}
+
+/** Recorded events for what a save changed: nothing when nothing changed. */
+function changeEvents(before, after) {
+  const out = [];
+  if (before.stage !== after.stage) out.push({ kind: "stage", text: `Stage: ${STAGE_LABEL[before.stage] || before.stage} \u2192 ${STAGE_LABEL[after.stage] || after.stage}` });
+  if ((before.outcome || null) !== (after.outcome || null)) {
+    out.push({ kind: "outcome", text: `Outcome: ${before.outcome ? OUTCOME_LABEL[before.outcome] : "Open"} \u2192 ${after.outcome ? OUTCOME_LABEL[after.outcome] : "Open"}` });
+  }
+  return out;
+}
+
+function readDay(value, field, now) {
+  if (typeof value !== "string" || !DAY.test(value.trim())) return fail("Enter a date as YYYY-MM-DD.", field);
+  const day = value.trim();
+  const parsed = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return fail("Enter a real date.", field);
+  if (day > new Date(now).toISOString().slice(0, 10)) return fail("The date can not be in the future.", field);
+  return { ok: true, day };
+}
+
+function readLine(value, field, label, max, required) {
+  if (value != null && typeof value !== "string") return fail(`${label} must be text.`, field);
+  const clean = (value || "").trim();
+  if (required && !clean) return fail(`Enter ${label.toLowerCase()}.`, field);
+  if (clean.length > max) return fail(`${label} is too long.`, field);
+  return { ok: true, value: clean };
+}
+
+function readContact(body) {
+  const name = readLine(body.name, "name", "A name", 80, true);
+  if (!name.ok) return name;
+  const role = readLine(body.role, "role", "Role", 80, false);
+  if (!role.ok) return role;
+  const email = readLine(body.email, "email", "Email", 120, false);
+  if (!email.ok) return email;
+  if (email.value && !EMAIL.test(email.value)) return fail("Enter a valid email address.", "email");
+  const phone = readLine(body.phone, "phone", "Phone", 40, false);
+  if (!phone.ok) return phone;
+  if (!PHONE.test(phone.value)) return fail("Enter a valid phone number.", "phone");
+  const note = readLine(body.note, "note", "Note", 500, false);
+  if (!note.ok) return note;
+  return { ok: true, value: { name: name.value, role: role.value, email: email.value, phone: phone.value, note: note.value } };
+}
+
+function readMessage(body, contacts, now) {
+  const day = readDay(body.date, "date", now);
+  if (!day.ok) return day;
+  if (body.direction !== "in" && body.direction !== "out") return fail("Choose in or out.", "direction");
+  const contactId = body.contactId == null ? "" : body.contactId;
+  if (typeof contactId !== "string" || (contactId && !contacts.some((c) => c.id === contactId))) return fail("Choose a contact on this job.", "contactId");
+  const text = readLine(body.text, "text", "The message", 2000, true);
+  if (!text.ok) return text;
+  return { ok: true, value: { date: day.day, direction: body.direction, contactId, text: text.value } };
+}
+
+const byMessageDate = (list) => list.slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.at).localeCompare(String(a.at)));
+
+/** One history, contacts or messages change. Returns the next job, or a failure naming the field. */
+function applyOp(job, body, now) {
+  const op = body.op;
+  const events = Array.isArray(job.events) ? job.events : [];
+  const contacts = Array.isArray(job.contacts) ? job.contacts : [];
+  const messages = Array.isArray(job.messages) ? job.messages : [];
+  const find = (list, key, label) => {
+    const id = body[key];
+    if (typeof id !== "string" || !list.some((item) => item.id === id)) return fail(`That ${label} is not here.`, key);
+    return { ok: true, id };
+  };
+  if (op === "addEvent") {
+    const day = readDay(body.date, "date", now);
+    if (!day.ok) return day;
+    const note = readLine(body.note, "note", "The note", 140, true);
+    if (!note.ok) return note;
+    return { ok: true, job: { ...job, events: withEvents(job, [{ kind: "manual", date: day.day, text: note.value }], now) } };
+  }
+  if (op === "deleteEvent") {
+    const found = find(events, "eventId", "event");
+    if (!found.ok) return found;
+    if (events.find((item) => item.id === found.id).kind !== "manual") return fail("Only events you added can be deleted.", "eventId");
+    return { ok: true, job: { ...job, events: events.filter((item) => item.id !== found.id) } };
+  }
+  if (op === "addContact" || op === "editContact") {
+    const read = readContact(body);
+    if (!read.ok) return read;
+    if (op === "addContact") {
+      if (contacts.length >= MAX_CONTACTS) return fail("Keep it to 30 contacts.", "name");
+      return { ok: true, job: { ...job, contacts: [...contacts, { id: newId("ct", now), ...read.value }] } };
+    }
+    const found = find(contacts, "contactId", "contact");
+    if (!found.ok) return found;
+    return { ok: true, job: { ...job, contacts: contacts.map((item) => (item.id === found.id ? { ...item, ...read.value } : item)) } };
+  }
+  if (op === "deleteContact") {
+    const found = find(contacts, "contactId", "contact");
+    if (!found.ok) return found;
+    return { ok: true, job: { ...job, contacts: contacts.filter((item) => item.id !== found.id), messages: messages.map((item) => (item.contactId === found.id ? { ...item, contactId: "" } : item)) } };
+  }
+  if (op === "addMessage" || op === "editMessage") {
+    const read = readMessage(body, contacts, now);
+    if (!read.ok) return read;
+    if (op === "editMessage") {
+      const found = find(messages, "messageId", "message");
+      if (!found.ok) return found;
+      return { ok: true, job: { ...job, messages: byMessageDate(messages.map((item) => (item.id === found.id ? { ...item, ...read.value } : item))) } };
+    }
+    const contact = contacts.find((item) => item.id === read.value.contactId);
+    const who = contact ? contact.name : "";
+    const text = read.value.direction === "in" ? (who ? `Message from ${who}` : "Message received") : who ? `Message to ${who}` : "Message sent";
+    const message = { id: newId("ms", now), ...read.value, at: new Date(now).toISOString() };
+    return {
+      ok: true,
+      job: { ...job, messages: byMessageDate([...messages, message]).slice(0, MAX_MESSAGES), events: withEvents(job, [{ kind: "message", date: read.value.date, text }], now) },
+    };
+  }
+  if (op === "deleteMessage") {
+    const found = find(messages, "messageId", "message");
+    if (!found.ok) return found;
+    return { ok: true, job: { ...job, messages: messages.filter((item) => item.id !== found.id) } };
+  }
+  return fail("Unknown change.", "op");
+}
+
 /** The list as the screen reads it: newest first. */
 export function jobsSnapshot(list) {
   const items = Array.isArray(list) ? list : [];
@@ -95,6 +242,7 @@ export function createJob(list, body, now = Date.now(), suffix = globalThis.cryp
   const parsed = readJob(body);
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, jobs: current };
   const item = { id: `job-${now}-${suffix}`, ...parsed.draft, createdAt: now, updatedAt: now };
+  item.events = [{ id: `ev-${now}-${suffix}`, at: new Date(now).toISOString(), kind: "created", text: "Added" }];
   return { status: 201, body: item, jobs: [...current, item], job: item };
 }
 
@@ -102,9 +250,19 @@ export function patchJob(list, id, body, now = Date.now()) {
   const current = Array.isArray(list) ? list : [];
   const index = JOB_ID.test(String(id || "")) ? current.findIndex((item) => item.id === id) : -1;
   if (index < 0) return { status: 404, body: NOT_HERE, jobs: current };
+  if (body && typeof body === "object" && !Array.isArray(body) && body.op !== undefined) {
+    const applied = applyOp(current[index], body, now);
+    if (!applied.ok) return { status: 400, body: { detail: applied.detail, field: applied.field }, jobs: current };
+    const done = { ...applied.job, updatedAt: now };
+    const list = current.slice();
+    list[index] = done;
+    return { status: 200, body: done, jobs: list, job: done };
+  }
   const parsed = readJob(body, current[index]);
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, jobs: current };
-  const next = { ...current[index], ...parsed.draft, updatedAt: now };
+  let next = { ...current[index], ...parsed.draft, updatedAt: now };
+  const changes = changeEvents(current[index], next);
+  if (changes.length) next = { ...next, events: withEvents(next, changes, now) };
   const copy = current.slice();
   copy[index] = next;
   return { status: 200, body: next, jobs: copy, job: next };

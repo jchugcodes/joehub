@@ -6,6 +6,10 @@ import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
 /** JC and JD: the jobs Joe adds and tracks by hand. Real data from /api/jobs; Jobs itself stays hidden in production. */
 
+export type JobEvent = { id: string; at: string; kind: string; text: string; date?: string };
+export type JobContact = { id: string; name: string; role: string; email: string; phone: string; note: string };
+export type JobMessage = { id: string; date: string; direction: string; contactId: string; text: string; at: string };
+
 export type Job = {
   id: string;
   company: string;
@@ -22,6 +26,10 @@ export type Job = {
   fit?: string;
   questions?: string;
   blockers?: string[];
+  // JG and JH: optional. Jobs saved before them have none, and the page says so rather than inventing a history.
+  events?: JobEvent[];
+  contacts?: JobContact[];
+  messages?: JobMessage[];
   createdAt: number;
   updatedAt: number;
 };
@@ -206,8 +214,14 @@ export function useJobs() {
     }
   }
 
+  /** JG and JH: put a job the server just returned (after a history, contact or message change) into the list. */
+  const replaceJob = useCallback((job: Job) => {
+    setJobs((current) => newestFirst([...(current || []).filter((item) => item.id !== job.id), job]));
+  }, []);
+
   return {
     jobs,
+    replaceJob,
     failed,
     mode,
     load,
