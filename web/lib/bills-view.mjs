@@ -169,3 +169,16 @@ export function nextLine(view, today) {
   if (!view || !view.next) return "No recurring bills";
   return `Next: ${view.next.bill.name}, ${billDay(view.next.date, today)}`;
 }
+
+/**
+ * BC: a bill's renewal or cancellation intention, for its row and panel. Tracking only. "Cancel by Jan 5", or
+ * "Renew" with no date; once the date has passed and the bill is still live it reads "Cancel overdue" (overdue: true).
+ * Null when the bill has no plan.
+ */
+export function planLabel(bill, today) {
+  if (!bill || (bill.plan !== "renew" && bill.plan !== "cancel")) return null;
+  const verb = bill.plan === "cancel" ? "Cancel" : "Renew";
+  const by = dated(bill.planBy) ? bill.planBy : null;
+  if (by && dated(today) && by < today && !billDone(bill, today)) return { text: `${verb} overdue`, overdue: true };
+  return { text: by ? `${verb} by ${billDay(by, today)}` : verb, overdue: false };
+}

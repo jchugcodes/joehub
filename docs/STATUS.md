@@ -18,7 +18,9 @@ Last updated: Dec 8, 2026
 
 ## Up next
 
-Batch 6 (approved Dec 8): 1) Archer's write path (merged #113); 2) loosen the Investments "Not live" rule for monthly data (in review: 7 days for figures, 45 for the plan, never for history); 3) small finance follow-ups (Upstash installment write order still to do; the unused `/api/finance/debts` removal and finance-import carrying `income` and `investments` are in review). Turso cutover needs Joe's account.
+Batch 6 done Dec 8: Archer write path (#113); follow-ups (#114: investments go Not live after 7 days, the plan after 45, history never; unused debts route removed; cutover scripts carry income and investments, and a repeat import replaces stored blobs). Still open from it: the Upstash installment write order (Turso fixes it).
+
+Proposed batch 7 (waiting on Joe's OK): 1) SD set aside per payday; 2) BC renewal and cancellation intentions on bills (in review). FL (income vs spent chart) already exists as `IncomeSpent.tsx`, so it is out of the batch. Check each against the code first in case part is built. After that: Jobs (JB-JH), or the Turso cutover once Joe creates the database.
 
 ## Open issues and feedback
 
