@@ -9,6 +9,7 @@ import { anyCents, billsRowSummary, billsStale, monthCashFlow, weekCapsNote, wee
 import { FinanceTabs } from "./FinanceTabs";
 import { ForecastPanel } from "./ForecastPanel";
 import { PayoffPanel } from "./PayoffPanel";
+import { SetAsidePanel } from "./SetAsidePanel";
 import { HeadlineCarousel, RANGES, type Headline, type HeadlineCard, type Range } from "./HeadlineCarousel";
 import { IncomeSpent, type Flow } from "./IncomeSpent";
 import { Icon } from "./Icon";
@@ -100,8 +101,13 @@ const ALERT = "var(--chart-negative)";
 const BILLS_GRACE_MS = 300;
 const BILLS_MARGIN_MS = 20;
 
-type Panel = "" | "flow" | "forecast" | "payoff";
+type Panel = "" | "flow" | "forecast" | "payoff" | "setaside";
 type BillsDue = { monthlyCents: number; count: number; note: string };
+type SetAsideRow = { availableCents: number; setAsideCents: number; stale: boolean; staleSince: string | null };
+
+function dayLabel(iso: string) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric" }).format(Date.parse(iso));
+}
 
 const NOTE_ALERT = { color: "var(--chart-negative)" };
 
@@ -112,6 +118,7 @@ function Row({
   note,
   alert = false,
   valueAlert = false,
+  valueMuted = false,
   href,
   onOpen,
   open,
@@ -124,6 +131,8 @@ function Row({
   note?: ReactNode;
   alert?: boolean;
   valueAlert?: boolean;
+  /** The figure is not live, so it reads quieter than a live one. */
+  valueMuted?: boolean;
   href?: string;
   onOpen?: () => void;
   open?: boolean;
@@ -139,7 +148,7 @@ function Row({
         <span className="flex items-baseline justify-between gap-3">
           <span className="min-w-0 truncate text-body text-ink">{label}</span>
           {value ? (
-            <span className={`shrink-0 text-body font-medium tabular-nums text-ink ${fade}`} style={valueAlert ? NOTE_ALERT : undefined}>
+            <span className={`shrink-0 text-body font-medium tabular-nums ${valueMuted ? "text-muted" : "text-ink"} ${fade}`} style={valueAlert ? NOTE_ALERT : undefined}>
               {value}
             </span>
           ) : null}
@@ -189,8 +198,12 @@ export function FinanceOverview() {
   const [message, setMessage] = useState("");
   // The open panel lives in the URL (?panel=flow), like Spending and Accounts, so the iPhone back swipe closes it.
   const panelParam = search.get("panel");
-  const panel: Panel = panelParam === "flow" || panelParam === "forecast" || panelParam === "payoff" ? panelParam : "";
+  const panel: Panel = panelParam === "flow" || panelParam === "forecast" || panelParam === "payoff" || panelParam === "setaside" ? panelParam : "";
   const [bills, setBills] = useState<BillsDue | null>(null);
+  // AC: the Available vs Set aside row is a second, optional read like Bills; the row shows no figure until it lands.
+  const [setAside, setSetAside] = useState<SetAsideRow | null>(null);
+  const setAsideRead = useRef(0);
+  const lastPanel = useRef<Panel>("");
   // True when the Bills figure lands after the rows are already on screen (then it fades in on its own).
   const [billsLate, setBillsLate] = useState(false);
   const rowsShown = useRef(false);
@@ -285,6 +298,22 @@ export function FinanceOverview() {
     }
   }, []);
 
+  const loadSetAside = useCallback(async () => {
+    setAsideRead.current = Date.now();
+    try {
+      const query = asOfRef.current ? `?asOf=${encodeURIComponent(asOfRef.current)}` : "";
+      const response = await fetch(`/api/finance/set-asides${query}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const body = (await response.json()) as { totals?: SetAsideRow };
+      const totals = body.totals;
+      if (totals && Number.isInteger(totals.availableCents) && Number.isInteger(totals.setAsideCents)) {
+        setSetAside({ availableCents: totals.availableCents, setAsideCents: totals.setAsideCents, stale: Boolean(totals.stale), staleSince: totals.staleSince || null });
+      }
+    } catch {
+      /* keep the last figure */
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!navigator.onLine) {
       setTone("offline");
@@ -295,6 +324,7 @@ export function FinanceOverview() {
     try {
       const body = await load(rangeRef.current);
       if (billsStale(billsRead.current, Date.now(), body.asOf)) void loadBills();
+      if (Date.now() - setAsideRead.current > 60_000) void loadSetAside();
       if (tone === "offline" || tone === "reconnecting") {
         setTone("back");
         if (backTimer.current) clearTimeout(backTimer.current);
@@ -308,7 +338,7 @@ export function FinanceOverview() {
         else setMessage("Finance is unavailable.");
       } else if (skeletonOn) setRefreshing(false);
     }
-  }, [load, loadBills, tone, skeletonOn]);
+  }, [load, loadBills, loadSetAside, tone, skeletonOn]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -347,6 +377,7 @@ export function FinanceOverview() {
     if (!navigator.onLine) setTone("offline");
     if (!(skeletonOn && (hold === "skel" || hold === "error"))) {
       billsFirst.current = loadBills();
+      void loadSetAside();
       void load(initialRange).catch(() => {
         if (skeletonOn && hold !== "refresh") setRefreshing(false);
         if (!navigator.onLine) setTone("offline");
@@ -359,7 +390,13 @@ export function FinanceOverview() {
       gateRef.current?.stop();
       if (graceTimer.current) clearTimeout(graceTimer.current);
     };
-  }, [load, loadBills, skeletonOn, hold]);
+  }, [load, loadBills, loadSetAside, skeletonOn, hold]);
+
+  // Closing the set-aside panel can leave new figures behind: read them again.
+  useEffect(() => {
+    if (lastPanel.current === "setaside" && panel !== "setaside") void loadSetAside();
+    lastPanel.current = panel;
+  }, [panel, loadSetAside]);
 
   // Same desktop test as Spending: a media query, so the layout follows width changes reliably.
   useEffect(() => {
@@ -469,6 +506,8 @@ export function FinanceOverview() {
   const panelNode = (panelWide: boolean) =>
     openPanel === "forecast" ? (
       <ForecastPanel wide={panelWide} asOf={asOf} onClose={() => setPanel("")} />
+    ) : openPanel === "setaside" ? (
+      <SetAsidePanel wide={panelWide} asOf={asOf} onClose={() => setPanel("")} />
     ) : openPanel === "payoff" ? (
       <PayoffPanel wide={panelWide} asOf={asOf} onClose={() => setPanel("")} />
     ) : panelBody ? (
@@ -607,6 +646,21 @@ export function FinanceOverview() {
                   note="Cash and upcoming bills"
                   onOpen={() => setPanel("forecast")}
                   open={openPanel === "forecast"}
+                />
+                <Row
+                  name="setaside"
+                  label="Available to spend"
+                  value={setAside ? money(setAside.availableCents) : undefined}
+                  valueAlert={Boolean(setAside && setAside.availableCents < 0)}
+                  valueMuted={Boolean(setAside?.stale)}
+                  note={
+                    setAside
+                      ? `${setAside.stale ? `Not live${setAside.staleSince ? `, as of ${dayLabel(setAside.staleSince)}` : ""} · ` : ""}Set aside ${money(setAside.setAsideCents)}`
+                      : "Cash minus what is set aside"
+                  }
+                  late
+                  onOpen={() => setPanel("setaside")}
+                  open={openPanel === "setaside"}
                 />
                 <Row
                   name="transactions"

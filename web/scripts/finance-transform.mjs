@@ -45,6 +45,7 @@ export function transformFinanceSnapshot(snapshot) {
       goals: snapshot.goals,
       ...(Array.isArray(snapshot.accountGroups) ? { accountGroups: snapshot.accountGroups } : {}),
       ...(Array.isArray(snapshot.income) ? { income: snapshot.income } : {}),
+      ...(Array.isArray(snapshot.setAsides) ? { setAsides: snapshot.setAsides } : {}),
       ...(snapshot.investments && typeof snapshot.investments === "object" && !Array.isArray(snapshot.investments) ? { investments: snapshot.investments } : {}),
     },
   };

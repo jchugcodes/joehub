@@ -159,12 +159,13 @@ test("a synthetic finance snapshot copies documents and refuses an unsafe import
   }
 });
 
-test("income and investments round-trip through export, transform, import and verify", async () => {
+test("income, set-asides and investments round-trip through export, transform, import and verify", async () => {
   const fake = await startFakeUpstash();
   const box = scratch();
   const snapshot = path.join(box.dir, "snapshot.json");
   const rowsPath = path.join(box.dir, "rows.json");
   const income = [{ id: "inc-example", name: "Paycheck (example)", amountCents: 100_000, cadence: "monthly", nextDate: "2026-12-01" }];
+  const setAsides = [{ id: "sa-example", name: "Trip (example)", perPaydayCents: 10_000, incomeId: "inc-example", startDate: "2026-11-06", periodStart: "2026-11-06", carriedCents: 0, usedCents: 0 }];
   const investments = {
     asOf: "2026-11-20T09:00:00-05:00",
     positions: [{ accountId: "acct-example", name: "Example Fund", valueCents: 123_400, asOf: "2026-11-20T09:00:00-05:00" }],
@@ -175,17 +176,19 @@ test("income and investments round-trip through export, transform, import and ve
   try {
     const store = createUpstashStore({ url: fake.url, token: fake.token, env: {} });
     await store.financeOverview(NOW);
-    for (const [key, value] of [["joehub:finance:income", income], ["joehub:finance:investments", investments]]) {
+    for (const [key, value] of [["joehub:finance:income", income], ["joehub:finance:set-asides", setAsides], ["joehub:finance:investments", investments]]) {
       const res = await fetch(fake.url, { method: "POST", headers: { authorization: `Bearer ${fake.token}` }, body: JSON.stringify(["SET", key, JSON.stringify(value)]) });
       assert.equal(res.ok, true);
     }
     await runExport(["--i-have-joes-ok", "--out", snapshot], { UPSTASH_REDIS_REST_URL: fake.url, UPSTASH_REDIS_REST_TOKEN: fake.token }, { stdout: () => {} });
     const saved = JSON.parse(await readFile(snapshot, "utf8"));
     assert.deepEqual(saved.income, income);
+    assert.deepEqual(saved.setAsides, setAsides);
     assert.deepEqual(saved.investments, investments);
 
     const rows = transformFinanceSnapshot(saved);
     assert.deepEqual(rows.bundle.income, income);
+    assert.deepEqual(rows.bundle.setAsides, setAsides);
     assert.deepEqual(rows.bundle.investments, investments);
     await runTransform(["--in", snapshot, "--out", rowsPath], { stdout: () => {} });
 
@@ -194,9 +197,10 @@ test("income and investments round-trip through export, transform, import and ve
     await runImport(["--i-have-joes-ok", "--test", "--url", fresh, "--in", rowsPath], {}, { stdout: () => {} });
     const client = createClient({ url: fresh });
     try {
-      const blobs = await client.execute("SELECT key, body FROM finance_blobs WHERE key IN ('income', 'investments')");
+      const blobs = await client.execute("SELECT key, body FROM finance_blobs WHERE key IN ('income', 'set-asides', 'investments')");
       const found = new Map(blobs.rows.map((row) => [String(row.key), JSON.parse(String(row.body))]));
       assert.deepEqual(found.get("income"), income);
+      assert.deepEqual(found.get("set-asides"), setAsides);
       assert.deepEqual(found.get("investments"), investments);
       const verified = await runVerify(["--test", "--url", fresh, "--snapshot", snapshot], {}, { stdout: () => {}, exitCode: false });
       assert.equal(verified.ok, true);
@@ -208,13 +212,14 @@ test("income and investments round-trip through export, transform, import and ve
       assert.deepEqual(JSON.parse(String(again.rows[0].body)), newer);
       await writeFinanceBundle(client, rows.bundle);
       await client.execute({ sql: "UPDATE finance_blobs SET body = ? WHERE key = 'income'", args: ["[]"] });
+      await client.execute({ sql: "UPDATE finance_blobs SET body = ? WHERE key = 'set-asides'", args: ["[]"] });
       await client.execute("DELETE FROM finance_blobs WHERE key = 'investments'");
     } finally {
       client.close();
     }
     const failed = await runVerify(["--test", "--url", fresh, "--snapshot", snapshot], {}, { stdout: () => {}, exitCode: false });
     assert.equal(failed.ok, false);
-    assert.deepEqual(failed.ids, ["income", "investments"]);
+    assert.deepEqual(failed.ids, ["income", "investments", "set-asides"]);
   } finally {
     fake.stop();
     box.remove();

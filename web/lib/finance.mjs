@@ -7,6 +7,7 @@ import { investmentsSnapshot } from "./investments.mjs";
 import { headlineMetrics, planDailyBalance } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
+import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside } from "./set-asides.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 
 export const PLAN_CENTS = 420_400;
@@ -2486,9 +2487,32 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     income = result.income;
     return { status: result.status, body: result.body };
   };
-  store.financeDeleteIncome = async (id) => {
+  store.financeDeleteIncome = async (id, now = Date.now()) => {
+    const gone = income.find((item) => item.id === id);
     const result = deleteIncome(income, id);
     income = result.income;
+    // AC/SD: a set-aside that followed it keeps what it held and stops growing.
+    if (result.status === 200) setAsides = freezeForIncome(setAsides, gone, now);
+    return { status: result.status, body: result.body };
+  };
+  // AC/SD set-asides: a small list, empty until Joe adds one.
+  let setAsides = [];
+  let setAsideSeq = 0;
+  store.financeSetAsideRows = async () => ({ setAsides, income });
+  store.financeCreateSetAside = async (body, now = Date.now()) => {
+    setAsideSeq += 1;
+    const result = createSetAside(setAsides, income, body, now, setAsideSeq);
+    setAsides = result.setAsides;
+    return { status: result.status, body: result.body };
+  };
+  store.financePatchSetAside = async (id, body, now = Date.now()) => {
+    const result = patchSetAside(setAsides, income, id, body, now);
+    setAsides = result.setAsides;
+    return { status: result.status, body: result.body };
+  };
+  store.financeDeleteSetAside = async (id) => {
+    const result = deleteSetAside(setAsides, id);
+    setAsides = result.setAsides;
     return { status: result.status, body: result.body };
   };
   let goals = process.env.JOEHUB_SEED_GOALS === "0" ? [] : structuredClone(GOALS);

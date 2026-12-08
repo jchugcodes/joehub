@@ -4,6 +4,7 @@ import { investmentsSnapshot } from "./investments.mjs";
 import { withHeadline } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
+import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside } from "./set-asides.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -1058,10 +1059,41 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       if (result.status === 200) await command(["SET", k("joehub:finance:income"), JSON.stringify(result.income)]);
       return { status: result.status, body: result.body };
     },
-    async financeDeleteIncome(id) {
+    async financeDeleteIncome(id, now = Date.now()) {
       await ensureFinance();
-      const result = deleteIncome((await readJson(k("joehub:finance:income"))) || [], id);
-      if (result.status === 200) await command(["SET", k("joehub:finance:income"), JSON.stringify(result.income)]);
+      const existing = (await readJson(k("joehub:finance:income"))) || [];
+      const result = deleteIncome(existing, id);
+      if (result.status === 200) {
+        // AC/SD: freeze the set-asides that followed it first, so a failure in between never leaves them growing on nothing.
+        const saved = (await readJson(k("joehub:finance:set-asides"))) || [];
+        const frozen = freezeForIncome(saved, existing.find((item) => item.id === id), now);
+        if (frozen !== saved) await command(["SET", k("joehub:finance:set-asides"), JSON.stringify(frozen)]);
+        await command(["SET", k("joehub:finance:income"), JSON.stringify(result.income)]);
+      }
+      return { status: result.status, body: result.body };
+    },
+    // AC/SD: set-asides are one JSON list at joehub:finance:set-asides (no index, no seed).
+    async financeSetAsideRows() {
+      await ensureFinance();
+      return { setAsides: (await readJson(k("joehub:finance:set-asides"))) || [], income: (await readJson(k("joehub:finance:income"))) || [] };
+    },
+    async financeCreateSetAside(body, now = Date.now()) {
+      await ensureFinance();
+      const existing = (await readJson(k("joehub:finance:set-asides"))) || [];
+      const result = createSetAside(existing, (await readJson(k("joehub:finance:income"))) || [], body, now, existing.length + 1);
+      if (result.status === 201) await command(["SET", k("joehub:finance:set-asides"), JSON.stringify(result.setAsides)]);
+      return { status: result.status, body: result.body };
+    },
+    async financePatchSetAside(id, body, now = Date.now()) {
+      await ensureFinance();
+      const result = patchSetAside((await readJson(k("joehub:finance:set-asides"))) || [], (await readJson(k("joehub:finance:income"))) || [], id, body, now);
+      if (result.status === 200) await command(["SET", k("joehub:finance:set-asides"), JSON.stringify(result.setAsides)]);
+      return { status: result.status, body: result.body };
+    },
+    async financeDeleteSetAside(id) {
+      await ensureFinance();
+      const result = deleteSetAside((await readJson(k("joehub:finance:set-asides"))) || [], id);
+      if (result.status === 200) await command(["SET", k("joehub:finance:set-asides"), JSON.stringify(result.setAsides)]);
       return { status: result.status, body: result.body };
     },
     async financeImportTransaction(body) {
