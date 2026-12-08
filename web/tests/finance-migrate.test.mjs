@@ -200,6 +200,13 @@ test("income and investments round-trip through export, transform, import and ve
       assert.deepEqual(found.get("investments"), investments);
       const verified = await runVerify(["--test", "--url", fresh, "--snapshot", snapshot], {}, { stdout: () => {}, exitCode: false });
       assert.equal(verified.ok, true);
+      // A second import over a stored investments row replaces it instead of failing on the key.
+      const newer = { ...investments, asOf: "2026-11-30" };
+      await writeFinanceBundle(client, { ...rows.bundle, investments: newer });
+      const again = await client.execute("SELECT body FROM finance_blobs WHERE key = 'investments'");
+      assert.equal(again.rows.length, 1);
+      assert.deepEqual(JSON.parse(String(again.rows[0].body)), newer);
+      await writeFinanceBundle(client, rows.bundle);
       await client.execute({ sql: "UPDATE finance_blobs SET body = ? WHERE key = 'income'", args: ["[]"] });
       await client.execute("DELETE FROM finance_blobs WHERE key = 'investments'");
     } finally {

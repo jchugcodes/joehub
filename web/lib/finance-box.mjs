@@ -287,7 +287,7 @@ export async function writeFinanceBundle(db, bundle) {
     ...(bundle.investments && typeof bundle.investments === "object" && !Array.isArray(bundle.investments) ? { investments: bundle.investments } : {}),
   };
   for (const [key, value] of Object.entries(blobs)) {
-    await exec(db, "INSERT INTO finance_blobs (key, body) VALUES (?, ?)", [key, JSON.stringify(value)]);
+    await exec(db, "INSERT INTO finance_blobs (key, body) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body", [key, JSON.stringify(value)]);
   }
 }
 
