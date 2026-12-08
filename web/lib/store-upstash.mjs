@@ -3,6 +3,7 @@ import { syntheticSeedEnabled } from "./seed.mjs";
 import { investmentsSnapshot } from "./investments.mjs";
 import { withHeadline } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
+import { dropTerms, mergeDebtTerms, patchDebtTerms } from "./debt-terms.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
@@ -915,7 +916,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeAccounts(now = Date.now(), options = {}) {
       await ensureFinance();
-      const manualAccounts = await listManualAccounts();
+      const manualAccounts = mergeDebtTerms(await listManualAccounts(), await readJson(k("joehub:finance:debt-terms")));
       const legacy = (await readJson(k("joehub:finance:accounts"))) || ACCOUNTS;
       const view = groupedAccounts(manualAccounts, await readJson(k("joehub:finance:account-groups")));
       return accountsSnapshot(view.accounts, legacy, now, { ...options, accountGroups: view.groups });
@@ -930,7 +931,8 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     async financeAccount(id, now = Date.now()) {
       await ensureFinance();
       if (!accountIdOk(id)) return { status: 404, body: { detail: "That account is not here." } };
-      const account = await readJson(k(`joehub:finance:account:${id}`));
+      const stored = await readJson(k(`joehub:finance:account:${id}`));
+      const account = stored ? mergeDebtTerms([stored], await readJson(k("joehub:finance:debt-terms")))[0] : null;
       return account ? { status: 200, body: presentAccount(account, now) } : { status: 404, body: { detail: "That account is not here." } };
     },
     async financeCreateAccount(body, now = Date.now(), key = "") {
@@ -959,13 +961,22 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeDebts(now = Date.now()) {
       await ensureFinance();
-      const accounts = await listManualAccounts();
+      const accounts = mergeDebtTerms(await listManualAccounts(), await readJson(k("joehub:finance:debt-terms")));
       return debtsSnapshot(groupedAccounts(accounts, await readJson(k("joehub:finance:account-groups"))).accounts, now);
     },
     async financeDebt(id, now = Date.now()) {
       await ensureFinance();
-      const debt = debtById(await listManualAccounts(), id, now);
+      const debt = debtById(mergeDebtTerms(await listManualAccounts(), await readJson(k("joehub:finance:debt-terms"))), id, now);
       return debt ? { status: 200, body: debt } : { status: 404, body: { detail: "That debt is not here." } };
+    },
+    async financePatchDebtTerms(id, body, now = Date.now()) {
+      await ensureFinance();
+      const stored = accountIdOk(id) ? await readJson(k(`joehub:finance:account:${id}`)) : null;
+      const saved = await readJson(k("joehub:finance:debt-terms"));
+      const result = patchDebtTerms(stored ? [stored] : [], saved, id, body, now);
+      if (result.status !== 200) return result;
+      await command(["SET", k("joehub:finance:debt-terms"), JSON.stringify(result.terms)]);
+      return { status: 200, body: presentAccount(result.account, now) };
     },
     async financeDeleteAccount(id) {
       await ensureFinance();
@@ -975,6 +986,9 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       if (result.status !== 200) return { status: result.status, body: result.body };
       await command(["DEL", k(`joehub:finance:account:${id}`)]);
       await command(["ZREM", k("joehub:finance:accounts:index"), id]);
+      const savedTerms = await readJson(k("joehub:finance:debt-terms"));
+      const droppedTerms = dropTerms(savedTerms, id);
+      if (droppedTerms !== savedTerms) await command(["SET", k("joehub:finance:debt-terms"), JSON.stringify(droppedTerms)]);
       const bills = await listBills();
       const unlinked = unlinkOwed(bills, id);
       if (unlinked !== bills) await writeBills(bills, unlinked);

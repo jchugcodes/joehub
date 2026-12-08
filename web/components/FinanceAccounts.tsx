@@ -34,6 +34,8 @@ type Account = {
   rateBps?: number;
   minimumCents?: number;
   nextDue?: string;
+  termsManual?: string[];
+  termsUpdatedAt?: string;
 };
 
 type Group = { id: string; name: string; accountIds: string[]; hidden: boolean };
@@ -107,6 +109,15 @@ function centsFromInput(value: string) {
   return cents;
 }
 
+/** An APR typed as 5.25 or 5.25% becomes basis points; null when it is not a rate from 0 to 100 with up to 2 decimals. */
+function rateBpsFromInput(value: string) {
+  const text = value.trim().replace(/%$/, "").trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return null;
+  const [whole, frac = ""] = text.split(".");
+  const bps = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
+  return bps <= 10_000 ? bps : null;
+}
+
 function sourceLine(account: Account) {
   const source = account.source === "ledger" ? "Ledger" : "Manual";
   return account.institution ? `${account.institution} · ${source}` : source;
@@ -160,7 +171,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const [tone, setTone] = useState("");
   const [notice, setNotice] = useState("");
   const [hideError, setHideError] = useState("");
-  const [mode, setMode] = useState<"" | "add" | "edit">("");
+  const [mode, setMode] = useState<"" | "add" | "edit" | "terms">("");
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -171,6 +182,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   // SA: the same form adds or edits an owed item (a name, the amount left, an optional due date).
   const [owed, setOwed] = useState(false);
   const [dueDate, setDueDate] = useState("");
+  const [tRate, setTRate] = useState("");
+  const [tMin, setTMin] = useState("");
+  const [tDue, setTDue] = useState("");
+  const [tSaving, setTSaving] = useState(false);
+  const [tError, setTError] = useState("");
   const [hideDraft, setHideDraft] = useState(false);
   // Account groups (AE): the open group's panel (not in the URL), the group form, and its draft.
   const [groupOpen, setGroupOpen] = useState("");
@@ -188,6 +204,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const backTimer = useRef<number | null>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const formDomId = useId();
+  const termsFormId = useId();
   const blocked = tone === "offline" || tone === "reconnecting" || previewLink === "offline" || previewLink === "reconnecting";
 
   const query = new URLSearchParams();
@@ -383,6 +400,68 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     window.setTimeout(() => setMode("edit"), 0);
   }
 
+  // Rate, minimum payment and due date on a loan, card or owed item. The fields start from what is shown now.
+  function openTerms(account: Account) {
+    if (blocked || overlayHold === "offline") {
+      setNotice("Can’t edit offline");
+      return;
+    }
+    setTRate(typeof account.rateBps === "number" ? String(account.rateBps / 100) : "");
+    setTMin(typeof account.minimumCents === "number" ? (account.minimumCents / 100).toFixed(2) : "");
+    setTDue(account.type === "owed" ? "" : account.nextDue || "");
+    setTError("");
+    setMode("terms");
+  }
+
+  async function saveTerms(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selected) return;
+    if (blocked || overlayHold === "offline") {
+      setNotice("Can’t edit offline");
+      return;
+    }
+    // Only what changed is sent, so a value Ledger supplies is not copied into an entered one.
+    const patch: Record<string, number | string | null> = {};
+    const rateText = tRate.trim();
+    const rate = rateText ? rateBpsFromInput(rateText) : null;
+    if (rateText && rate == null) {
+      setTError("Enter a rate from 0 to 100, up to 2 decimals.");
+      return;
+    }
+    if (rate !== (typeof selected.rateBps === "number" ? selected.rateBps : null)) patch.rateBps = rate;
+    const minText = tMin.trim();
+    const minimum = minText ? centsFromInput(minText) : null;
+    if (minText && minimum == null) {
+      setTError("Enter a minimum payment, like 35.00.");
+      return;
+    }
+    if (minimum !== (typeof selected.minimumCents === "number" ? selected.minimumCents : null)) patch.minimumCents = minimum;
+    if (selected.type !== "owed" && (tDue || null) !== (selected.nextDue || null)) patch.nextDue = tDue || null;
+    if (!Object.keys(patch).length) {
+      closeForm();
+      return;
+    }
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setTSaving(true);
+    setTError("");
+    const response = await fetch(`/api/finance/accounts/${selected.id}/terms`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    }).catch(() => null);
+    savingRef.current = false;
+    setTSaving(false);
+    if (!response || !response.ok) {
+      const failed = response ? ((await response.json().catch(() => null)) as { detail?: string } | null) : null;
+      setTError(failed?.detail || "Couldn’t save those terms.");
+      return;
+    }
+    closeForm();
+    clearAccountWarm();
+    await load();
+  }
+
   function closeGroup() {
     setGroupOpen("");
     setGmode("");
@@ -485,6 +564,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   function closeForm() {
     setMode("");
     setError("");
+    setTError("");
     setConfirming(false);
   }
 
@@ -675,6 +755,62 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     </form>
   );
 
+  const termsOwed = selected?.type === "owed";
+  const termsForm = (
+    <form id={termsFormId} onSubmit={saveTerms} className="min-w-0" data-terms-form="true">
+      <p className="mb-4 text-meta text-muted">All three are optional. What you enter here is kept when Ledger updates, and clearing a field goes back to Ledger’s value, or Unknown.</p>
+      <label className="mb-4 block">
+        <span className="mb-1.5 block text-body">Rate (APR %)</span>
+        <input
+          value={tRate}
+          onChange={(event) => setTRate(event.target.value)}
+          placeholder="Unknown"
+          inputMode="decimal"
+          enterKeyHint="next"
+          autoComplete="off"
+          aria-label="Rate (APR %)"
+          data-terms-field="rate"
+          data-autofocus="true"
+          className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+        />
+      </label>
+      <label className="mb-4 block">
+        <span className="mb-1.5 block text-body">Minimum payment</span>
+        <input
+          value={tMin}
+          onChange={(event) => setTMin(event.target.value)}
+          placeholder="Unknown"
+          inputMode="decimal"
+          enterKeyHint={termsOwed ? "done" : "next"}
+          autoComplete="off"
+          aria-label="Minimum payment"
+          data-terms-field="minimum"
+          className="h-[52px] w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink outline-none focus:border-2 focus:border-ink"
+        />
+      </label>
+      {termsOwed ? (
+        <p className="text-meta text-muted">The due date of an owed item is changed with Edit at the top.</p>
+      ) : (
+        <label className="block">
+          <span className="mb-1.5 block text-body">Due date</span>
+          <input
+            type="date"
+            value={tDue}
+            onChange={(event) => setTDue(event.target.value)}
+            aria-label="Due date"
+            data-terms-field="due"
+            className="h-[52px] w-full min-w-0 rounded-2xl border border-line bg-surface px-3 text-base text-ink outline-none focus:border-2 focus:border-ink"
+          />
+        </label>
+      )}
+      {tError ? (
+        <p role="alert" data-terms-error="true" className="mt-3 text-body text-finance-dining">
+          {tError}
+        </p>
+      ) : null}
+    </form>
+  );
+
   // The group form: a name, and the accounts to put in it. Only accounts that are in no other group are offered,
   // and once one is picked the other side (assets or debt) waits, because a group holds one or the other.
   const pickable = accounts.filter((account) => {
@@ -815,6 +951,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     ) : (
       <p className="px-5 py-16 text-center text-body text-muted">That group is gone.</p>
     )
+  ) : mode === "terms" ? (
+    <div className="px-5 py-4">{termsForm}</div>
   ) : mode ? (
     <div className="px-5 py-4">
       {form}
@@ -856,7 +994,15 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
         {selected.estimate ? " · est." : ""}
       </p>
       {isDebtType(selected.type) ? (
-        <dl className="mt-4 rounded-[20px] border border-line px-4 py-1" data-debt-details={selected.id}>
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <h2 className="text-section font-medium">Terms</h2>
+          <button type="button" data-edit-terms="true" disabled={panelOffline} aria-disabled={panelOffline || undefined} onClick={() => openTerms(selected)} className={`inline-flex min-h-11 items-center px-2 text-body font-medium ${panelOffline ? "text-muted opacity-50" : "text-muted hover:text-ink"}`}>
+            Edit
+          </button>
+        </div>
+      ) : null}
+      {isDebtType(selected.type) ? (
+        <dl className="rounded-[20px] border border-line px-4 py-1" data-debt-details={selected.id}>
           {[
             ["rate", "Rate", typeof selected.rateBps === "number" ? `${(selected.rateBps / 100).toFixed(2)}%` : ""],
             ["minimum", "Minimum payment", typeof selected.minimumCents === "number" ? money(selected.minimumCents) : ""],
@@ -866,7 +1012,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
               <dt className="text-body text-muted">{label}</dt>
               <dd className="text-right">
                 <span className={`block text-body font-medium ${value ? "tabular-nums" : "text-muted"}`}>{value || "Unknown"}</span>
-                {value && selected.updatedAt ? <span className="block text-meta text-muted">Updated {stamp(selected.updatedAt)}</span> : null}
+                {value && selected.termsUpdatedAt && selected.termsManual?.includes(key === "rate" ? "rateBps" : key === "minimum" ? "minimumCents" : "nextDue") ? (
+                  <span className="block text-meta text-muted" data-terms-updated={key}>Updated {stamp(selected.termsUpdatedAt)}</span>
+                ) : value && selected.updatedAt ? (
+                  <span className="block text-meta text-muted">Updated {stamp(selected.updatedAt)}</span>
+                ) : null}
               </dd>
             </div>
           ))}
@@ -911,7 +1061,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const stale = staleSummary(accounts);
   const totals = view.totals;
   const panelOpen = Boolean(selected || mode || opening || groupOpen || gmode || payoffOpen);
-  const panelTitle = gmode ? (gmode === "edit" ? "Edit group" : "New group") : activeGroup && groupOpen ? activeGroup.name : mode ? (mode === "edit" ? (owed ? "Edit owed" : "Edit account") : owed ? "Add owed" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account";
+  const panelTitle = gmode ? (gmode === "edit" ? "Edit group" : "New group") : activeGroup && groupOpen ? activeGroup.name : mode ? (mode === "terms" ? "Edit terms" : mode === "edit" ? (owed ? "Edit owed" : "Edit account") : owed ? "Add owed" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account";
   const saveButton = (formId: string, enabled: boolean) => (
     <button type="submit" form={formId} disabled={!enabled} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
       <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">Save</span>
@@ -926,6 +1076,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     ? saveButton(gFormId, canSaveGroup)
     : groupOpen && activeGroup
       ? editButton(() => openGroupForm("edit", activeGroup))
+      : mode === "terms"
+        ? saveButton(termsFormId, !tSaving && !blocked)
       : mode
         ? saveButton(formDomId, canSave)
         : selected?.source === "manual" && !openTxn

@@ -494,6 +494,21 @@ export async function handleFinancePatchAccount(id, headers, env, store, limiter
   }
 }
 
+/** Rate, minimum payment and due date entered by hand on a debt. Bad input is a 400 naming the field. */
+export async function handleFinancePatchDebtTerms(id, headers, env, store, limiter, now, ip, request) {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  const body = await readAccountBody(request);
+  if (!body) return { status: 400, body: { detail: "Send the terms to change.", field: "terms" } };
+  try {
+    if (!store || typeof store.financePatchDebtTerms !== "function") return { status: 503, body: { detail: "unavailable" } };
+    return await store.financePatchDebtTerms(id, body, now);
+  } catch {
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
 export async function handleFinanceDeleteAccount(id, headers, env, store, limiter, now, ip) {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;

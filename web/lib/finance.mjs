@@ -6,6 +6,7 @@ import { syntheticSeedEnabled } from "./seed.mjs";
 import { investmentsSnapshot } from "./investments.mjs";
 import { headlineMetrics, planDailyBalance } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
+import { dropTerms, mergeDebtTerms, patchDebtTerms } from "./debt-terms.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
@@ -342,6 +343,11 @@ export function presentAccount(account, now = Date.now()) {
   if (Number.isInteger(account.rateBps)) shown.rateBps = account.rateBps;
   if (Number.isInteger(account.minimumCents)) shown.minimumCents = account.minimumCents;
   if (typeof account.nextDue === "string" && /^\d{4}-\d{2}-\d{2}$/.test(account.nextDue)) shown.nextDue = account.nextDue;
+  // Set only when Joe entered a rate, minimum or due date by hand (debt-terms.mjs): which of them, and when.
+  if (Array.isArray(account.termsManual) && account.termsManual.length) {
+    shown.termsManual = account.termsManual.slice();
+    if (Number.isFinite(account.termsUpdatedAt)) shown.termsUpdatedAt = new Date(account.termsUpdatedAt).toISOString();
+  }
   if (Number.isInteger(account.paymentsLeft)) shown.paymentsLeft = account.paymentsLeft;
   if (Number.isInteger(account.paymentsTotal)) shown.paymentsTotal = account.paymentsTotal;
   return shown;
@@ -2464,7 +2470,10 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   let accountSeq = 0;
   // Account groups (AE): undefined until Joe saves, so the student-loan default is derived on read and never written.
   let savedGroups;
-  const grouped = () => groupedAccounts(manualAccounts, savedGroups);
+  // Debt terms Joe entered by hand, laid over the accounts on every read so Ledger values never overwrite them.
+  let debtTerms = {};
+  const withTerms = () => mergeDebtTerms(manualAccounts, debtTerms);
+  const grouped = () => groupedAccounts(withTerms(), savedGroups);
   // FG-2 recurring income for the forecast: a small list, empty until Joe adds one.
   let income = [];
   let incomeSeq = 0;
@@ -2595,7 +2604,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     return { status: 200, body: { accountGroups: grouped().groups } };
   };
   store.financeAccount = async (id, now = Date.now()) => {
-    const account = manualAccounts.find((item) => item.id === id);
+    const account = withTerms().find((item) => item.id === id);
     return account ? { status: 200, body: presentAccount(account, now) } : { status: 404, body: { detail: "That account is not here." } };
   };
   store.financeCreateAccount = async (body, now = Date.now(), key = "") => {
@@ -2612,17 +2621,24 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (result.status === 200) manualAccounts = result.accounts;
     return { status: result.status, body: result.body };
   };
+  store.financePatchDebtTerms = async (id, body, now = Date.now()) => {
+    const result = patchDebtTerms(manualAccounts, debtTerms, id, body, now);
+    if (result.status !== 200) return result;
+    debtTerms = result.terms;
+    return { status: 200, body: presentAccount(result.account, now) };
+  };
   store.financeDeleteAccount = async (id) => {
     const result = removeAccount(manualAccounts, id, rows);
     if (result.status === 200) {
       manualAccounts = result.accounts;
+      debtTerms = dropTerms(debtTerms, id);
       bills = unlinkOwed(bills, id);
     }
     return { status: result.status, body: result.body };
   };
   store.financeDebts = async (now = Date.now()) => debtsSnapshot(grouped().accounts, now);
   store.financeDebt = async (id, now = Date.now()) => {
-    const debt = debtById(manualAccounts, id, now);
+    const debt = debtById(withTerms(), id, now);
     return debt ? { status: 200, body: debt } : { status: 404, body: { detail: "That debt is not here." } };
   };
   const billView = (now) => {

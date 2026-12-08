@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { SEED_BILLS, billsSnapshot, projectBills } from "./bills.mjs";
 import { groupedAccounts } from "./account-groups.mjs";
+import { mergeDebtTerms } from "./debt-terms.mjs";
 import { incomeSnapshot } from "./income.mjs";
 import { investmentsSnapshot } from "./investments.mjs";
 import { withHeadline } from "./headline.mjs";
@@ -283,6 +284,8 @@ export async function writeFinanceBundle(db, bundle) {
     ...(Array.isArray(bundle.accountGroups) ? { accountGroups: bundle.accountGroups } : {}),
     // FG-2 recurring income: the same, written only once Joe has added one.
     ...(Array.isArray(bundle.income) ? { income: bundle.income } : {}),
+    // Debt terms Joe entered by hand (rate, minimum, due date by account id): the same.
+    ...(bundle.debtTerms && typeof bundle.debtTerms === "object" && !Array.isArray(bundle.debtTerms) ? { "debt-terms": bundle.debtTerms } : {}),
     // AC/SD set-asides: the same.
     ...(Array.isArray(bundle.setAsides) ? { "set-asides": bundle.setAsides } : {}),
     // Investments (Archer's snapshot): one JSON object, written only if the Upstash key existed.
@@ -345,6 +348,7 @@ export async function loadFinanceRaw(db, { allowSeed = false, env = {} } = {}) {
     accountGroups: await readBlob(db, "accountGroups"),
     income: await readBlob(db, "income"),
     setAsides: await readBlob(db, "set-asides"),
+    debtTerms: await readBlob(db, "debt-terms"),
     accounts: await readDocs(db, "account", "ASC"),
     bills: await readDocs(db, "bill", "ASC"),
   };
@@ -377,6 +381,7 @@ export async function loadFinanceState(db, { allowSeed = false, env = {} } = {})
     legacyAccounts,
     goals,
     accountGroups: await readBlob(db, "accountGroups"),
+    debtTerms: await readBlob(db, "debt-terms"),
     manualAccounts: await readDocs(db, "account", "ASC"),
     bills: await readDocs(db, "bill", "ASC"),
   };
@@ -465,23 +470,23 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
     },
     async financeAccounts(now = Date.now(), options = {}) {
       const current = await state();
-      const view = groupedAccounts(current.manualAccounts, current.accountGroups);
+      const view = groupedAccounts(mergeDebtTerms(current.manualAccounts, current.debtTerms), current.accountGroups);
       return accountsSnapshot(view.accounts, current.legacyAccounts, now, { ...options, accountGroups: view.groups });
     },
     async financeAccount(id, now = Date.now()) {
       await state();
       if (!ACCOUNT_ID.test(String(id || ""))) return { status: 404, body: { detail: "That account is not here." } };
       const accounts = await readDocs(db, "account", "ASC");
-      const account = accounts.find((item) => item.id === id);
+      const account = mergeDebtTerms(accounts, await readBlob(db, "debt-terms")).find((item) => item.id === id);
       return account ? { status: 200, body: presentAccount(account, now) } : { status: 404, body: { detail: "That account is not here." } };
     },
     async financeDebts(now = Date.now()) {
       const current = await state();
-      return debtsSnapshot(groupedAccounts(current.manualAccounts, current.accountGroups).accounts, now);
+      return debtsSnapshot(groupedAccounts(mergeDebtTerms(current.manualAccounts, current.debtTerms), current.accountGroups).accounts, now);
     },
     async financeDebt(id, now = Date.now()) {
       const current = await state();
-      const debt = debtById(current.manualAccounts, id, now);
+      const debt = debtById(mergeDebtTerms(current.manualAccounts, current.debtTerms), id, now);
       return debt ? { status: 200, body: debt } : { status: 404, body: { detail: "That debt is not here." } };
     },
     financeBills: bills,
