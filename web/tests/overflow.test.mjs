@@ -288,7 +288,7 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
         await send("Runtime.evaluate", {
           expression: "document.querySelector(\"[aria-label='Jobs sections'] a\").focus()",
         });
-        const expectedJobs = ["Overview", "Matches", "Board", "Notes"];
+        const expectedJobs = ["Overview", "Board", "List"];
         for (let step = 0; step < expectedJobs.length; step += 1) {
           if (step > 0) {
             await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });

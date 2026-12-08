@@ -130,22 +130,14 @@ test("jobs overlay is a read-only Globex detail", { timeout: 180000, skip }, asy
     page = await openPage();
     const { send } = page;
     await size(send, 390, 844);
-    await send("Page.navigate", { url: `${base()}/jobs` });
-    await waitFor(send, "document.querySelector(\"[aria-label='Jobs sections'] [data-hydrated='true']\") && document.querySelector(\"h1\")?.textContent === \"Pipeline\" ? \"yes\" : \"\"", "jobs list");
-    const listed = await evalPage(send, "document.body.innerText");
-    assert.match(listed, /Globex · PM/);
-    assert.match(listed, /Senior Product Analyst/);
-    assert.doesNotMatch(listed, /4,204/);
-    assert.equal(await evalPage(send, "document.querySelector(\"[data-job='globex']\")?.classList.contains('row-selected') ? 'yes' : 'no'"), "no");
-
-    await evalPage(send, "document.querySelector(\"[data-job='globex']\")?.click()");
+    // Your jobs open in the edit panel now; the Globex fixture is only reachable by its address.
+    await send("Page.navigate", { url: `${base()}/jobs/globex` });
     await waitFor(send, `${settled} && document.querySelector("[data-job-detail]") ? "yes" : ""`, "job detail");
     const detail = JSON.parse(await evalPage(send, `(() => {
       const panel = document.querySelector("[data-overlay='panel']");
       const heading = panel?.querySelector("h2");
       const body = panel?.querySelector("[data-stack]")?.firstElementChild;
       const close = panel?.querySelector("[aria-label='Close']");
-      const row = document.querySelector("[data-job='globex']");
       const controls = [...(panel?.querySelectorAll("button") || [])].map((el) => (el.getAttribute("aria-label") || el.innerText || "").replace(/\\s+/g, " ").trim());
       return JSON.stringify({
         title: heading ? heading.textContent : "",
@@ -157,9 +149,6 @@ test("jobs overlay is a read-only Globex detail", { timeout: 180000, skip }, asy
         controls,
         text: panel?.innerText || "",
         focusRing: close?.matches(":focus-visible") ? "yes" : "no",
-        row: row?.classList.contains("row-selected") ? "yes" : "no",
-        rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
-        nameColor: row ? getComputedStyle(row).color : "",
         fit: panel?.querySelector("[data-fit-score]") ? getComputedStyle(panel.querySelector("[data-fit-score]")).color : "",
       });
     })()`));
@@ -179,9 +168,6 @@ test("jobs overlay is a read-only Globex detail", { timeout: 180000, skip }, asy
     assert.doesNotMatch(detail.text, /Demo only/);
     assert.doesNotMatch(detail.text, /4,204/);
     assert.equal(detail.focusRing, "no");
-    assert.equal(detail.row, "yes");
-    assert.ok(detail.rowH >= 44);
-    assert.equal(detail.nameColor, "rgb(31, 42, 36)");
     assert.equal(detail.fit, "rgb(168, 78, 0)");
 
     await send("Page.navigate", { url: `${base()}/jobs/globex?xe=offline` });
@@ -202,17 +188,12 @@ test("jobs overlay is a read-only Globex detail", { timeout: 180000, skip }, asy
       const panel = document.querySelector("[data-overlay='panel']");
       const heading = panel?.querySelector("h2");
       const pin = document.querySelector("[data-overlay='desktop']");
-      const row = document.querySelector("[data-job='globex']");
-      const box = row ? row.getBoundingClientRect() : null;
       return JSON.stringify({
         title: heading ? heading.textContent : "",
         align: heading ? getComputedStyle(heading).textAlign : "",
         titleColor: heading ? getComputedStyle(heading).color : "",
         pin: pin ? "yes" : "",
         width: pin ? Math.round(pin.getBoundingClientRect().width) : 0,
-        row: row ? getComputedStyle(row).color : "",
-        x: box ? box.x + box.width / 2 : 0,
-        y: box ? box.y + box.height / 2 : 0,
       });
     })()`));
     assert.equal(desktop.title, "Senior Product Analyst");
@@ -220,18 +201,6 @@ test("jobs overlay is a read-only Globex detail", { timeout: 180000, skip }, asy
     assert.equal(desktop.titleColor, "rgb(31, 42, 36)");
     assert.equal(desktop.pin, "yes");
     assert.equal(desktop.width, 440);
-    assert.equal(desktop.row, "rgb(31, 42, 36)");
-    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: desktop.x, y: desktop.y });
-    const afterHover = JSON.parse(await evalPage(send, `(() => {
-      const title = document.querySelector("[data-overlay='panel'] h2");
-      const row = document.querySelector("[data-job='globex']");
-      return JSON.stringify({
-        title: title ? getComputedStyle(title).color : "",
-        row: row ? getComputedStyle(row).color : "",
-      });
-    })()`));
-    assert.equal(afterHover.title, "rgb(31, 42, 36)");
-    assert.equal(afterHover.row, "rgb(31, 42, 36)");
   } finally {
     if (page) await page.close();
     await stopProcess(chrome);

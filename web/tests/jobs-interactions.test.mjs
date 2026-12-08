@@ -55,6 +55,15 @@ async function ensureBrowser() {
     accept: (response) => response.status === 200 && (response.headers.get("content-type") || "").includes("text/html"),
   });
   session = await signIn();
+  // Three fictional jobs in different stages, added through the API, so the board has columns to show.
+  for (const job of [
+    { company: "Northwind Traders (example)", title: "Operations Analyst", stage: "saved" },
+    { company: "Globex (example)", title: "Product Planner", stage: "applied" },
+    { company: "Umbrella (example)", title: "Research Lead", stage: "interviewing" },
+  ]) {
+    const made = await fetch(`${base()}/api/jobs`, { method: "POST", headers: { "content-type": "application/json", cookie: `joehub_session=${session}` }, body: JSON.stringify(job) });
+    assert.equal(made.status, 201);
+  }
   chrome = startChrome(chromeBin, cdp, `/tmp/chrome-jobs-interactions-${process.pid}`);
   await waitForChrome(cdp, chrome);
   browser = true;
@@ -204,7 +213,7 @@ test("the board hints at swipe only and the columns use the dark surface", { tim
         drag: document.body.innerText.includes("drag cards"),
         grip: Boolean(board.querySelector("svg")),
         seeAll: document.body.innerText.includes("See all 24"),
-        matchesTab: [...document.querySelectorAll("a")].some((link) => link.getAttribute("href") === "/jobs#matches" && (link.textContent || "").trim() === "Matches"),
+        tabs: [...document.querySelectorAll("[aria-label='Jobs sections'] a")].map((link) => (link.textContent || "").trim()),
         light,
         dark,
       };
@@ -217,7 +226,7 @@ test("the board hints at swipe only and the columns use the dark surface", { tim
   assert.equal(value.drag, false);
   assert.equal(value.grip, false);
   assert.equal(value.seeAll, false);
-  assert.equal(value.matchesTab, true);
+  assert.deepEqual(value.tabs, ["Overview", "Board", "List"]);
   assert.notEqual(value.light, "rgb(22, 29, 24)");
   assert.equal(value.dark, "rgb(22, 29, 24)");
 });
@@ -242,10 +251,10 @@ test("swipe hints hide once the jobs page no longer needs to scroll", { timeout:
   assert.equal(value.tabs, true);
 });
 
-test("pipeline matches stay on the page without filter, save, or dismiss", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
+test("the jobs page shows your jobs and no demo pipeline", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
   const value = await withPage("/jobs", 390, 800, async (send) => {
     for (let i = 0; i < 40; i++) {
-      const ready = await evalPage(send, "document.querySelector(\"h1\")?.textContent === 'Pipeline' && document.body.innerText.includes('Senior Product Analyst') ? 'yes' : ''");
+      const ready = await evalPage(send, "document.querySelector(\"[data-job-card]\") ? 'yes' : ''");
       if (ready === "yes") break;
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
@@ -253,8 +262,11 @@ test("pipeline matches stay on the page without filter, save, or dismiss", { tim
       const text = document.body.innerText;
       const labels = [...document.querySelectorAll("button, a")].map((el) => (el.getAttribute("aria-label") || el.textContent || "").replace(/\\s+/g, " ").trim());
       return {
-        globex: text.includes("Senior Product Analyst"),
-        hooli: text.includes("Strategy & Ops Lead"),
+        mine: text.includes("Operations Analyst") && text.includes("Research Lead"),
+        globexDemo: text.includes("Senior Product Analyst") || text.includes("Strategy & Ops Lead"),
+        example: text.includes("Example pipeline"),
+        synthetic: text.includes("SYNTHETIC DATA"),
+        matches: text.includes("Top matches"),
         filter: labels.includes("Filter pipeline"),
         save: labels.includes("Save to pipeline"),
         dismiss: labels.some((label) => label.startsWith("Dismiss ")),
@@ -262,15 +274,11 @@ test("pipeline matches stay on the page without filter, save, or dismiss", { tim
       };
     })()`);
   });
-  assert.equal(value.globex, true);
-  assert.equal(value.hooli, true);
-  assert.equal(value.filter, false);
-  assert.equal(value.save, false);
-  assert.equal(value.dismiss, false);
-  assert.equal(value.demo, false);
+  assert.equal(value.mine, true);
+  for (const key of ["globexDemo", "example", "synthetic", "matches", "filter", "save", "dismiss", "demo"]) assert.equal(value[key], false, key);
 });
 
-test("empty and error cards are left aligned and the jobs header uses the shared inset", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
+test("empty and error states use the shared header inset", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
   const empty = await withPage("/jobs?view=empty", 390, 800, async (send) => {
     for (let i = 0; i < 40; i++) {
       const ready = await evalPage(send, "(() => { const card = document.querySelector('.card'); return card && getComputedStyle(card).borderRadius === '20px' ? 'yes' : ''; })()");
@@ -279,55 +287,43 @@ test("empty and error cards are left aligned and the jobs header uses the shared
     }
     return evalPage(send, `(() => {
       const card = document.querySelector(".card");
-      const heading = card.querySelector("h2");
-      const action = [...document.querySelectorAll("a, button")].find((el) => (el.textContent || "").trim() === "Explore matches");
       const header = document.querySelector("header");
       const main = document.querySelector("main");
       return {
-        align: getComputedStyle(heading).textAlign,
+        text: card.innerText,
         radius: getComputedStyle(card).borderRadius,
-        outside: !card.contains(action),
-        gap: Math.round(action.getBoundingClientRect().top - card.getBoundingClientRect().bottom),
-        addRole: [...document.querySelectorAll("button")].some((el) => (el.textContent || "").trim() === "Add a role"),
+        add: [...document.querySelectorAll("button")].some((el) => (el.textContent || "").trim() === "Add job"),
+        explore: document.body.innerText.includes("Explore matches"),
+        toggle: Boolean(document.querySelector("[data-view]")),
         headerPad: getComputedStyle(header).paddingTop,
         mainPad: getComputedStyle(main).paddingTop,
         headerTop: Math.round(header.getBoundingClientRect().top),
       };
     })()`);
   });
-  assert.ok(empty.align === "left" || empty.align === "start", empty.align);
+  assert.match(empty.text, /No jobs yet/);
   assert.equal(empty.radius, "20px");
-  assert.equal(empty.outside, true);
-  assert.equal(empty.gap, 16);
-  assert.equal(empty.addRole, false);
+  assert.equal(empty.add, true);
+  assert.equal(empty.explore, false);
+  assert.equal(empty.toggle, false);
   assert.equal(empty.headerPad, "0px");
   assert.equal(empty.mainPad, "8px");
   assert.equal(empty.headerTop, 8);
 
   const error = await withPage("/jobs?view=error", 390, 800, async (send) => {
     for (let i = 0; i < 40; i++) {
-      const ready = await evalPage(send, "(() => { const card = document.querySelector('.card'); return card && getComputedStyle(card).borderRadius === '20px' ? 'yes' : ''; })()");
+      const ready = await evalPage(send, "document.querySelector(\"[role='alert'].card\") ? 'yes' : ''");
       if (ready === "yes") break;
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     return evalPage(send, `(() => {
-      const card = document.querySelector(".card");
-      const action = [...document.querySelectorAll("button")].find((el) => (el.textContent || "").trim() === "Retry");
-      const note = [...document.querySelectorAll("p")].find((el) => (el.textContent || "").includes("No cached"));
-      return {
-        align: getComputedStyle(card.querySelector("h2")).textAlign,
-        radius: getComputedStyle(card).borderRadius,
-        outside: !card.contains(action),
-        gap: Math.round(action.getBoundingClientRect().top - card.getBoundingClientRect().bottom),
-        noteGap: Math.round(note.getBoundingClientRect().top - action.getBoundingClientRect().bottom),
-        noteInset: getComputedStyle(note).paddingLeft,
-      };
+      const card = document.querySelector("[role='alert'].card");
+      const labels = [...document.querySelectorAll("button")].map((el) => (el.textContent || "").trim());
+      return { text: card.innerText, radius: getComputedStyle(card).borderRadius, retry: labels.includes("Retry"), add: labels.includes("Add job") };
     })()`);
   });
-  assert.ok(error.align === "left" || error.align === "start", error.align);
+  assert.match(error.text, /Couldn.t load your jobs/);
   assert.equal(error.radius, "20px");
-  assert.equal(error.outside, true);
-  assert.equal(error.gap, 16);
-  assert.equal(error.noteGap, 20);
-  assert.equal(error.noteInset, "20px");
+  assert.equal(error.retry, true);
+  assert.equal(error.add, false);
 });

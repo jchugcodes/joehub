@@ -152,8 +152,6 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.match(jobsUi, /readOverlayHold\(search, useOverlayHolds\(\)\)/);
   assert.match(jobsUi, /OverlayPanel/);
   assert.match(jobsUi, /px-5 py-4/);
-  assert.match(jobsUi, /row-selected/);
-  assert.match(jobsUi, /hover:text-ink focus:text-ink/);
   assert.match(jobsUi, /text-left text-body text-ink/);
   assert.match(jobsUi, /You are offline\./);
   assert.doesNotMatch(jobsUi, /ConfirmDialog/);
@@ -163,14 +161,14 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.doesNotMatch(jobsUi, /NEXT_PUBLIC_/);
   assert.doesNotMatch(jobsUi, /4,204/);
   assert.match(jobsUi, /data-fit-score="" className="text-ui-26 font-extrabold tabular-nums text-finance-primary"/);
-  assert.doesNotMatch(jobsUi, /Filter pipeline/);
   assert.doesNotMatch(jobsUi, /Save to pipeline/);
   assert.doesNotMatch(jobsUi, /Dismiss /);
   assert.doesNotMatch(jobsUi, /Demo only/);
-  assert.match(jobsUi, /lg:hidden">swipe →/);
+  const jobsViews = readFileSync(new URL("components/JobsViews.tsx", root), "utf8");
+  assert.match(jobsViews, /lg:hidden">swipe →/);
   const jobsTabs = readFileSync(new URL("components/JobsTabs.tsx", root), "utf8");
   assert.match(jobsTabs, /text-ui-11 text-muted lg:hidden/);
-  assert.match(jobsUi, /bg-white\/60 p-2\.5 dark:bg-surface/);
+  assert.match(jobsViews, /bg-white\/60 p-2\.5 dark:bg-surface/);
   assert.doesNotMatch(jobsUi, /drag cards/);
   assert.doesNotMatch(jobsUi, /name="grip"/);
   assert.doesNotMatch(jobsUi, /See all 24/);

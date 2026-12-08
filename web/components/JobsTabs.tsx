@@ -6,9 +6,8 @@ import { Icon } from "./Icon";
 
 const links = [
   { href: "/jobs#overview", label: "Overview" },
-  { href: "/jobs#matches", label: "Matches" },
   { href: "/jobs#board", label: "Board" },
-  { href: "/jobs/globex#notes", label: "Notes" },
+  { href: "/jobs#list", label: "List" },
 ];
 
 function revealTab(item: HTMLElement, scroller: HTMLElement) {
@@ -42,6 +41,9 @@ export function JobsTabs({ current = "Overview" }: { current?: string }) {
               key={link.label}
               href={link.href}
               aria-current={active ? "page" : undefined}
+              onClick={() => {
+                if (link.label === "Board" || link.label === "List") window.dispatchEvent(new CustomEvent("jobs-view", { detail: link.label.toLowerCase() }));
+              }}
               className={`shrink-0 border-b-[2.5px] pb-2.5 text-ui-15 ${
                 active ? "border-jobs font-bold text-ink" : "border-transparent font-medium text-muted"
               }`}

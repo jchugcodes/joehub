@@ -105,48 +105,6 @@ export const goals = [
 
 export const categories = ["Dining Out", "Groceries", "Transport", "Subscriptions", "Shopping", "Utilities"];
 
-export const pipeline = {
-  counts: [
-    { label: "Applied", value: "8", note: "+3 this wk", tone: "jobs" },
-    { label: "Interviewing", value: "3", note: "1 tomorrow", tone: "interview" },
-    { label: "Offer", value: "1", note: "respond by 11/13", tone: "finance" },
-  ],
-  columns: [
-    { name: "Saved", total: "5", dot: "#9AA29C", cards: ["Acme Labs", "Northwind"] },
-    { name: "Applied", total: "8", dot: "#3A86C8", cards: ["Globex · PM", "Initech · Ops"] },
-    { name: "Interviewing", total: "3", dot: "#8E7CC3", cards: ["Umbrella · R2"] },
-    { name: "Offer", total: "1", dot: "#2E8B6A", cards: ["Stark Ind."] },
-  ],
-  matches: [
-    {
-      id: "globex",
-      initial: "G",
-      title: "Senior Product Analyst",
-      meta: "Globex · NYC · Hybrid",
-      score: "9.1",
-      scoreClass: "text-finance-primary",
-      tags: [
-        { label: "SQL", tint: true },
-        { label: "Fintech", tint: true },
-        { label: "$135–150k", tint: false },
-      ],
-    },
-    {
-      id: "hooli",
-      initial: "H",
-      title: "Strategy & Ops Lead",
-      meta: "Hooli · Remote",
-      score: "7.4",
-      scoreClass: "text-finance-shopping",
-      tags: [
-        { label: "Ops", tint: true },
-        { label: "Growth", tint: true },
-        { label: "$120k", tint: false },
-      ],
-    },
-  ],
-};
-
 export const jobDetail = {
   id: "globex",
   initial: "G",
