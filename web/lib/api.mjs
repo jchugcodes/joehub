@@ -6,6 +6,7 @@ import { forecastCashflow } from "./forecast.mjs";
 import { setAsideSnapshot } from "./set-asides.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
+import { productionNav } from "./live-pages.mjs";
 import {
   COOKIE_NAME,
   listDevices,
@@ -1088,6 +1089,39 @@ export async function handleListDelete(id, headers, env, store, limiter, now, ip
   if (gate.blocked) return gate.blocked;
   if (gate.result) return gate.result;
   return withLists(store, "deleteList", () => store.deleteList(id));
+}
+
+/**
+ * JC/JD: jobs. Same gate as Tasks. Jobs is a hidden area, so production answers 404 exactly as it hides the
+ * page; preview and local dev work.
+ */
+async function jobsCall(headers, env, store, limiter, now, ip, method, run) {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  if (productionNav(env)) return { status: 404, body: { detail: "Not found" } };
+  try {
+    if (!store || typeof store[method] !== "function") return { status: 503, body: { detail: "unavailable" } };
+    return await run();
+  } catch {
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+export function handleJobsGet(headers, env, store, limiter, now, ip) {
+  return jobsCall(headers, env, store, limiter, now, ip, "listJobs", async () => ({ status: 200, body: await store.listJobs() }));
+}
+
+export function handleJobsPost(body, headers, env, store, limiter, now, ip) {
+  return jobsCall(headers, env, store, limiter, now, ip, "createJob", () => store.createJob(body, now));
+}
+
+export function handleJobPatch(id, body, headers, env, store, limiter, now, ip) {
+  return jobsCall(headers, env, store, limiter, now, ip, "patchJob", () => store.patchJob(id, body, now));
+}
+
+export function handleJobDelete(id, headers, env, store, limiter, now, ip) {
+  return jobsCall(headers, env, store, limiter, now, ip, "deleteJob", () => store.deleteJob(id));
 }
 
 export async function handleGroceryItemGet(id, headers, env, store, limiter, now, ip) {

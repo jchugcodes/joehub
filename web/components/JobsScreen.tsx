@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
+import { JobEditor, JobsSection, useJobs } from "./JobsData";
 import { JobsTabs } from "./JobsTabs";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { OverlayPanel } from "./OverlayPanel";
@@ -39,6 +40,8 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
   const [busy, setBusy] = useState(false);
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
+  const jobs = useJobs();
+  const editorOpen = jobs.mode !== "";
   const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, view === "loading", view === "list");
   const bones = skeletonOn && (hold === "skel" || (view === "loading" && phase === "skeleton"));
   const showError = skeletonOn && hold === "error";
@@ -123,7 +126,11 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
       {!blocked && view === "empty" ? <Empty /> : null}
       {!blocked && view === "error" ? <ErrorState busy={busy} onRetry={retry} /> : null}
       {!blocked && (view === "list" || hold === "refresh") ? (
-        <Pipeline overlayOn={overlayOn} selectedId={selectedId} />
+        <>
+          <JobsSection state={jobs} />
+          <p className="mt-6 px-5 text-ui-12 text-muted">Example pipeline below · design reference, not your jobs</p>
+          <Pipeline overlayOn={overlayOn} selectedId={selectedId} />
+        </>
       ) : null}
       {blocked ? null : <p className="mb-4 mt-6 text-center text-ui-10 text-muted">SYNTHETIC DATA · design reference</p>}
     </div>
@@ -142,7 +149,7 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
   );
 
   const detailPanel = (panelWide: boolean) =>
-    selectedId ? (
+    selectedId && !editorOpen ? (
       <OverlayPanel wide={panelWide} title={role?.title || "Job"} onClose={closeOverlay}>
         {detailBody}
       </OverlayPanel>
@@ -150,11 +157,13 @@ export function JobsScreen({ selectedId = "" }: { selectedId?: string }) {
 
   return (
     <div className="min-w-0" data-layout={wide ? "panel" : "sheet"}>
-      <div className={wide && overlayOn && selectedId ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+      <div className={wide && overlayOn && (selectedId || editorOpen) ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
         <div className="min-w-0 flex-1">{list}</div>
         {overlayOn && wide && selectedId ? detailPanel(true) : null}
+        {wide && editorOpen ? <JobEditor state={jobs} wide /> : null}
       </div>
       {overlayOn && !wide && selectedId ? detailPanel(false) : null}
+      {!wide && editorOpen ? <JobEditor state={jobs} wide={false} /> : null}
     </div>
   );
 }

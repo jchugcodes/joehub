@@ -214,12 +214,13 @@ async function reads(store) {
 }
 
 test("finance flag defaults to upstash and does not follow the Turso URL", () => {
-  assert.deepEqual(readAreaBackends({}), { tasks: "upstash", grocery: "upstash", finance: "upstash" });
-  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_FINANCE: "sqlite" }), { tasks: "upstash", grocery: "upstash", finance: "sqlite" });
+  assert.deepEqual(readAreaBackends({}), { tasks: "upstash", grocery: "upstash", finance: "upstash", jobs: "upstash" });
+  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_FINANCE: "sqlite" }), { tasks: "upstash", grocery: "upstash", finance: "sqlite", jobs: "upstash" });
   assert.deepEqual(readAreaBackends({ TURSO_DATABASE_URL: "libsql://turso.example", TURSO_AUTH_TOKEN: "token" }), {
     tasks: "upstash",
     grocery: "upstash",
     finance: "upstash",
+    jobs: "upstash",
   });
   assert.throws(() => readAreaBackends({ JOEHUB_BACKEND_FINANCE: "postgres" }), /unknown JOEHUB_BACKEND_FINANCE/);
   assert.throws(() => createRuntime({ JOEHUB_BACKEND_FINANCE: "sqlite" }), /libSQL URL is missing/);

@@ -5,6 +5,7 @@ import { withHeadline } from "./headline.mjs";
 import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { dropTerms, mergeDebtTerms, patchDebtTerms } from "./debt-terms.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
+import { createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
@@ -1059,6 +1060,28 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     async financeSaveInvestments(snapshot) {
       await command(["SET", k("joehub:finance:investments"), JSON.stringify(snapshot)]);
       return { status: 200, body: { saved: true } };
+    },
+    // JC/JD: jobs are one JSON list at joehub:jobs:list (no index, no seed), like recurring income.
+    async listJobs() {
+      return jobsSnapshot(await readJson(k("joehub:jobs:list")));
+    },
+    async createJob(body, now = Date.now()) {
+      const existing = (await readJson(k("joehub:jobs:list"))) || [];
+      const result = createJob(existing, body, now);
+      if (result.status === 201) await command(["SET", k("joehub:jobs:list"), JSON.stringify(result.jobs)]);
+      return { status: result.status, body: result.body };
+    },
+    async patchJob(id, body, now = Date.now()) {
+      const existing = (await readJson(k("joehub:jobs:list"))) || [];
+      const result = patchJob(existing, id, body, now);
+      if (result.status === 200) await command(["SET", k("joehub:jobs:list"), JSON.stringify(result.jobs)]);
+      return { status: result.status, body: result.body };
+    },
+    async deleteJob(id) {
+      const existing = (await readJson(k("joehub:jobs:list"))) || [];
+      const result = deleteJob(existing, id);
+      if (result.status === 200) await command(["SET", k("joehub:jobs:list"), JSON.stringify(result.jobs)]);
+      return { status: result.status, body: result.body };
     },
     async financeCreateIncome(body, now = Date.now()) {
       await ensureFinance();

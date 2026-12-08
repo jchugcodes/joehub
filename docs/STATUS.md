@@ -17,11 +17,11 @@ Last updated: Dec 8, 2026
 
 ## Up next
 
-Proposed batch 8 (waiting on Joe's OK): 1) Jobs JC add, edit and delete plus JD stages and outcomes on real storage, still hidden; 2) Jobs JF board and searchable list; 3) small fix: an impossible income date (month 13) answers 503 instead of 400. Turning Jobs on stays Joe's call. The Turso cutover needs Joe to create the database.
+Batch 8 approved Dec 8: 1) Jobs JC add, edit and delete plus JD stages and outcomes on real storage, still hidden, with the small income date fix (an impossible date such as month 13 now answers 400, not 503): in review (`claude/jobs-crud`). Jobs data is a new libSQL table (`009_jobs.sql`) behind `JOEHUB_BACKEND_JOBS`; the page shows your jobs above the old example pipeline, which JF replaces. 2) Next: Jobs JF board and searchable list. Turning Jobs on stays Joe's call. The Turso cutover needs Joe to create the database.
 
 ## Open issues and feedback
 
-- Dec 8, bug (Joe): no way to enter a rate, minimum or due date on debts. Fix in review.
+- Dec 8, bug (Joe): no way to enter a rate, minimum or due date on debts. Fixed in PR #117.
 - From SD: on Upstash two spends at the same instant can lose one (same pattern as income; one user). Edit changes a set-aside's name and amount only.
 - From BB: on Upstash, Mark paid writes the bill and the Owed balance as two writes; a failure between them can leave one changed. Turso fixes this with one transaction.
 - From SA: the flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.

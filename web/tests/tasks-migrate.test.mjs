@@ -89,6 +89,7 @@ test("libSQL config prefers the Joehub names and does not switch the area", () =
     tasks: "upstash",
     grocery: "upstash",
     finance: "upstash",
+    jobs: "upstash",
   });
   assert.doesNotThrow(() =>
     assertSafeToStart(

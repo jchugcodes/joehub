@@ -12,6 +12,7 @@ import {
 import { validateListCreate, validateListPatch } from "./list-store.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { createFinanceReads } from "./finance-box.mjs";
+import { createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
 import { createFinanceWrites } from "./finance-writes.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import {
@@ -33,6 +34,7 @@ const TASK_ID = /^[A-Za-z0-9-]{1,80}$/;
 // Tasks tables come from web/migrations-libsql/003_tasks.sql.
 // Grocery documents come from 004_grocery_and_lists.sql plus 006_grocery_documents.sql.
 // Finance reads come from 007_finance_reads.sql. Finance writes use 008_finance_writes.sql.
+// Jobs come from 009_jobs.sql.
 // createSqliteStore does not migrate.
 const LIST_ID = /^[A-Za-z0-9-]{1,80}$/;
 const TASK_METHODS = [
@@ -596,6 +598,30 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
     async clearGrocery() {
       await ensureGrocerySeeded();
       return performGroceryClear(grocery);
+    },
+    // JC/JD: one row per job in jobs_docs (009_jobs.sql). Each write is a single statement.
+    async listJobs() {
+      const rows = (await run("SELECT body FROM jobs_docs")).rows;
+      return jobsSnapshot(rows.map((row) => parse(String(row.body))));
+    },
+    async createJob(raw, now = Date.now()) {
+      const result = createJob([], raw, now);
+      if (result.status === 201) {
+        await run("INSERT INTO jobs_docs (web_id, body, created_at) VALUES (?, ?, ?)", [result.job.id, JSON.stringify(result.job), result.job.createdAt]);
+      }
+      return { status: result.status, body: result.body };
+    },
+    async patchJob(id, raw, now = Date.now()) {
+      const row = await one("SELECT body FROM jobs_docs WHERE web_id = ?", [String(id)]);
+      const result = patchJob(row ? [parse(String(row.body))] : [], id, raw, now);
+      if (result.status === 200) await run("UPDATE jobs_docs SET body = ? WHERE web_id = ?", [JSON.stringify(result.job), result.job.id]);
+      return { status: result.status, body: result.body };
+    },
+    async deleteJob(id) {
+      const row = await one("SELECT body FROM jobs_docs WHERE web_id = ?", [String(id)]);
+      const result = deleteJob(row ? [parse(String(row.body))] : [], id);
+      if (result.status === 200) await run("DELETE FROM jobs_docs WHERE web_id = ?", [String(id)]);
+      return { status: result.status, body: result.body };
     },
     ...createFinanceReads({ execute: (query) => run(query.sql, query.args || []) }, { allowSeed, env, transact }),
     ...createFinanceWrites(transact, { allowSeed, env }),

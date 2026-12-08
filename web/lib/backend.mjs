@@ -5,6 +5,7 @@ const AREAS = [
   { area: "tasks", name: "JOEHUB_BACKEND_TASKS" },
   { area: "grocery", name: "JOEHUB_BACKEND_GROCERY" },
   { area: "finance", name: "JOEHUB_BACKEND_FINANCE" },
+  { area: "jobs", name: "JOEHUB_BACKEND_JOBS" },
 ];
 const ALLOWED = new Set(["upstash", "sqlite"]);
 
