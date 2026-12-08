@@ -17,7 +17,9 @@ Last updated: Dec 8, 2026
 
 ## Up next
 
-Batch 8 approved Dec 8: 1) Jobs JC add, edit and delete plus JD stages and outcomes on real storage, still hidden, with the small income date fix: merged (#118). Jobs data is a new libSQL table (`009_jobs.sql`) behind `JOEHUB_BACKEND_JOBS`. 2) Jobs JF board and searchable list of your real jobs, replacing the example pipeline (still hidden): in review (`claude/jobs-board`). `/jobs/globex` and its stage page stay as fixtures for now. Turning Jobs on stays Joe's call. The Turso cutover needs Joe to create the database.
+Batch 8 done Dec 8 (Jobs, still hidden): add, edit, delete, stages and outcomes (#118, own `jobs_docs` table behind `JOEHUB_BACKEND_JOBS`); board and searchable list (#119). Also fixed: debt terms can be entered by hand (#117); an impossible income date answers 400 (#118).
+
+Proposed batch 9 (waiting on Joe's OK): 1) JE job detail on real data (description, link, pay, location, fit, notes, blockers), replacing the `/jobs/globex` fixture; 2) JG dated history per job (only recorded events); 3) JH recruiter contacts and messages. Then: turn Jobs on (Joe's call), Scout's write path, and the Turso cutover once Joe creates the database.
 
 ## Open issues and feedback
 
