@@ -13,11 +13,21 @@ import { detroitCalendarDate } from "./detroit-date.mjs";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The same rule as account balances (accountIsStale in finance.mjs): a figure from before today's Detroit date is not live. */
-export function investmentStale(asOf, now = Date.now()) {
+/** Archer sends monthly data, so "Not live" means a figure is well past its month, not older than today. */
+export const STALE_AFTER_DAYS = 7;
+export const PLAN_STALE_AFTER_DAYS = 45;
+
+/**
+ * Stale only when the as-of is more than `maxDays` Detroit calendar days before today (7 for positions and the
+ * snapshot, 45 for Archer's plan). A missing or unreadable as-of is stale. Performance history points are past
+ * months by nature and are never judged by this.
+ */
+export function investmentStale(asOf, now = Date.now(), maxDays = STALE_AFTER_DAYS) {
   if (typeof asOf !== "string" || !asOf) return true;
   const day = YMD.test(asOf) ? asOf : Number.isFinite(Date.parse(asOf)) ? detroitCalendarDate(Date.parse(asOf)) : "";
-  return !day || day < detroitCalendarDate(now);
+  if (!day) return true;
+  const age = (Date.parse(`${detroitCalendarDate(now)}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
+  return age > maxDays;
 }
 
 /** `at` is the clock the snapshot was judged against (the asOf pin in tests and previews), so the page measures the same way. */
@@ -64,7 +74,7 @@ function readPlan(plan, now) {
     })
     .filter(Boolean);
   const updatedAt = when(plan.updatedAt);
-  return { name, summary: text(plan.summary, 600), targets, updatedAt: updatedAt || null, stale: investmentStale(updatedAt, now) };
+  return { name, summary: text(plan.summary, 600), targets, updatedAt: updatedAt || null, stale: investmentStale(updatedAt, now, PLAN_STALE_AFTER_DAYS) };
 }
 
 /**

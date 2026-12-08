@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { contributionsVsGains, dividendsLast12, holdingsByAccount, investmentStale, performanceRuns, planProgress } from "../lib/investments.mjs";
+import { contributionsVsGains, dividendsLast12, holdingsByAccount, performanceRuns, planProgress } from "../lib/investments.mjs";
 import { Wordmark } from "./Brand";
 import { Block, LoadError, TextLine } from "./Skeleton";
 
@@ -160,7 +160,7 @@ function LineChart({ history }: { history: Point[] }) {
 function Performance({ history, now }: { history: Point[]; now: number }) {
   const parts = contributionsVsGains(history);
   const last = history.length ? history[history.length - 1].date : null;
-  const stale = investmentStale(last, now);
+  const stale = false; // history points are past months by nature, never Not live
   const gain = parts ? parts.gainsCents : 0;
   const share = parts && parts.valueCents > 0 && gain >= 0 ? Math.round((parts.contributedCents / parts.valueCents) * 1000) / 10 : null;
   return (

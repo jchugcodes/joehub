@@ -283,9 +283,11 @@ export async function writeFinanceBundle(db, bundle) {
     ...(Array.isArray(bundle.accountGroups) ? { accountGroups: bundle.accountGroups } : {}),
     // FG-2 recurring income: the same, written only once Joe has added one.
     ...(Array.isArray(bundle.income) ? { income: bundle.income } : {}),
+    // Investments (Archer's snapshot): one JSON object, written only if the Upstash key existed.
+    ...(bundle.investments && typeof bundle.investments === "object" && !Array.isArray(bundle.investments) ? { investments: bundle.investments } : {}),
   };
   for (const [key, value] of Object.entries(blobs)) {
-    await exec(db, "INSERT INTO finance_blobs (key, body) VALUES (?, ?)", [key, JSON.stringify(value)]);
+    await exec(db, "INSERT INTO finance_blobs (key, body) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body", [key, JSON.stringify(value)]);
   }
 }
 
