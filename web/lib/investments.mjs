@@ -25,7 +25,7 @@ export function emptyInvestments(now = Date.now()) {
   return { at: new Date(now).toISOString(), asOf: null, stale: true, positions: [], history: [], dividends: [], plan: null, empty: true };
 }
 
-const int = (value) => Number.isInteger(value);
+const int = (value) => Number.isSafeInteger(value);
 const text = (value, max) => (typeof value === "string" && value.trim() && value.trim().length <= max ? value.trim() : "");
 const when = (value) => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : "");
 const ymd = (value) => (typeof value === "string" && YMD.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value ? value : "");
