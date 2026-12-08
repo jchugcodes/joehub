@@ -121,34 +121,6 @@ after(async () => {
   await release();
 });
 
-test("the stage screen shows the fixture stage and does not offer a save", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
-  const value = await withPage("/jobs/globex/stage", 390, 800, async (send) => {
-    for (let i = 0; i < 40; i++) {
-      const ready = await evalPage(send, "document.querySelector(\"[data-ready='true'] h1\")?.textContent || ''");
-      if (ready === "Globex") break;
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-    return evalPage(send, `(() => {
-      const labels = [...document.querySelectorAll("button, a")].map((el) => (el.textContent || "").replace(/\\s+/g, " ").trim());
-      const stage = [...document.querySelectorAll("span")].find((el) => el.textContent === "Current stage");
-      return {
-        shown: stage?.nextElementSibling?.textContent?.trim() || "",
-        change: labels.includes("Change stage"),
-        save: labels.includes("Save stage"),
-        undo: labels.includes("Undo"),
-        dialog: Boolean(document.querySelector("[role='dialog']")),
-        demo: document.body.innerText.includes("Demo only. Nothing was saved."),
-      };
-    })()`);
-  });
-  assert.equal(value.shown, "Interviewing");
-  assert.equal(value.change, false);
-  assert.equal(value.save, false);
-  assert.equal(value.undo, false);
-  assert.equal(value.dialog, false);
-  assert.equal(value.demo, false);
-});
-
 test("the board scroller is a named region and arrow keys reveal off-screen columns", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
   const value = await withPage("/jobs", 320, 800, async (send) => {
     for (let i = 0; i < 40; i++) {

@@ -176,14 +176,20 @@ test("jobs: board columns, then the list with search, a filter, no results and C
     assert.equal(await evalPage(send, "document.querySelector('[data-column=\"applied\"] [data-job-outcome]').innerText.trim()"), "Rejected");
     assert.equal(await evalPage(send, fits), "fit");
 
-    // Tapping a card opens the edit panel; Cancel closes it without a change.
+    // Tapping a card opens the job's detail page (JE); Edit opens the panel and Cancel closes it without a change.
     await pointerClick(send, evalPage, "document.querySelector('[data-column=\"saved\"] [data-job-card]')");
+    await waitFor(send, "document.querySelector('[data-edit-job]') && document.querySelector('[data-job-title]').innerText === 'Operations Analyst' ? 'yes' : ''", "detail page");
+    assert.match(await evalPage(send, "location.pathname"), /^\/jobs\/job-/);
+    await pointerClick(send, evalPage, "document.querySelector('[data-edit-job]')");
     await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Edit job') ? 'yes' : ''", "edit panel");
     await waitFor(send, settled, "edit panel settled");
     assert.equal(await evalPage(send, "document.querySelector('#job-title').value"), "Operations Analyst");
     await waitFor(send, steady("Cancel"), "cancel steady");
     await pressLabel(send, evalPage, "Cancel", "document.querySelector('[data-sheet]')");
     await waitFor(send, "!document.querySelector('[data-sheet]') && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "panel closed");
+    assert.equal(await evalPage(send, "document.querySelector('[data-job-title]').innerText"), "Operations Analyst");
+    await send("Page.navigate", { url: `${base()}/jobs` });
+    await waitFor(send, "document.querySelector('[data-view=\"list\"]') && document.querySelector('[data-job-card]') ? 'yes' : ''", "back on the board");
 
     // List: all three, newest first.
     await pointerClick(send, evalPage, "document.querySelector('[data-view=\"list\"]')");

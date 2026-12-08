@@ -105,26 +105,6 @@ export const goals = [
 
 export const categories = ["Dining Out", "Groceries", "Transport", "Subscriptions", "Shopping", "Utilities"];
 
-export const jobDetail = {
-  id: "globex",
-  initial: "G",
-  title: "Senior Product Analyst",
-  meta: "Globex · NYC Hybrid · $135–150k",
-  statuses: ["Saved", "Applied", "Interviewing", "Offer"],
-  current: "Interviewing",
-  round: "Interviewing · Round 2",
-  fit: "9.1",
-  fitNote: "SQL, fintech, NYC",
-  next: "Tue Nov 10",
-  nextNote: "2:00 PM · panel",
-  notes: [
-    {
-      when: "Nov 4 · recruiter call",
-      body: "Team owns pricing analytics. Ask about on-call and roadmap ownership.",
-    },
-  ],
-};
-
 export const journal = {
   streak: "12 days",
   streakNote: "nightly-wins streak",

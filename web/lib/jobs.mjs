@@ -1,6 +1,8 @@
 /**
  * JC and JD: jobs Joe tracks by hand. One small document per job, the same on every store:
- * { id, company, title, location, link, notes, stage, outcome, createdAt, updatedAt }.
+ * { id, company, title, location, link, notes, stage, outcome, createdAt, updatedAt } plus the JE detail fields,
+ * all optional: description, pay, arrangement, fit, questions and blockers (a short list). An empty value means
+ * "not added"; nothing is invented. They live in the same JSON document, so no store needs a migration.
  * The stage is where it is in the pipeline; the outcome is how it ended, and null while it is still open.
  *
  * The functions here take the saved list and return the next one, like income.mjs, so memory, Upstash and
@@ -9,6 +11,10 @@
 
 export const JOB_STAGES = ["saved", "applied", "interviewing", "offer"];
 export const JOB_OUTCOMES = ["accepted", "declined", "rejected", "withdrawn"];
+
+export const JOB_ARRANGEMENTS = ["remote", "hybrid", "onsite"];
+export const JOB_FITS = ["strong", "good", "weak"];
+export const MAX_BLOCKERS = 10;
 
 const JOB_ID = /^job-[A-Za-z0-9._:-]{1,70}$/;
 const NOT_HERE = { detail: "That job is not here." };
@@ -20,6 +26,13 @@ function fail(detail, field) {
 function text(source, fallback, key) {
   const value = source[key] != null ? source[key] : fallback[key];
   return value == null ? "" : String(value).trim();
+}
+
+/** An enum field: a string or nothing. Anything that is not a string is refused by the caller's list check. */
+function choice(source, fallback, key) {
+  const value = source[key] !== undefined ? source[key] : fallback[key];
+  if (value == null) return "";
+  return typeof value === "string" ? value.trim() : "\u0000invalid";
 }
 
 function readJob(body, fallback = {}) {
@@ -42,12 +55,32 @@ function readJob(body, fallback = {}) {
   }
   const notes = text(source, fallback, "notes");
   if (notes.length > 2000) return fail("Notes are too long.", "notes");
+  const description = text(source, fallback, "description");
+  if (description.length > 4000) return fail("The description is too long.", "description");
+  const pay = text(source, fallback, "pay");
+  if (pay.length > 80) return fail("Pay is too long.", "pay");
+  const questions = text(source, fallback, "questions");
+  if (questions.length > 2000) return fail("Questions are too long.", "questions");
+  const arrangement = choice(source, fallback, "arrangement");
+  if (arrangement !== "" && !JOB_ARRANGEMENTS.includes(arrangement)) return fail("Choose remote, hybrid or onsite.", "arrangement");
+  const fit = choice(source, fallback, "fit");
+  if (fit !== "" && !JOB_FITS.includes(fit)) return fail("Choose strong, good or weak.", "fit");
+  const rawBlockers = source.blockers !== undefined ? source.blockers : fallback.blockers != null ? fallback.blockers : [];
+  if (!Array.isArray(rawBlockers)) return fail("Blockers must be a list.", "blockers");
+  const blockers = [];
+  for (const entry of rawBlockers) {
+    if (typeof entry !== "string") return fail("Each blocker must be text.", "blockers");
+    const clean = entry.trim();
+    if (clean.length > 120) return fail("A blocker is too long.", "blockers");
+    if (clean) blockers.push(clean);
+  }
+  if (blockers.length > MAX_BLOCKERS) return fail("Keep it to 10 blockers.", "blockers");
   const stage = source.stage != null ? source.stage : fallback.stage != null ? fallback.stage : "saved";
   if (!JOB_STAGES.includes(stage)) return fail("Choose a stage.", "stage");
   const outcome = source.outcome !== undefined ? source.outcome : fallback.outcome != null ? fallback.outcome : null;
   const cleanOutcome = outcome === "" ? null : outcome;
   if (cleanOutcome !== null && !JOB_OUTCOMES.includes(cleanOutcome)) return fail("Choose an outcome.", "outcome");
-  return { ok: true, draft: { company, title, location, link, notes, stage, outcome: cleanOutcome } };
+  return { ok: true, draft: { company, title, location, link, notes, stage, outcome: cleanOutcome, description, pay, arrangement, fit, questions, blockers } };
 }
 
 /** The list as the screen reads it: newest first. */

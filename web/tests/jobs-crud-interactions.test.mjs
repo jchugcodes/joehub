@@ -139,6 +139,15 @@ async function type(send, selector, text, replace = false) {
   await send("Input.insertText", { text });
 }
 
+// A row opens the detail page (JE); Edit on that page opens the same edit panel the list used to open.
+async function openEditor(send, label) {
+  await pointerClick(send, evalPage, "document.querySelector('[data-job-row]')");
+  await waitFor(send, "document.querySelector('[data-edit-job]') ? 'yes' : ''", `${label}: detail page`);
+  await pointerClick(send, evalPage, "document.querySelector('[data-edit-job]')");
+  await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Edit job') ? 'yes' : ''", `${label}: edit form`);
+  await waitFor(send, settled, `${label}: edit settled`);
+}
+
 test("jobs: add, edit, set stage and outcome, reload, then delete with Cancel and confirm, at 390", { skip, timeout: 300000 }, async () => {
   const cookie = await boot();
   try {
@@ -211,46 +220,41 @@ test("jobs: add, edit, set stage and outcome, reload, then delete with Cancel an
     assert.deepEqual(JSON.parse(await evalPage(send, rows)), ["Operations Analyst Northwind Traders (example) · Remote Saved"]);
 
     // Edit the title and move it to Applied.
-    await pointerClick(send, evalPage, "document.querySelector('[data-job-row]')");
-    await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Edit job') ? 'yes' : ''", "edit form");
-    await waitFor(send, settled, "edit settled");
+    await openEditor(send, "edit");
     assert.equal(await evalPage(send, "document.querySelector('#job-title').value"), "Operations Analyst");
     assert.deepEqual(JSON.parse(await evalPage(send, pressed("stage"))), ["Saved"]);
     await type(send, "#job-title", "Senior Operations Analyst", true);
     await pressLabel(send, evalPage, "Applied", "document.querySelector('[data-sheet]')");
     assert.deepEqual(JSON.parse(await evalPage(send, pressed("stage"))), ["Applied"]);
     await pressLabel(send, evalPage, "Save", "document.querySelector('[data-sheet]')");
-    await waitFor(send, "!document.querySelector('[data-sheet]') && document.querySelector('[data-job-stage]') && document.querySelector('[data-job-stage]').innerText === 'Applied' ? 'yes' : ''", "edit saved");
+    await waitFor(send, "!document.querySelector('[data-sheet]') && document.querySelector('[data-job-title]') && document.querySelector('[data-job-title]').innerText === 'Senior Operations Analyst' && document.querySelector('[data-fact=\"stage\"]').innerText.includes('Applied') ? 'yes' : ''", "edit saved on the detail page");
     assert.equal(await evalPage(send, stored), JSON.stringify([["Senior Operations Analyst", "applied", null]]));
+    await open();
 
     // Cancel changes nothing: edit the title and a stage, then Cancel.
-    await pointerClick(send, evalPage, "document.querySelector('[data-job-row]')");
-    await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Edit job') ? 'yes' : ''", "edit again");
-    await waitFor(send, settled, "edit again settled");
+    await openEditor(send, "edit again");
     await type(send, "#job-title", "Should not be saved", true);
     await pressLabel(send, evalPage, "Offer", "document.querySelector('[data-sheet]')");
     await pressLabel(send, evalPage, "Cancel", "document.querySelector('[data-sheet]')");
     await waitFor(send, "!document.querySelector('[data-sheet]') && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "cancelled");
     assert.equal(await evalPage(send, stored), JSON.stringify([["Senior Operations Analyst", "applied", null]]));
+    assert.equal(await evalPage(send, "document.querySelector('[data-job-title]').innerText"), "Senior Operations Analyst", "the page still shows the saved title");
+    await open();
     assert.deepEqual(JSON.parse(await evalPage(send, rows)), ["Senior Operations Analyst Northwind Traders (example) · Remote Applied"]);
 
     // JD: set the stage to Interviewing and the outcome to Withdrawn; reload and both are still there.
-    await pointerClick(send, evalPage, "document.querySelector('[data-job-row]')");
-    await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Edit job') ? 'yes' : ''", "stage form");
-    await waitFor(send, settled, "stage settled");
+    await openEditor(send, "stage");
     await pressLabel(send, evalPage, "Interviewing", "document.querySelector('[data-sheet]')");
     await pressLabel(send, evalPage, "Withdrawn", "document.querySelector('[data-sheet]')");
     assert.deepEqual(JSON.parse(await evalPage(send, pressed("outcome"))), ["Withdrawn"]);
     await pressLabel(send, evalPage, "Save", "document.querySelector('[data-sheet]')");
-    await waitFor(send, "!document.querySelector('[data-sheet]') && document.querySelector('[data-job-outcome]') ? 'yes' : ''", "stage saved");
+    await waitFor(send, "!document.querySelector('[data-sheet]') && document.querySelector('[data-fact=\"outcome\"]').innerText.includes('Withdrawn') ? 'yes' : ''", "stage saved");
     await open();
     assert.deepEqual(JSON.parse(await evalPage(send, rows)), ["Senior Operations Analyst Northwind Traders (example) · Remote Interviewing Withdrawn"]);
     assert.equal(await evalPage(send, stored), JSON.stringify([["Senior Operations Analyst", "interviewing", "withdrawn"]]));
 
     // Delete asks first. A failed delete says so and keeps the job; Cancel keeps it; confirming removes it for good.
-    await pointerClick(send, evalPage, "document.querySelector('[data-job-row]')");
-    await waitFor(send, "document.querySelector('[data-sheet]') && document.body.innerText.includes('Edit job') ? 'yes' : ''", "delete form");
-    await waitFor(send, settled, "delete settled");
+    await openEditor(send, "delete");
     await waitFor(send, deleteSteady, "delete steady");
     await pressLabel(send, evalPage, "Delete", "document.querySelector('[data-sheet]')");
     await waitFor(send, "document.querySelector('[role=\"alertdialog\"]') ? 'yes' : ''", "confirm");

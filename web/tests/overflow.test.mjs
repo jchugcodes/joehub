@@ -78,7 +78,11 @@ function readyExpression(path) {
     return row && onScreen;
   })()`;
   const value = String(path);
-  if (value.startsWith("/jobs") && !value.includes("view=") && !value.includes("/globex")) {
+  // A job address nobody made: the detail page answers "Not found" once the list has loaded.
+  if (value.startsWith("/jobs/")) {
+    return `document.querySelector("[data-job-phase='missing']") && ${laidOut} ? 'yes' : ''`;
+  }
+  if (value.startsWith("/jobs") && !value.includes("view=")) {
     return `document.querySelector("[aria-label='Jobs sections'] [data-hydrated='true']") && ${laidOut} ? 'yes' : ''`;
   }
   if (value.startsWith("/jobs") || value === "/finance" || value.startsWith("/finance/caps") || /\/goals\/[^/?]+/.test(value)) {

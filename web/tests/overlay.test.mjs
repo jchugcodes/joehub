@@ -150,9 +150,6 @@ test("accounts read the overlay flag from context and never the public env name"
   const jobsUi = readFileSync(new URL("components/JobsScreen.tsx", root), "utf8");
   assert.match(jobsUi, /useOverlays\(\)/);
   assert.match(jobsUi, /readOverlayHold\(search, useOverlayHolds\(\)\)/);
-  assert.match(jobsUi, /OverlayPanel/);
-  assert.match(jobsUi, /px-5 py-4/);
-  assert.match(jobsUi, /text-left text-body text-ink/);
   assert.match(jobsUi, /You are offline\./);
   assert.doesNotMatch(jobsUi, /ConfirmDialog/);
   assert.doesNotMatch(jobsUi, /Mark offer/);
@@ -160,7 +157,13 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.doesNotMatch(jobsUi, /overlay-flag/);
   assert.doesNotMatch(jobsUi, /NEXT_PUBLIC_/);
   assert.doesNotMatch(jobsUi, /4,204/);
-  assert.match(jobsUi, /data-fit-score="" className="text-ui-26 font-extrabold tabular-nums text-finance-primary"/);
+  assert.doesNotMatch(jobsUi, /design-fixtures|jobDetail/);
+  // JE: the detail page is real data, opens the listing in a new tab safely, and has no fixture or demo copy.
+  const jobDetail = readFileSync(new URL("components/JobDetail.tsx", root), "utf8");
+  assert.match(jobDetail, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(jobDetail, /JobEditor/);
+  assert.doesNotMatch(jobDetail, /design-fixtures|jobDetail|Demo only|SYNTHETIC/);
+  assert.doesNotMatch(jobDetail, /overlay-flag|NEXT_PUBLIC_/);
   assert.doesNotMatch(jobsUi, /Save to pipeline/);
   assert.doesNotMatch(jobsUi, /Dismiss /);
   assert.doesNotMatch(jobsUi, /Demo only/);

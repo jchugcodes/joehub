@@ -101,7 +101,7 @@ Frames built, all marked READY FOR BUILD:
 - `J08-stage-03-saved`
 - `J09-stage-04-failed`
 
-Filled job actions use `#2C6CA6`. Loading, empty, and error are fixture views at `/jobs?view=loading`, `/jobs?view=empty`, and `/jobs?view=error`. The stage screens are `/jobs/globex/stage`, with `?sheet=open`, `?notice=saved`, and `?notice=failed`. Nothing is written. A stage change, note edit, save, dismiss, filter, or add-role control shows "Demo only. Nothing was saved."
+Filled job actions use `#2C6CA6`. Loading, empty, and error are fixture views at `/jobs?view=loading`, `/jobs?view=empty`, and `/jobs?view=error`. The Globex fixture detail and its stage screens were removed with JE (the detail is now `/jobs/[id]` on real data). A stage change, note edit, save, dismiss, filter, or add-role control shows "Demo only. Nothing was saved."
 
 The board row scrolls on its own. The jobs section links scroll on their own, and the swipe hint sits outside that scroller. The page stays the centered 390px column. No jobs frame draws a wider layout.
 
