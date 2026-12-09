@@ -17,9 +17,9 @@ Last updated: Dec 9, 2026
 
 ## Up next
 
-Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
+Batch 10 done Dec 9: Jobs live in production (#122); bots write by role, not name (BR, docs/BOTS.md) and the Jobs Inbox for found roles and blockers (JB, closes JE; #123); Journal composer that saves (LB, #124, still hidden; own table journal_docs, flag JOEHUB_BACKEND_JOURNAL, cutover scripts). Bots, Scout included, can't write in production until Joe creates the Turso database; the cutover must run libsql-migrate before any bot writes.
 
-Batch 10 approved Dec 9: 1) Jobs live in production (#122, Dec 9); 2) in review: roles not bot names (BR, docs/BOTS.md) and the Scout inbox (JB, closes JE): found roles post to POST /api/ingest/roles with a role-finder token and Joe decides in Jobs, Inbox (needs the Turso database before Scout can write); 3) in review: the Journal composer that saves (LB, branch `claude/journal-composer`; still hidden; own table `journal_docs` from migration 011, flag `JOEHUB_BACKEND_JOURNAL`, and journal-export/transform/import/verify scripts for the cutover; Jobs live #122 and the Scout inbox #123 are done). The Turso cutover still needs Joe to create the database.
+Proposed batch 11 (waiting on Joe's OK): TG rename Project to List, GG Grocery Section as a dropdown, TI date created on each task.
 
 Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as done; FK merged into FO as one Finance polish pass. Order after batch 10: batch 11 TG, GG, TI; batch 12 TH, GF (live bot updates), Finance polish (FO+FK); batch 13 LC, IA (lighter: interview notes in history). Jobs refined Dec 9: JA merged into JB as the Scout inbox; IB moved to Later. New story BR (Dec 9): bots write by role, not name; built with JB.
 
