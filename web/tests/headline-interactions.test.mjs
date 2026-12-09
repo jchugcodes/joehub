@@ -177,6 +177,8 @@ test("the Overview headline swipes, remembers its card, and scrubs without swipi
     // Scrub the spending chart on 1M (daily points): the number reads a past day, then returns on release.
     await pressLabel(send, evalPage, "1M");
     await waitFor(send, "document.querySelector(\"[data-card='spent'] [data-chart='1M'][data-settled='true']\") ? 'yes' : ''", "1M spent");
+    // The change line names its comparison: this month so far against last month (spent and income are flows).
+    assert.match(String(await evalPage(send, `${CARD("spent")}.querySelector('[data-change-label]')?.innerText || ''`)), /^vs\. [A-Z][a-z]{2} \d{1,2}–\d{1,2}$/);
     const resting = String(await evalPage(send, `${CARD("spent")}.querySelector('[data-value]').innerText`));
     const points = String(await evalPage(send, `${CARD("spent")}.querySelector('[data-chart]').getAttribute('data-points')`)).split(",").map(Number);
     const box = await chartBox(send, "spent");
