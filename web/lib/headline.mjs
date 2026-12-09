@@ -154,18 +154,20 @@ export const PERIOD_LABEL = { "1W": "past week", "1M": "past month", YTD: "year 
  * (a fall is "−"), whatever the color says. The percent is measured against the size of the start, so a negative
  * start that improves reads as a gain, and it is left out when:
  * - the start is 0 (nothing to divide by);
- * - `strict` and the signs differ or the start is under 10% of the end (periodChange's rule for balances,
- *   where a tiny or flipped start makes a meaningless percent). Flows pass strict: false, where only a 0 start hides it.
+ * - the signs differ or the start is under 10% of the end (periodChange's rule: a tiny or flipped start makes a
+ *   meaningless percent), for balances and flows alike;
+ * - the percent would be beyond ±999%;
  * `percent: false` leaves it out whatever the start (a like-for-like comparison is not possible).
  * It rounds to one decimal; a move too small to show reads "0.0%" with no sign.
  */
-export function changeText(startCents, endCents, { strict = true, percent = true } = {}) {
+export function changeText(startCents, endCents, { percent = true } = {}) {
   const start = Number(startCents);
   const end = Number(endCents);
   const delta = end - start;
   const amount = delta > 0 ? `+${money(delta, true)}` : money(delta, true);
-  if (!percent || start === 0 || (strict && periodChange(start, end).hidePercent)) return amount;
+  if (!percent || start === 0 || periodChange(start, end).hidePercent) return amount;
   const tenths = Math.round((Math.abs(delta) / Math.abs(start)) * 1000);
+  if (tenths > 9990) return amount;
   const sign = tenths === 0 ? "" : delta < 0 ? "−" : "+";
   return `${amount} (${sign}${(tenths / 10).toFixed(1)}%)`;
 }
@@ -304,9 +306,9 @@ export function flowSeries(txns, metric, today, range, categories) {
     if (from <= through) {
       const before = sumBetween(days, from, through);
       const delta = valueCents - before;
-      const versus = `${MONTHS[Number(lastKey.slice(5, 7)) - 1]} ${Number(from.slice(8))}–${Number(through.slice(8))}`;
+      const versus = `${MONTHS[Number(lastKey.slice(5, 7)) - 1]} ${Number(from.slice(8))}${from === through ? "" : `–${Number(through.slice(8))}`}`;
       change = {
-        text: changeText(before, valueCents, { strict: false, percent: from === lastStart }),
+        text: changeText(before, valueCents, { percent: from === lastStart }),
         deltaCents: delta,
         tone: changeTone(metric, delta),
         versus,

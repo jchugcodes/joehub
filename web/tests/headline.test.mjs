@@ -321,9 +321,13 @@ test("change text: amount, then a signed percent against the start, rounded to o
   assert.equal(changeText(500, -100), "−$6.00");
   assert.equal(changeText(100, 2000), "+$19.00");
   // Flows only drop the percent for a zero start (or when asked), so a small start still compares.
-  assert.equal(changeText(100, 2000, { strict: false }), "+$19.00 (+1900.0%)");
-  assert.equal(changeText(0, 2000, { strict: false }), "+$20.00");
-  assert.equal(changeText(5000, 2000, { strict: false, percent: false }), "−$30.00");
+  assert.equal(changeText(0, 2000), "+$20.00");
+  assert.equal(changeText(5000, 2000, { percent: false }), "−$30.00");
+  // A tiny base never makes a huge percent: $1.00 to $500 is the amount only.
+  assert.equal(changeText(100, 50_000), "+$499.00");
+  // The 10% rule already keeps the percent under 999%; the cap is a second guard.
+  assert.equal(changeText(10_000, 108_000), "+$980.00");
+  assert.equal(changeText(10_000, 18_000), "+$80.00 (+80.0%)");
 });
 
 test("balance cards label their period, and a start that was not recorded says where the line begins", () => {
@@ -394,4 +398,23 @@ test("script-driven chart motion uses the shared easing curve", () => {
   assert.ok(ease(0.25) > 0.25 && ease(0.5) > 0.5, "the standard curve starts fast");
   assert.ok(ease(0.6) > ease(0.5), "and never goes backwards");
   assert.equal(easingFor("nonsense")(0.3), 0.3);
+});
+
+test("flow comparison windows: month ends, the year boundary, and a one-day window", () => {
+  const ledger = (rows) => rows.map(([date, cents], index) => ({ id: `w${index}`, payee: "Sample shop", date, type: "expense", category: "shopping", amountCents: -cents }));
+  // Mar 31 against February: through is capped at Feb 28 (2026 is not a leap year).
+  const mar = flowSeries(ledger([["2026-02-01", 1000], ["2026-02-28", 1000], ["2026-03-10", 3000]]), "spent", "2026-03-31", "1M", []);
+  assert.equal(mar.change.versus, "Feb 1–28");
+  assert.equal(mar.change.text, "+$10.00 (+50.0%)");
+  // January against December of the year before.
+  const jan = flowSeries(ledger([["2025-12-01", 2000], ["2025-12-31", 2000], ["2026-01-15", 1000]]), "spent", "2026-01-20", "1M", []);
+  assert.equal(jan.change.versus, "Dec 1–20");
+  assert.equal(jan.change.text, "−$10.00 (−50.0%)");
+  // Records that begin on the last day of the window: one day, named once.
+  const one = flowSeries(ledger([["2026-10-20", 1000], ["2026-11-20", 3000]]), "spent", "2026-11-20", "1M", []);
+  assert.equal(one.change.label, "vs. Oct 20");
+  assert.equal(one.change.text, "+$20.00");
+  // A tiny base and a huge jump show the amount only.
+  const tiny = flowSeries(ledger([["2026-10-01", 100], ["2026-11-02", 50_000]]), "spent", "2026-11-20", "1M", []);
+  assert.equal(tiny.change.text, "+$499.00");
 });

@@ -179,15 +179,15 @@ function Card({ card, index, count, range, active, production, href, onOpen, onP
   const dotRef = useRef<HTMLSpanElement>(null);
   const cardRef = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; x: number; raf: number; index: number; rect: DOMRect | null } | null>(null);
-  const latest = useRef({ card, values });
-  latest.current = { card, values };
+  const latest = useRef({ card, values, drawn: frame.points });
+  latest.current = { card, values, drawn: frame.points };
   const value = card.valueCents ?? 0;
 
   const paint = useCallback(() => {
     const state = drag.current;
     if (!state || !state.rect) return;
     state.raf = 0;
-    const { card: shown, values: series } = latest.current;
+    const { card: shown, values: series, drawn } = latest.current;
     if (series.length < 2) return;
     const fraction = Math.min(1, Math.max(0, (state.x - state.rect.left) / (state.rect.width || 1)));
     const at = Math.round(fraction * (series.length - 1));
@@ -195,7 +195,11 @@ function Card({ card, index, count, range, active, production, href, onOpen, onP
     state.index = at;
     const cents = series[at];
     const x = (at / (series.length - 1)) * 100;
-    const y = (yScale(series).y(cents) / CHART_H) * 100;
+    // The dot rides the line as drawn, which is mid-morph for 320ms after a period change.
+    const at48 = fraction * (drawn.length - 1);
+    const lo = Math.floor(at48);
+    const onLine = drawn.length > 1 ? drawn[lo] + (drawn[Math.min(drawn.length - 1, lo + 1)] - drawn[lo]) * (at48 - lo) : cents;
+    const y = (yScale(drawn.length > 1 ? drawn : series).y(onLine) / CHART_H) * 100;
     if (wholeRef.current) wholeRef.current.textContent = dollars(cents);
     if (centsRef.current) centsRef.current.textContent = centsPart(cents);
     if (scrubRef.current) scrubRef.current.textContent = shown.points[at]?.label || "";
