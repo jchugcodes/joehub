@@ -185,6 +185,12 @@ async function gotoTasks(send, width) {
 }
 
 
+test.after(async () => {
+  if (chrome) await stopProcess(chrome);
+  if (child) await stopProcess(child);
+  await release();
+});
+
 let booted = null;
 const ensureBoot = () => (booted ||= boot());
 
