@@ -148,7 +148,7 @@ function Row({ job, replaceJob }: { job: Job; replaceJob: (job: Job) => void }) 
 }
 
 export function JobsInboxScreen() {
-  const state = useJobs({ live: true });
+  const state = useJobs();
   const [bucket, setBucket] = useState<Bucket>("new");
   const day = today();
   const inbox = useMemo(() => {

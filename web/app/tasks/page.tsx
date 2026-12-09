@@ -6,9 +6,6 @@ import { Icon } from "../../components/Icon";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
-import { useLivePoll } from "../../lib/use-live-poll";
-import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
-import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { Sheet } from "../../components/Sheet";
 import { DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { LoadError, RefreshBar, TasksSkeleton, TextLine } from "../../components/Skeleton";
@@ -77,19 +74,6 @@ const emptyDraft = (): Draft => ({
   status: "To do",
   project: "",
 });
-
-function draftFrom(task: Task): Draft {
-  return {
-    title: task.title,
-    notes: task.notes || "",
-    dueDate: task.dueDate || "",
-    priority: task.priority || "",
-    status: task.status === "Doing" || task.status === "Blocked" ? task.status : "To do",
-    project: task.project || "",
-  };
-}
-
-type EditConflict = { kind: "changed"; latest: Draft; updatedAt: number } | { kind: "gone" };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const STATUS_VAR: Record<string, string> = {
@@ -215,8 +199,6 @@ export default function TasksPage() {
   const actingRef = useRef(false);
   const idemRef = useRef("");
   const loadGen = useRef(0);
-  const [conflict, setConflict] = useState<EditConflict | null>(null);
-  const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const queryRef = useRef("");
   const seenRef = useRef(false);
   const skeletonRef = useRef(false);
@@ -243,27 +225,10 @@ export default function TasksPage() {
     setLink("offline");
   }, []);
 
-  // GF: a fresh list arrived while an edit is open. Never touch the draft unless there is nothing unsaved.
-  const reconcileEdit = useCallback((fresh: Task[]) => {
-    const edit = editRef.current;
-    if (!edit.open || !edit.id) return;
-    const server = fresh.find((task) => task.id === edit.id) || null;
-    const serverDraft = server ? draftFrom(server) : null;
-    const verdict = resolveEdit({ base: edit.base, baseUpdatedAt: edit.baseAt, draft: edit.draft, server: serverDraft, serverUpdatedAt: server?.updatedAt ?? 0 });
-    if (verdict === "gone") setConflict({ kind: "gone" });
-    else if (server && serverDraft && verdict === "conflict") setConflict({ kind: "changed", latest: serverDraft, updatedAt: server.updatedAt });
-    else if (server && serverDraft && (verdict === "refresh" || verdict === "rebase")) {
-      if (verdict === "refresh") setDraft(serverDraft);
-      edit.base = serverDraft;
-      edit.baseAt = server.updatedAt;
-      setConflict(null);
-    }
-  }, []);
-
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async () => {
     const gen = ++loadGen.current;
     const q = queryRef.current.trim();
-    const showBar = !quiet && seenRef.current && skeletonRef.current;
+    const showBar = seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
       const params = new URLSearchParams();
@@ -278,10 +243,7 @@ export default function TasksPage() {
       const at = Date.now();
       if (!q) writeCache(next, at);
       setTasks(next);
-      if (!q) {
-        setSavedAt(at);
-        reconcileEdit(next);
-      }
+      if (!q) setSavedAt(at);
       try {
         const listsResponse = await fetch("/api/lists", { cache: "no-store" });
         if (listsResponse.ok && gen === loadGen.current) {
@@ -300,15 +262,13 @@ export default function TasksPage() {
       seenRef.current = true;
     } catch {
       if (gen !== loadGen.current) return;
-      // A quiet poll that fails waits for the next tick; only a real load or an offline event switches to the cache.
-      if (quiet) return;
       const snap = readCache();
       showCached(snap);
       if (!snap) setMode("error");
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [asOf, showCached, reconcileEdit]);
+  }, [asOf, showCached]);
 
   useEffect(() => {
     void load();
@@ -335,34 +295,6 @@ export default function TasksPage() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load, showCached]);
-
-  editRef.current.open = sheet === "edit";
-  editRef.current.id = editingId;
-  editRef.current.draft = draft;
-  useEffect(() => {
-    if (sheet !== "edit") setConflict(null);
-  }, [sheet]);
-
-  // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
-  useLivePoll(() => {
-    if (downRef.current || savingRef.current || actingRef.current || queryRef.current.trim()) return undefined;
-    return load(true);
-  });
-
-  function keepMine() {
-    if (conflict?.kind !== "changed") return;
-    editRef.current.base = conflict.latest;
-    editRef.current.baseAt = conflict.updatedAt;
-    setConflict(null);
-  }
-
-  function loadLatest() {
-    if (conflict?.kind !== "changed") return;
-    editRef.current.base = conflict.latest;
-    editRef.current.baseAt = conflict.updatedAt;
-    setDraft(conflict.latest);
-    setConflict(null);
-  }
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -476,12 +408,16 @@ export default function TasksPage() {
 
   function openEdit(task: Task) {
     if (offline || mode !== "ready" || overlayHold === "offline") return;
-    const opened = draftFrom(task);
+    const status: Status = task.status === "Doing" || task.status === "Blocked" ? task.status : "To do";
     setEditingId(task.id);
-    setDraft(opened);
-    editRef.current.base = opened;
-    editRef.current.baseAt = task.updatedAt;
-    setConflict(null);
+    setDraft({
+      title: task.title,
+      notes: task.notes || "",
+      dueDate: task.dueDate || "",
+      priority: task.priority || "",
+      status,
+      project: task.project || "",
+    });
     setTitleError("");
     setFormError("");
     setGone("");
@@ -494,10 +430,7 @@ export default function TasksPage() {
   }
 
   async function removeTask() {
-    if (!editingId || offline || savingRef.current) return;
-    // Hold the poll off and discard any read already in flight, so it can't bring the task back.
-    savingRef.current = true;
-    loadGen.current += 1;
+    if (!editingId || offline) return;
     try {
       const response = await fetch(`/api/tasks/${editingId}`, { method: "DELETE" });
       if (!response.ok) {
@@ -507,18 +440,13 @@ export default function TasksPage() {
       }
       const removed = editingId;
       setTasks((current) => current.filter((task) => task.id !== removed));
-      const snap = readCache();
-      if (snap) writeCache(snap.tasks.filter((task) => task.id !== removed), Date.now());
       setConfirmDelete(false);
       setSheet(null);
       setEditingId("");
       setSelectedId("");
-      if (!queryRef.current.trim()) void load();
     } catch {
       setFormError("Couldn't delete this task. It is still here.");
       setConfirmDelete(false);
-    } finally {
-      savingRef.current = false;
     }
   }
 
@@ -613,7 +541,6 @@ export default function TasksPage() {
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (savingRef.current || offline) return;
-    if (sheet === "edit" && conflict?.kind === "gone") return;
     const title = draft.title.trim();
     if (!title) {
       setTitleError("Enter a title.");
@@ -622,7 +549,6 @@ export default function TasksPage() {
       return;
     }
     savingRef.current = true;
-    loadGen.current += 1;
     setSaving(true);
     setTitleError("");
     setFormError("");
@@ -637,12 +563,6 @@ export default function TasksPage() {
           project: draft.project.trim() || null,
         }
       : { title, status: draft.status };
-    if (editing) {
-      // Send only what was changed, so a change made elsewhere to another field is not written over.
-      const changed = new Set(changedFields(editRef.current.base, draft));
-      const keep: Record<string, string> = { title: "title", notes: "notes", dueDate: "dueDate", priority: "priority", status: "status", project: "project" };
-      if (changed.size) for (const key of Object.keys(keep)) if (!changed.has(key)) delete payload[key];
-    }
     if (!editing) {
       if (draft.notes.trim()) payload.notes = draft.notes.trim();
       if (draft.dueDate) payload.dueDate = draft.dueDate;
@@ -706,7 +626,6 @@ export default function TasksPage() {
   async function completeTask(task: Task) {
     if (offline || overlayHold === "offline" || actingRef.current) return;
     actingRef.current = true;
-    loadGen.current += 1;
     try {
       const response = await fetch(`/api/tasks/${task.id}/complete`, { method: "POST" });
       const body = (await response.json().catch(() => null)) as Task | { detail?: string } | null;
@@ -733,7 +652,6 @@ export default function TasksPage() {
   async function reopenTask(task: Task) {
     if (offline || overlayHold === "offline" || actingRef.current) return;
     actingRef.current = true;
-    loadGen.current += 1;
     try {
       const response = await fetch(`/api/tasks/${task.id}/reopen`, { method: "POST" });
       const body = (await response.json().catch(() => null)) as Task | { detail?: string } | null;
@@ -1105,9 +1023,6 @@ export default function TasksPage() {
         const created = editingTask ? createdLabel(editingTask.createdAt ?? Number.NaN) : "";
         const taskForm = (
           <form id="task-form" className="space-y-4" onSubmit={save}>
-            {conflict ? (
-              <EditConflictNotice kind={conflict.kind} noun="task" onKeep={keepMine} onLatest={loadLatest} onClose={() => { cancel(); setSelectedId(""); }} />
-            ) : null}
             {editingTask?.bot ? <BotLine bot={editingTask.bot} /> : null}
             <FieldGroup label="what">
               <FieldRow>
@@ -1358,7 +1273,7 @@ export default function TasksPage() {
             slim={sheet === "edit"}
             sheet={sheet === "edit"}
             action={sheet === "edit" ? (
-              <button type="submit" form="task-form" disabled={offline || saving || panelOffline || conflict?.kind === "gone"} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+              <button type="submit" form="task-form" disabled={offline || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
                 <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : (
@@ -1382,7 +1297,7 @@ export default function TasksPage() {
                 titleClassName="text-section font-medium"
                 formId="task-form"
                 saveLabel={saving ? "Saving…" : "Save"}
-                saveDisabled={offline || saving || (sheet === "edit" && conflict?.kind === "gone")}
+                saveDisabled={offline || saving}
                 aside={
                   wide && sheet === "edit" ? (
                     <button
