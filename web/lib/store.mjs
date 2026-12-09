@@ -91,6 +91,45 @@ const FINANCE_METHODS = [
   "financeResetLedger",
 ];
 
+// GF: which store methods write to which area. After any of them finishes, that area's version moves, so a
+// poll can tell something changed without reading the list. Every backend (memory, Upstash, libSQL) and every
+// caller (the app, bot ingest) goes through these methods, so this is the one place that needs to know.
+export const VERSION_WRITES = {
+  tasks: ["createTask", "patchTask", "completeTask", "reopenTask", "deleteTask", "createList", "patchList", "deleteList"],
+  grocery: ["createGrocery", "patchGrocery", "deleteGrocery", "checkGrocery", "uncheckGrocery", "clearGrocery"],
+  jobs: ["createJob", "patchJob", "deleteJob", "ingestRoles"],
+};
+
+export function withVersions(store) {
+  const memory = new Map();
+  const base = store;
+  const next = { ...store };
+  if (typeof base.getVersion !== "function") {
+    next.getVersion = async (area) => String(memory.get(area) || 0);
+    next.bumpVersion = async (area) => {
+      const value = (memory.get(area) || 0) + 1;
+      memory.set(area, value);
+      return String(value);
+    };
+  }
+  for (const [area, methods] of Object.entries(VERSION_WRITES)) {
+    for (const name of methods) {
+      const method = store[name];
+      if (typeof method !== "function") continue;
+      next[name] = async (...args) => {
+        const result = await method.apply(base, args);
+        try {
+          await next.bumpVersion(area);
+        } catch {
+          // The write already happened. A missed bump only delays a poll until the next focus or reload.
+        }
+        return result;
+      };
+    }
+  }
+  return next;
+}
+
 function unavailableStore() {
   const fail = async () => {
     throw new StoreError();
@@ -127,6 +166,8 @@ function unavailableStore() {
     checkGrocery: fail,
     uncheckGrocery: fail,
     clearGrocery: fail,
+    getVersion: fail,
+    bumpVersion: fail,
   };
 }
 
@@ -186,12 +227,13 @@ export function createRuntime(env = process.env, options = {}) {
   const areas = readAreaBackends(env);
   const runtime = buildBase(env);
   if (!readKeyPrefix(env).ok) return runtime;
+  const finish = (base) => ({ ...base, store: withVersions(base.store) });
   const tasksOn = areas.tasks === "sqlite";
   const groceryOn = areas.grocery === "sqlite";
   const financeOn = areas.finance === "sqlite";
   const jobsOn = areas.jobs === "sqlite";
   const journalOn = areas.journal === "sqlite";
-  if (!tasksOn && !groceryOn && !financeOn && !jobsOn && !journalOn) return runtime;
+  if (!tasksOn && !groceryOn && !financeOn && !jobsOn && !journalOn) return finish(runtime);
   const client = options.sqliteClient || options.tasksClient || options.groceryClient || options.financeClient;
   const sqlite = client
     ? createSqliteStore({ client, env })
@@ -202,7 +244,7 @@ export function createRuntime(env = process.env, options = {}) {
   if (financeOn) store = useSqliteMethods(store, sqlite, FINANCE_METHODS);
   if (jobsOn) store = useSqliteMethods(store, sqlite, JOBS_METHODS);
   if (journalOn) store = useSqliteMethods(store, sqlite, JOURNAL_METHODS);
-  return { ...runtime, store };
+  return finish({ ...runtime, store });
 }
 
 const globalKey = Symbol.for("joehub.web.memory");

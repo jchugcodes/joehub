@@ -213,6 +213,9 @@ const delayScript = (path) => `(() => {
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
     const method = (init && init.method) || "GET";
+    const here = new URL(url, location.href).pathname;
+    if (method === "GET" && here === ${JSON.stringify(path)}) window.__listReads = (window.__listReads || 0) + 1;
+    if (method === "GET" && here === ${JSON.stringify(path + "/version")}) window.__versionReads = (window.__versionReads || 0) + 1;
     if (!window.__delayMs || method !== "GET" || new URL(url, location.href).pathname !== ${JSON.stringify(path)}) return real(input, init);
     const ms = window.__delayMs;
     const response = await real(input, init);
@@ -329,6 +332,7 @@ test("a list read that lands after a check does not undo it, and a new item stil
     await waitFor(send, onPage("Sample rice"), "seed");
     // A poll reads the list (rice unchecked) and is held for 6 seconds.
     await evalPage(send, "window.__held = 0; window.__delayMs = 6000");
+    await add("Sample lentils", "live-t0-abcdefgh");
     await waitFor(send, "window.__held >= 1 ? 'yes' : ''", "a held read");
     await evalPage(send, "window.__delayMs = 0");
     // A script click, not a pointer tap: a tap fires a focus reload that would hide the race.

@@ -8,6 +8,7 @@ import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "..
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { useLivePoll } from "../../lib/use-live-poll";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
+import { createVersionWatch, pollIfChanged } from "../../lib/live-version.mjs";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { Sheet } from "../../components/Sheet";
 import { DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
@@ -215,6 +216,7 @@ export default function TasksPage() {
   const actingRef = useRef(false);
   const idemRef = useRef("");
   const loadGen = useRef(0);
+  const watch = useMemo(() => createVersionWatch("/api/tasks/version"), []);
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const queryRef = useRef("");
@@ -260,8 +262,10 @@ export default function TasksPage() {
     }
   }, []);
 
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async (quiet = false, known?: string | null) => {
     const gen = ++loadGen.current;
+    // The version is read before the list, so the list is at least as new as the number it is filed under.
+    const versionRead = known !== undefined ? Promise.resolve(known) : watch.read();
     const q = queryRef.current.trim();
     const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
@@ -275,6 +279,7 @@ export default function TasksPage() {
       if (!Array.isArray(body)) throw new Error("tasks");
       if (gen !== loadGen.current) return;
       const next = body as Task[];
+      watch.mark(await versionRead);
       const at = Date.now();
       if (!q) writeCache(next, at);
       setTasks(next);
@@ -308,7 +313,7 @@ export default function TasksPage() {
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [asOf, showCached, reconcileEdit]);
+  }, [asOf, showCached, reconcileEdit, watch]);
 
   useEffect(() => {
     void load();
@@ -346,7 +351,7 @@ export default function TasksPage() {
   // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
   useLivePoll(() => {
     if (downRef.current || savingRef.current || actingRef.current || queryRef.current.trim()) return undefined;
-    return load(true);
+    return pollIfChanged(watch, (version: string) => load(true, version));
   });
 
   function keepMine() {

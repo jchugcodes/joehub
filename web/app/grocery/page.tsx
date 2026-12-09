@@ -9,6 +9,7 @@ import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { useLivePoll } from "../../lib/use-live-poll";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
+import { createVersionWatch, pollIfChanged } from "../../lib/live-version.mjs";
 import { Sheet } from "../../components/Sheet";
 import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { GrocerySkeleton, LoadError, RefreshBar, TextLine } from "../../components/Skeleton";
@@ -131,6 +132,7 @@ export default function GroceryPage() {
   const togglingRef = useRef(0);
   const idemRef = useRef("");
   const loadGen = useRef(0);
+  const watch = useMemo(() => createVersionWatch("/api/grocery/version"), []);
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const seenRef = useRef(false);
@@ -171,8 +173,10 @@ export default function GroceryPage() {
     }
   }, []);
 
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async (quiet = false, known?: string | null) => {
     const gen = ++loadGen.current;
+    // The version is read before the list, so the list is at least as new as the number it is filed under.
+    const versionRead = known !== undefined ? Promise.resolve(known) : watch.read();
     const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
@@ -182,6 +186,7 @@ export default function GroceryPage() {
       if (!Array.isArray(body)) throw new Error("grocery");
       if (gen !== loadGen.current) return;
       const next = body as GroceryItem[];
+      watch.mark(await versionRead);
       const at = Date.now();
       await writeCache(next, at);
       setItems(next);
@@ -203,7 +208,7 @@ export default function GroceryPage() {
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [showCached, reconcileEdit]);
+  }, [showCached, reconcileEdit, watch]);
 
   useEffect(() => {
     void load();
@@ -241,7 +246,7 @@ export default function GroceryPage() {
   // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
   useLivePoll(() => {
     if (downRef.current || savingRef.current || togglingRef.current > 0) return undefined;
-    return load(true);
+    return pollIfChanged(watch, (version: string) => load(true, version));
   });
 
   function keepMine() {

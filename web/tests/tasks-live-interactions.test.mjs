@@ -198,6 +198,9 @@ const delayScript = (path) => `(() => {
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
     const method = (init && init.method) || "GET";
+    const here = new URL(url, location.href).pathname;
+    if (method === "GET" && here === ${JSON.stringify(path)}) window.__listReads = (window.__listReads || 0) + 1;
+    if (method === "GET" && here === ${JSON.stringify(path + "/version")}) window.__versionReads = (window.__versionReads || 0) + 1;
     if (!window.__delayMs || method !== "GET" || new URL(url, location.href).pathname !== ${JSON.stringify(path)}) return real(input, init);
     const ms = window.__delayMs;
     const response = await real(input, init);
@@ -343,9 +346,10 @@ test("a list read that lands after a delete does not bring the task back", { tim
       await evalPage(send, "[...document.querySelectorAll('[data-overlay=panel] button')].find((b) => b.innerText.trim() === 'Edit').click()");
     }
     await waitFor(send, "document.getElementById('task-title') ? 'yes' : ''", "edit form");
-    // Let the sheet's own reloads settle, then a poll reads the list (task still there) and is held for 9 seconds.
+    // Let the sheet's own reloads settle. A change elsewhere makes the next poll read the list (task still there); that read is held for 9 seconds.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await evalPage(send, "window.__held = 0; window.__delayMs = 9000");
+    await post(cookie, "Hold the sample rope", "live-d2");
     await waitFor(send, "window.__held >= 1 ? 'yes' : ''", "a held read");
     await evalPage(send, "window.__delayMs = 0");
     await evalPage(send, "document.querySelector('[data-delete-row]').click()");
@@ -358,6 +362,29 @@ test("a list read that lands after a delete does not bring the task back", { tim
     assert.equal(await evalPage(send, "window.__back"), false, "the stale read brought the task back");
     const listed = await fetch(`${base()}/api/tasks`, { headers: { cookie: `joehub_session=${cookie}` } }).then((r) => r.json());
     assert.equal(listed.some((task) => task.title === "Drop the sample cord"), false);
+  } finally {
+    await page.close();
+  }
+});
+
+test("an idle poll reads only the version, never the list", { timeout: 300000, skip }, async () => {
+  const cookie = await ensureBoot();
+  await post(cookie, "Idle the sample fan", "live-i1");
+  const page = await openPage(cookie);
+  const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 2000" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: delayScript("/api/tasks") });
+  try {
+    await gotoTasks(send, 390);
+    await waitFor(send, onPage("Idle the sample fan"), "seed");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await evalPage(send, "window.__listReads = 0; window.__versionReads = 0");
+    await new Promise((resolve) => setTimeout(resolve, 9000));
+    assert.ok((await evalPage(send, "window.__versionReads")) >= 3, "the poll kept checking the version");
+    assert.equal(await evalPage(send, "window.__listReads"), 0, "nothing changed, so the list was not read");
+    // A change makes exactly the next poll read the list.
+    await post(cookie, "Wake the sample fan", "live-i2");
+    await waitFor(send, onPage("Wake the sample fan"), "the change shows");
   } finally {
     await page.close();
   }

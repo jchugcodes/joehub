@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { DeleteRow } from "./FieldGroup";
 import { useLivePoll } from "../lib/use-live-poll";
+import { createVersionWatch, pollIfChanged } from "../lib/live-version.mjs";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
 /** JC and JD: the jobs Joe adds and tracks by hand. Real data from /api/jobs; Jobs itself stays hidden in production. */
@@ -105,27 +106,30 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
   const busy = useRef(false);
   // A read that started before a change lands after it must not undo it: every change bumps this, and a read from an older count is dropped.
   const gen = useRef(0);
+  const watch = useMemo(() => createVersionWatch("/api/jobs/version"), []);
 
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async (quiet = false, known?: string | null) => {
     const mine = ++gen.current;
+    const versionRead = known !== undefined ? Promise.resolve(known) : watch.read();
     if (!quiet) setFailed(false);
     try {
       const response = await fetch("/api/jobs", { cache: "no-store" });
       if (!response.ok) throw new Error("load");
       const body = (await response.json()) as { jobs: Job[] };
       if (mine !== gen.current) return;
+      watch.mark(await versionRead);
       setJobs(newestFirst(body.jobs));
     } catch {
       if (mine !== gen.current || quiet) return;
       setFailed(true);
     }
-  }, []);
+  }, [watch]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  useLivePoll(() => (busy.current ? undefined : load(true)), live);
+  useLivePoll(() => (busy.current ? undefined : pollIfChanged(watch, (version: string) => load(true, version))), live);
 
   // Back on the tab: read at once rather than waiting for the next tick.
   useEffect(() => {
