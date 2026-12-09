@@ -7,7 +7,7 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { useLivePoll } from "../../lib/use-live-poll";
-import { resolveEdit } from "../../lib/live-conflict.mjs";
+import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { Sheet } from "../../components/Sheet";
 import { DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
@@ -300,6 +300,8 @@ export default function TasksPage() {
       seenRef.current = true;
     } catch {
       if (gen !== loadGen.current) return;
+      // A quiet poll that fails waits for the next tick; only a real load or an offline event switches to the cache.
+      if (quiet) return;
       const snap = readCache();
       showCached(snap);
       if (!snap) setMode("error");
@@ -343,7 +345,7 @@ export default function TasksPage() {
 
   // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
   useLivePoll(() => {
-    if (downRef.current || savingRef.current || queryRef.current.trim()) return undefined;
+    if (downRef.current || savingRef.current || actingRef.current || queryRef.current.trim()) return undefined;
     return load(true);
   });
 
@@ -492,7 +494,10 @@ export default function TasksPage() {
   }
 
   async function removeTask() {
-    if (!editingId || offline) return;
+    if (!editingId || offline || savingRef.current) return;
+    // Hold the poll off and discard any read already in flight, so it can't bring the task back.
+    savingRef.current = true;
+    loadGen.current += 1;
     try {
       const response = await fetch(`/api/tasks/${editingId}`, { method: "DELETE" });
       if (!response.ok) {
@@ -502,13 +507,18 @@ export default function TasksPage() {
       }
       const removed = editingId;
       setTasks((current) => current.filter((task) => task.id !== removed));
+      const snap = readCache();
+      if (snap) writeCache(snap.tasks.filter((task) => task.id !== removed), Date.now());
       setConfirmDelete(false);
       setSheet(null);
       setEditingId("");
       setSelectedId("");
+      if (!queryRef.current.trim()) void load();
     } catch {
       setFormError("Couldn't delete this task. It is still here.");
       setConfirmDelete(false);
+    } finally {
+      savingRef.current = false;
     }
   }
 
@@ -603,6 +613,7 @@ export default function TasksPage() {
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (savingRef.current || offline) return;
+    if (sheet === "edit" && conflict?.kind === "gone") return;
     const title = draft.title.trim();
     if (!title) {
       setTitleError("Enter a title.");
@@ -611,6 +622,7 @@ export default function TasksPage() {
       return;
     }
     savingRef.current = true;
+    loadGen.current += 1;
     setSaving(true);
     setTitleError("");
     setFormError("");
@@ -625,6 +637,12 @@ export default function TasksPage() {
           project: draft.project.trim() || null,
         }
       : { title, status: draft.status };
+    if (editing) {
+      // Send only what was changed, so a change made elsewhere to another field is not written over.
+      const changed = new Set(changedFields(editRef.current.base, draft));
+      const keep: Record<string, string> = { title: "title", notes: "notes", dueDate: "dueDate", priority: "priority", status: "status", project: "project" };
+      if (changed.size) for (const key of Object.keys(keep)) if (!changed.has(key)) delete payload[key];
+    }
     if (!editing) {
       if (draft.notes.trim()) payload.notes = draft.notes.trim();
       if (draft.dueDate) payload.dueDate = draft.dueDate;
@@ -688,6 +706,7 @@ export default function TasksPage() {
   async function completeTask(task: Task) {
     if (offline || overlayHold === "offline" || actingRef.current) return;
     actingRef.current = true;
+    loadGen.current += 1;
     try {
       const response = await fetch(`/api/tasks/${task.id}/complete`, { method: "POST" });
       const body = (await response.json().catch(() => null)) as Task | { detail?: string } | null;
@@ -714,6 +733,7 @@ export default function TasksPage() {
   async function reopenTask(task: Task) {
     if (offline || overlayHold === "offline" || actingRef.current) return;
     actingRef.current = true;
+    loadGen.current += 1;
     try {
       const response = await fetch(`/api/tasks/${task.id}/reopen`, { method: "POST" });
       const body = (await response.json().catch(() => null)) as Task | { detail?: string } | null;
@@ -1338,7 +1358,7 @@ export default function TasksPage() {
             slim={sheet === "edit"}
             sheet={sheet === "edit"}
             action={sheet === "edit" ? (
-              <button type="submit" form="task-form" disabled={offline || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+              <button type="submit" form="task-form" disabled={offline || saving || panelOffline || conflict?.kind === "gone"} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
                 <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : (
@@ -1362,7 +1382,7 @@ export default function TasksPage() {
                 titleClassName="text-section font-medium"
                 formId="task-form"
                 saveLabel={saving ? "Saving…" : "Save"}
-                saveDisabled={offline || saving}
+                saveDisabled={offline || saving || (sheet === "edit" && conflict?.kind === "gone")}
                 aside={
                   wide && sheet === "edit" ? (
                     <button

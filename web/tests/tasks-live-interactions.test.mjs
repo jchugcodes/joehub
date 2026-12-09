@@ -190,6 +190,24 @@ test.after(async () => {
   await release();
 });
 
+// Holds back the answer to the list read so it lands after a change (a poll that started earlier and finishes later).
+const delayScript = (path) => `(() => {
+  const real = window.fetch.bind(window);
+  window.__held = 0;
+  window.__delayMs = 0;
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    const method = (init && init.method) || "GET";
+    if (!window.__delayMs || method !== "GET" || new URL(url, location.href).pathname !== ${JSON.stringify(path)}) return real(input, init);
+    const ms = window.__delayMs;
+    const response = await real(input, init);
+    const text = await response.text();
+    window.__held += 1;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return new Response(text, { status: response.status, headers: response.headers });
+  };
+})()`;
+
 let booted = null;
 const ensureBoot = () => (booted ||= boot());
 
@@ -222,7 +240,7 @@ test("a task a bot adds appears without a refresh, and an open sheet stays open"
   await post(cookie, "Sort the sample receipts", "live-1");
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   try {
     await gotoTasks(send, 390);
     await waitFor(send, onPage("Sort the sample receipts"), "seed");
@@ -247,7 +265,7 @@ test("a change elsewhere never overwrites an unsaved edit, at phone and desktop 
   const task = await post(cookie, "Fold the sample towels", "live-c1");
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   try {
     for (const width of [390, 1280]) {
       await gotoTasks(send, width);
@@ -289,7 +307,7 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
   const task = await post(cookie, "Wash the sample jars", "live-g1");
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   try {
     await gotoTasks(send, 390);
     await waitFor(send, onPage("Wash the sample jars"), "seed");
@@ -302,6 +320,44 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
     assert.equal(await evalPage(send, "document.getElementById('task-notes').value"), "Keep this text.");
     assert.equal(await pressLabel(send, evalPage, "Close"), "yes");
     await waitFor(send, "document.getElementById('task-title') ? '' : 'yes'", "closed");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a list read that lands after a delete does not bring the task back", { timeout: 300000, skip }, async () => {
+  const cookie = await ensureBoot();
+  await post(cookie, "Drop the sample cord", "live-d1");
+  const page = await openPage(cookie);
+  const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: delayScript("/api/tasks") });
+  try {
+    await gotoTasks(send, 390);
+    await waitFor(send, onPage("Drop the sample cord"), "seed");
+    // Script clicks, not pointer taps: a tap fires a focus reload that would hide the race.
+    await evalPage(send, "document.querySelector(\"[aria-label='Edit Drop the sample cord']\").click()");
+    await waitFor(send, "document.getElementById('task-title') || [...document.querySelectorAll('[data-overlay=panel] button')].some((b) => b.innerText.trim() === 'Edit') ? 'yes' : ''", "edit form or detail");
+    if (!(await evalPage(send, "document.getElementById('task-title') ? 'yes' : ''"))) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await evalPage(send, "[...document.querySelectorAll('[data-overlay=panel] button')].find((b) => b.innerText.trim() === 'Edit').click()");
+    }
+    await waitFor(send, "document.getElementById('task-title') ? 'yes' : ''", "edit form");
+    // Let the sheet's own reloads settle, then a poll reads the list (task still there) and is held for 9 seconds.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await evalPage(send, "window.__held = 0; window.__delayMs = 9000");
+    await waitFor(send, "window.__held >= 1 ? 'yes' : ''", "a held read");
+    await evalPage(send, "window.__delayMs = 0");
+    await evalPage(send, "document.querySelector('[data-delete-row]').click()");
+    await waitFor(send, "document.querySelector(\"[role='alertdialog']\") ? 'yes' : ''", "confirm");
+    await evalPage(send, "[...document.querySelectorAll(\"[role='alertdialog'] button\")].find((b) => b.innerText.trim() === 'Delete').click()");
+    await waitFor(send, `(${onPage("Drop the sample cord")}) ? '' : 'yes'`, "deleted");
+    // The held read now lands with the old list. The task stays gone, even for a moment.
+    await evalPage(send, `window.__back = false; setInterval(() => { if (${onPage("Drop the sample cord")}) window.__back = true; }, 50); 'ok'`);
+    await new Promise((resolve) => setTimeout(resolve, 10000));
+    assert.equal(await evalPage(send, "window.__back"), false, "the stale read brought the task back");
+    const listed = await fetch(`${base()}/api/tasks`, { headers: { cookie: `joehub_session=${cookie}` } }).then((r) => r.json());
+    assert.equal(listed.some((task) => task.title === "Drop the sample cord"), false);
   } finally {
     await page.close();
   }

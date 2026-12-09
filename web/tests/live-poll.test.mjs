@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createPoller, LIVE_POLL_MS, pollInterval } from "../lib/live-poll.mjs";
-import { resolveEdit } from "../lib/live-conflict.mjs";
+import { changedFields, resolveEdit } from "../lib/live-conflict.mjs";
 
 function clock() {
   const timers = new Map();
@@ -115,4 +115,10 @@ test("Tasks, Grocery and the Jobs inbox poll; the other Jobs screens do not", as
   assert.match(await read("../components/JobsInbox.tsx"), /useJobs\(\{ live: true \}\)/);
   assert.match(await read("../components/JobsScreen.tsx"), /useJobs\(\)/);
   assert.match(await read("../components/JobDetail.tsx"), /useJobs\(\)/);
+});
+
+test("only the fields the person changed are listed", () => {
+  const base = { title: "A", notes: "", status: "To do" };
+  assert.deepEqual(changedFields(base, { ...base, notes: "x" }), ["notes"]);
+  assert.deepEqual(changedFields(base, base), []);
 });

@@ -103,15 +103,20 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const busy = useRef(false);
+  // A read that started before a change lands after it must not undo it: every change bumps this, and a read from an older count is dropped.
+  const gen = useRef(0);
 
-  const load = useCallback(async () => {
-    setFailed(false);
+  const load = useCallback(async (quiet = false) => {
+    const mine = ++gen.current;
+    if (!quiet) setFailed(false);
     try {
       const response = await fetch("/api/jobs", { cache: "no-store" });
       if (!response.ok) throw new Error("load");
       const body = (await response.json()) as { jobs: Job[] };
+      if (mine !== gen.current) return;
       setJobs(newestFirst(body.jobs));
     } catch {
+      if (mine !== gen.current || quiet) return;
       setFailed(true);
     }
   }, []);
@@ -120,7 +125,21 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     void load();
   }, [load]);
 
-  useLivePoll(() => (busy.current ? undefined : load()), live);
+  useLivePoll(() => (busy.current ? undefined : load(true)), live);
+
+  // Back on the tab: read at once rather than waiting for the next tick.
+  useEffect(() => {
+    if (!live) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && !busy.current) void load(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [live, load]);
 
   function openAdd() {
     setMode("add");
@@ -190,6 +209,7 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
         setError(body?.detail || "Couldn’t save. Nothing was changed.");
         return;
       }
+      gen.current += 1;
       setJobs((current) => newestFirst([...(current || []).filter((item) => item.id !== body.id), body]));
       close();
     } catch {
@@ -212,6 +232,7 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
         setDeleteError(body?.detail || "Couldn’t delete. The job is still here.");
         return;
       }
+      gen.current += 1;
       setJobs((current) => (current || []).filter((item) => item.id !== editingId));
       close();
     } catch {
@@ -224,6 +245,7 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
 
   /** JG and JH: put a job the server just returned (after a history, contact or message change) into the list. */
   const replaceJob = useCallback((job: Job) => {
+    gen.current += 1;
     setJobs((current) => newestFirst([...(current || []).filter((item) => item.id !== job.id), job]));
   }, []);
 

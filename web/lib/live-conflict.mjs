@@ -23,3 +23,8 @@ export function resolveEdit({ base, baseUpdatedAt, draft, server, serverUpdatedA
   if (sameFields(server, draft)) return "rebase";
   return "conflict";
 }
+
+/** The fields the person changed: draft against the copy it started from. */
+export function changedFields(base, draft) {
+  return Object.keys(draft || {}).filter((key) => (base || {})[key] !== draft[key]);
+}

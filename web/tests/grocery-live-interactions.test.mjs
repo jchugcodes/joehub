@@ -205,6 +205,24 @@ test.after(async () => {
   await release();
 });
 
+// Holds back the answer to the list read so it lands after a change (a poll that started earlier and finishes later).
+const delayScript = (path) => `(() => {
+  const real = window.fetch.bind(window);
+  window.__held = 0;
+  window.__delayMs = 0;
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    const method = (init && init.method) || "GET";
+    if (!window.__delayMs || method !== "GET" || new URL(url, location.href).pathname !== ${JSON.stringify(path)}) return real(input, init);
+    const ms = window.__delayMs;
+    const response = await real(input, init);
+    const text = await response.text();
+    window.__held += 1;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return new Response(text, { status: response.status, headers: response.headers });
+  };
+})()`;
+
 let booted = null;
 const ensureBoot = () => (booted ||= boot());
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -228,7 +246,7 @@ test("grocery picks up a new item without a refresh and keeps an unsaved edit", 
   const item = await add("Sample oats");
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   try {
     for (const width of [390, 1280]) {
       await gotoGrocery(send, width);
@@ -277,7 +295,7 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
   const item = await made.json();
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   try {
     await gotoGrocery(send, 390);
     await waitFor(send, onPage("Sample jam"), "seed");
@@ -289,6 +307,41 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
     assert.equal(await evalPage(send, "document.getElementById('grocery-notes').value"), "Keep this text.");
     assert.equal(await pressLabel(send, evalPage, "Close"), "yes");
     await waitFor(send, "document.getElementById('grocery-name') ? '' : 'yes'", "closed");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a list read that lands after a check does not undo it, and a new item still arrives", { timeout: 300000, skip }, async () => {
+  const cookie = await ensureBoot();
+  const headers = { cookie: `joehub_session=${cookie}`, "content-type": "application/json" };
+  const add = async (name, key) => {
+    const response = await fetch(`${base()}/api/grocery`, { method: "POST", headers: { ...headers, "idempotency-key": key }, body: JSON.stringify({ name }) });
+    assert.equal(response.status, 201, await response.clone().text());
+  };
+  await add("Sample rice", "live-t1-abcdefgh");
+  const page = await openPage(cookie);
+  const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: delayScript("/api/grocery") });
+  try {
+    await gotoGrocery(send, 390);
+    await waitFor(send, onPage("Sample rice"), "seed");
+    // A poll reads the list (rice unchecked) and is held for 6 seconds.
+    await evalPage(send, "window.__held = 0; window.__delayMs = 6000");
+    await waitFor(send, "window.__held >= 1 ? 'yes' : ''", "a held read");
+    await evalPage(send, "window.__delayMs = 0");
+    // A script click, not a pointer tap: a tap fires a focus reload that would hide the race.
+    await evalPage(send, "document.querySelector(\"[aria-label='Check Sample rice']\").click()");
+    await waitFor(send, "document.querySelector(\"[aria-label='Uncheck Sample rice']\") ? 'yes' : ''", "checked");
+    // Watch for the old tick coming back at any moment, not just at the end.
+    await evalPage(send, "window.__reverted = false; setInterval(() => { if (document.querySelector(\"[aria-label='Check Sample rice']\")) window.__reverted = true; }, 50); 'ok'");
+    await add("Sample beans", "live-t2-abcdefgh");
+    await new Promise((resolve) => setTimeout(resolve, 9000));
+    assert.equal(await evalPage(send, "window.__reverted"), false, "the stale read briefly undid the check");
+    assert.equal(await evalPage(send, "document.querySelector(\"[aria-label='Uncheck Sample rice']\") ? 'yes' : 'no'"), "yes", "the stale read did not undo the check");
+    await waitFor(send, onPage("Sample beans"), "new item after the check");
+    assert.equal(await evalPage(send, "document.querySelector(\"[aria-label='Uncheck Sample rice']\") ? 'yes' : 'no'"), "yes");
   } finally {
     await page.close();
   }
