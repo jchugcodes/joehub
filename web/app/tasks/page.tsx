@@ -8,6 +8,7 @@ import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "..
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { useLivePoll } from "../../lib/use-live-poll";
 import { resolveEdit } from "../../lib/live-conflict.mjs";
+import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { Sheet } from "../../components/Sheet";
 import { DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { LoadError, RefreshBar, TasksSkeleton, TextLine } from "../../components/Skeleton";
@@ -1085,30 +1086,7 @@ export default function TasksPage() {
         const taskForm = (
           <form id="task-form" className="space-y-4" onSubmit={save}>
             {conflict ? (
-              <div role="status" data-conflict={conflict.kind} className="rounded-2xl border border-line bg-page px-4 py-3">
-                <p className={`text-body font-medium ${conflict.kind === "gone" ? "text-warn" : "text-ink"}`}>
-                  {conflict.kind === "gone" ? "This task was removed or finished elsewhere." : "This task was changed elsewhere."}
-                </p>
-                <p className="mt-1 text-meta text-muted">
-                  {conflict.kind === "gone" ? "Your edits are still here, but they can't be saved." : "Your edits are still here and haven't been replaced."}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {conflict.kind === "gone" ? (
-                    <button type="button" data-conflict-action="close" onClick={() => { cancel(); setSelectedId(""); }} className="inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-body font-medium text-ink">
-                      Close
-                    </button>
-                  ) : (
-                    <>
-                      <button type="button" data-conflict-action="keep" onClick={keepMine} className="inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-body font-medium text-ink">
-                        Keep my edits
-                      </button>
-                      <button type="button" data-conflict-action="latest" onClick={loadLatest} className="inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-body font-medium text-ink">
-                        Load latest
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
+              <EditConflictNotice kind={conflict.kind} noun="task" onKeep={keepMine} onLatest={loadLatest} onClose={() => { cancel(); setSelectedId(""); }} />
             ) : null}
             {editingTask?.bot ? <BotLine bot={editingTask.bot} /> : null}
             <FieldGroup label="what">

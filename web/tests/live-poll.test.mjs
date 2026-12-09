@@ -103,10 +103,15 @@ test("an open edit: quiet when nothing is unsaved, asks when there are unsaved e
   assert.equal(resolveEdit({ base, baseUpdatedAt: 1, draft: edited, server: null, serverUpdatedAt: 0 }), "gone");
 });
 
-test("Tasks and the Jobs inbox poll; the other Jobs screens do not", async () => {
+test("Tasks, Grocery and the Jobs inbox poll; the other Jobs screens do not", async () => {
   const { readFile } = await import("node:fs/promises");
   const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
   assert.match(await read("../app/tasks/page.tsx"), /useLivePoll\(/);
+  assert.match(await read("../app/grocery/page.tsx"), /useLivePoll\(/);
+  for (const page of ["../app/tasks/page.tsx", "../app/grocery/page.tsx"]) {
+    assert.match(await read(page), /<EditConflictNotice/);
+    assert.match(await read(page), /resolveEdit\(/);
+  }
   assert.match(await read("../components/JobsInbox.tsx"), /useJobs\(\{ live: true \}\)/);
   assert.match(await read("../components/JobsScreen.tsx"), /useJobs\(\)/);
   assert.match(await read("../components/JobDetail.tsx"), /useJobs\(\)/);

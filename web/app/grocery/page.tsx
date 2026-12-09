@@ -6,6 +6,9 @@ import { Icon } from "../../components/Icon";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
+import { EditConflictNotice } from "../../components/EditConflictNotice";
+import { useLivePoll } from "../../lib/use-live-poll";
+import { resolveEdit } from "../../lib/live-conflict.mjs";
 import { Sheet } from "../../components/Sheet";
 import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { GrocerySkeleton, LoadError, RefreshBar, TextLine } from "../../components/Skeleton";
@@ -23,6 +26,12 @@ type Draft = { name: string; quantity: string; notes: string; section: string };
 
 function emptyDraft(): Draft {
   return { name: "", quantity: "", notes: "", section: "" };
+}
+
+type EditConflict = { kind: "changed"; latest: Draft; updatedAt: number } | { kind: "gone" };
+
+function draftFrom(item: GroceryItem): Draft {
+  return { name: item.name, quantity: item.quantity || "", notes: item.notes || "", section: item.section || "" };
 }
 
 function openCache(): Promise<IDBDatabase> {
@@ -121,6 +130,8 @@ export default function GroceryPage() {
   const savingRef = useRef(false);
   const idemRef = useRef("");
   const loadGen = useRef(0);
+  const [conflict, setConflict] = useState<EditConflict | null>(null);
+  const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const seenRef = useRef(false);
   const skeletonRef = useRef(false);
   skeletonRef.current = skeletonOn;
@@ -142,9 +153,26 @@ export default function GroceryPage() {
     setLink("offline");
   }, []);
 
-  const load = useCallback(async () => {
+  // GF: a fresh list arrived while an edit is open. Never touch the draft unless there is nothing unsaved.
+  const reconcileEdit = useCallback((fresh: GroceryItem[]) => {
+    const edit = editRef.current;
+    if (!edit.open || !edit.id) return;
+    const server = fresh.find((item) => item.id === edit.id) || null;
+    const serverDraft = server ? draftFrom(server) : null;
+    const verdict = resolveEdit({ base: edit.base, baseUpdatedAt: edit.baseAt, draft: edit.draft, server: serverDraft, serverUpdatedAt: server?.updatedAt ?? 0 });
+    if (verdict === "gone") setConflict({ kind: "gone" });
+    else if (server && serverDraft && verdict === "conflict") setConflict({ kind: "changed", latest: serverDraft, updatedAt: server.updatedAt });
+    else if (server && serverDraft && (verdict === "refresh" || verdict === "rebase")) {
+      if (verdict === "refresh") setDraft(serverDraft);
+      edit.base = serverDraft;
+      edit.baseAt = server.updatedAt;
+      setConflict(null);
+    }
+  }, []);
+
+  const load = useCallback(async (quiet = false) => {
     const gen = ++loadGen.current;
-    const showBar = seenRef.current && skeletonRef.current;
+    const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
       const response = await fetch("/api/grocery", { cache: "no-store" });
@@ -157,6 +185,7 @@ export default function GroceryPage() {
       await writeCache(next, at);
       setItems(next);
       setSavedAt(at);
+      reconcileEdit(next);
       const recovered = downRef.current;
       downRef.current = false;
       setOffline(false);
@@ -171,7 +200,7 @@ export default function GroceryPage() {
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [showCached]);
+  }, [showCached, reconcileEdit]);
 
   useEffect(() => {
     void load();
@@ -198,6 +227,34 @@ export default function GroceryPage() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load, showCached]);
+
+  editRef.current.open = sheet && Boolean(editingId);
+  editRef.current.id = editingId || "";
+  editRef.current.draft = draft;
+  useEffect(() => {
+    if (!sheet || !editingId) setConflict(null);
+  }, [sheet, editingId]);
+
+  // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
+  useLivePoll(() => {
+    if (downRef.current || savingRef.current) return undefined;
+    return load(true);
+  });
+
+  function keepMine() {
+    if (conflict?.kind !== "changed") return;
+    editRef.current.base = conflict.latest;
+    editRef.current.baseAt = conflict.updatedAt;
+    setConflict(null);
+  }
+
+  function loadLatest() {
+    if (conflict?.kind !== "changed") return;
+    editRef.current.base = conflict.latest;
+    editRef.current.baseAt = conflict.updatedAt;
+    setDraft(conflict.latest);
+    setConflict(null);
+  }
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -292,12 +349,11 @@ export default function GroceryPage() {
     if (offline || mode !== "ready" || overlayHold === "offline") return;
     setEditingId(item.id);
     setConfirmDelete(false);
-    setDraft({
-      name: item.name,
-      quantity: item.quantity || "",
-      notes: item.notes || "",
-      section: item.section || "",
-    });
+    const opened = draftFrom(item);
+    setDraft(opened);
+    editRef.current.base = opened;
+    editRef.current.baseAt = item.updatedAt;
+    setConflict(null);
     setNameError("");
     setQuantityError("");
     setFormError("");
@@ -668,6 +724,9 @@ export default function GroceryPage() {
       {(() => {
         const itemForm = (
           <form id="grocery-form" className="space-y-4" onSubmit={save}>
+            {conflict ? (
+              <EditConflictNotice kind={conflict.kind} noun="item" onKeep={keepMine} onLatest={loadLatest} onClose={() => { cancel(); setSelectedId(""); }} />
+            ) : null}
             <FieldGroup label="what">
               <FieldRow>
                 <label className="block text-meta text-muted" htmlFor="grocery-name">
