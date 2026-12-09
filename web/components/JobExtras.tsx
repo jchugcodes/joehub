@@ -31,7 +31,7 @@ export function sortedEvents(events: JobEvent[] | undefined) {
   return (Array.isArray(events) ? events : []).slice().sort((a, b) => eventDay(b).localeCompare(eventDay(a)) || String(b.at).localeCompare(String(a.at)));
 }
 
-export type Sheet = { kind: "event" } | { kind: "contact"; id: string } | { kind: "message"; id: string } | null;
+export type Sheet = { kind: "event" } | { kind: "notes"; id: string } | { kind: "contact"; id: string } | { kind: "message"; id: string } | null;
 type Pending = { kind: "event" | "contact" | "message"; id: string } | null;
 
 /** The sheet state and the one request all three kinds share. */
@@ -125,7 +125,17 @@ export function JobHistory({ job, extras }: { job: Job; extras: Extras }) {
               <div className="min-w-0">
                 <p className="text-ui-14 text-muted">{dayLabel(eventDay(event))}</p>
                 <p className="text-body text-ink [overflow-wrap:anywhere]">{event.text}</p>
+                {event.notes ? (
+                  <p data-event-notes-text="" className="mt-1 line-clamp-4 whitespace-pre-wrap text-ui-14 text-muted [overflow-wrap:anywhere]">
+                    {event.notes}
+                  </p>
+                ) : null}
               </div>
+              {event.kind === "manual" || event.kind === "stage" ? (
+                <button type="button" data-event-notes={event.id} onClick={() => extras.open({ kind: "notes", id: event.id })} className="inline-flex min-h-11 shrink-0 items-center px-1 text-ui-14 font-medium text-accent">
+                  {event.notes ? "Edit notes" : "Notes"}
+                </button>
+              ) : null}
               {event.kind === "manual" ? (
                 <button type="button" data-delete-event={event.id} onClick={() => extras.ask({ kind: "event", id: event.id })} className="inline-flex min-h-11 shrink-0 items-center px-1 text-ui-14 text-muted">
                   Delete
@@ -224,20 +234,23 @@ export function ExtraSheet({ job, extras, wide }: { job: Job; extras: Extras; wi
   const [direction, setDirection] = useState(message?.direction || "in");
   const [contactId, setContactId] = useState(message?.contactId || "");
   const [text, setText] = useState(message?.text || "");
+  const noted = sheet?.kind === "notes" ? (job.events || []).find((item) => item.id === sheet.id) : undefined;
+  const [notes, setNotes] = useState(noted?.notes || "");
   if (!sheet) return null;
 
   const touch = (set: (value: string) => void) => (event: { target: { value: string } }) => {
     set(event.target.value);
     extras.setError("");
   };
-  const title = sheet.kind === "event" ? "Add event" : sheet.kind === "contact" ? (contact ? "Edit contact" : "Add contact") : message ? "Edit message" : "Add message";
-  const canSave = !extras.saving && (sheet.kind === "event" ? note.trim() !== "" : sheet.kind === "contact" ? name.trim() !== "" : text.trim() !== "");
+  const title = sheet.kind === "notes" ? "Interview notes" : sheet.kind === "event" ? "Add event" : sheet.kind === "contact" ? (contact ? "Edit contact" : "Add contact") : message ? "Edit message" : "Add message";
+  const canSave = !extras.saving && (sheet.kind === "notes" ? Boolean(noted) : sheet.kind === "event" ? note.trim() !== "" : sheet.kind === "contact" ? name.trim() !== "" : text.trim() !== "");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!canSave) return;
     let body: Record<string, unknown>;
-    if (sheet?.kind === "event") body = { op: "addEvent", date, note };
+    if (sheet?.kind === "notes") body = { op: "editEventNotes", eventId: sheet.id, notes };
+    else if (sheet?.kind === "event") body = { op: "addEvent", date, note };
     else if (sheet?.kind === "contact") body = { op: contact ? "editContact" : "addContact", contactId: contact?.id, name, role, email, phone, note: contactNote };
     else body = { op: message ? "editMessage" : "addMessage", messageId: message?.id, date, direction, contactId, text };
     if (await extras.send(body)) extras.close();
@@ -268,6 +281,23 @@ export function ExtraSheet({ job, extras, wide }: { job: Job; extras: Extras; wi
               </Field>
               <Field label="What happened (140 characters or fewer)">
                 <input id="extra-note" data-autofocus="" value={note} onChange={touch(setNote)} maxLength={140} autoComplete="off" placeholder="Phone screen" className={INPUT} />
+              </Field>
+            </>
+          ) : null}
+          {sheet.kind === "notes" ? (
+            <>
+              <p className="mb-3 text-body text-muted [overflow-wrap:anywhere]">{noted ? noted.text : ""}</p>
+              <Field label="Notes">
+                <textarea
+                  id="extra-event-notes"
+                  data-autofocus=""
+                  value={notes}
+                  onChange={touch(setNotes)}
+                  maxLength={4000}
+                  rows={10}
+                  placeholder={"Prep\nQuestions to ask\nFeedback\nNext steps"}
+                  className={AREA}
+                />
               </Field>
             </>
           ) : null}
@@ -337,7 +367,7 @@ export function ExtraSheet({ job, extras, wide }: { job: Job; extras: Extras; wi
             </p>
           ) : null}
         </form>
-        {contact || message ? <DeleteRow disabled={extras.saving} onClick={() => extras.ask({ kind: sheet.kind, id: sheet.kind === "contact" ? contact!.id : message!.id })} /> : null}
+        {contact || message ? <DeleteRow disabled={extras.saving} onClick={() => extras.ask(contact ? { kind: "contact", id: contact.id } : { kind: "message", id: message!.id })} /> : null}
       </div>
     </OverlayPanel>
   );

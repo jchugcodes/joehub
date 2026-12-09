@@ -20,6 +20,9 @@ export const MAX_BLOCKERS = 10;
 export const MAX_EVENTS = 200;
 export const MAX_CONTACTS = 30;
 export const MAX_MESSAGES = 200;
+export const MAX_EVENT_NOTES = 4000;
+// IA: interview notes live on the events Joe adds himself ("Phone screen") and on stage changes (the "Interviewing" line).
+const NOTE_KINDS = ["manual", "stage"];
 
 export const REVIEW_STATUSES = ["new", "interested", "pass", "save"];
 export const MAX_FOUND_PER_POST = 50;
@@ -201,6 +204,21 @@ function applyOp(job, body, now) {
     const note = readLine(body.note, "note", "The note", 140, true);
     if (!note.ok) return note;
     return { ok: true, job: { ...job, events: withEvents(job, [{ kind: "manual", date: day.day, text: note.value }], now) } };
+  }
+  if (op === "editEventNotes") {
+    const found = find(events, "eventId", "event");
+    if (!found.ok) return found;
+    if (!NOTE_KINDS.includes(events.find((item) => item.id === found.id).kind)) return fail("Notes can only be kept on events you added and stage changes.", "eventId");
+    if (typeof body.notes !== "string") return fail("The notes must be text.", "notes");
+    const notes = body.notes.trim();
+    if (notes.length > MAX_EVENT_NOTES) return fail(`Notes are too long. Keep them to ${MAX_EVENT_NOTES} characters or fewer.`, "notes");
+    // Empty clears the notes; the key is dropped so an event with no notes looks the same as an old one.
+    const next = events.map((item) => {
+      if (item.id !== found.id) return item;
+      const { notes: _old, ...rest } = item;
+      return notes ? { ...rest, notes } : rest;
+    });
+    return { ok: true, job: { ...job, events: next } };
   }
   if (op === "deleteEvent") {
     const found = find(events, "eventId", "event");

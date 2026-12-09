@@ -6,7 +6,7 @@ import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
 /** JC and JD: the jobs Joe adds and tracks by hand. Real data from /api/jobs; Jobs itself stays hidden in production. */
 
-export type JobEvent = { id: string; at: string; kind: string; text: string; date?: string };
+export type JobEvent = { id: string; at: string; kind: string; text: string; date?: string; notes?: string };
 export type JobContact = { id: string; name: string; role: string; email: string; phone: string; note: string };
 export type JobMessage = { id: string; date: string; direction: string; contactId: string; text: string; at: string };
 
