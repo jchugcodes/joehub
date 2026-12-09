@@ -1,7 +1,8 @@
 /**
  * LB: free-form journal entries Joe writes by hand. One small document per entry, the same on every store:
  * { id, text, createdAt, day, author }. day is the America/Detroit calendar date it was written; author is
- * always "Joe". Nothing is invented, and these entries never count toward nightly check-in streaks.
+ * always "Joe". Nothing is invented. The sample nightly check-ins never count toward a streak; Joe's
+ * streak (LC, journal-streaks.mjs) is consecutive Detroit days with at least one of these saved entries.
  *
  * The functions take the saved list and return the next one, like jobs.mjs, so memory, Upstash and libSQL
  * share one set of rules. A refused write returns the list unchanged. Editing and deleting are not built.

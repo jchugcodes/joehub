@@ -186,6 +186,17 @@ async function journeyAt(cookie, width, height, label, text) {
     assert.equal((await evalPage(send, shown)).includes(text), true, "the entry is on the page");
     assert.equal(JSON.parse(await evalPage(send, stored))[0], text, "newest first");
 
+    // LC: the saved entry makes a streak from today, and tapping it shows the entry it is based on.
+    assert.match(await evalPage(send, "document.querySelector('[data-streak-current]').innerText"), /1 day[\s\S]*Written today/);
+    assert.equal(await evalPage(send, "document.querySelectorAll('[data-day][data-written=yes]').length"), 1);
+    assert.ok((await evalPage(send, "document.querySelectorAll('[data-day][data-written=no]').length")) >= 1, "days without an entry stay empty");
+    assert.equal(await evalPage(send, "document.querySelector('[data-streak-based]') ? 'open' : 'closed'"), "closed");
+    await press(send, "[data-streak-current]");
+    await waitFor(send, "document.querySelector('[data-streak-based]') ? 'yes' : ''", `${label}: streak entries open`);
+    assert.match(await evalPage(send, "document.querySelector('[data-streak-entry]').innerText"), new RegExp(text.slice(0, 12)));
+    assert.equal(await evalPage(send, fits), "fit", `${label}: streak card fits`);
+    await press(send, "[data-streak-current]");
+
     // Still there after a reload, and the sample check-ins are labeled as samples.
     await open();
     assert.equal(JSON.parse(await evalPage(send, shown))[0], text);
