@@ -4,6 +4,8 @@ import { handleVersionGet } from "../lib/api.mjs";
 import { createVersionWatch, pollIfChanged } from "../lib/live-version.mjs";
 import { createLimiter } from "../lib/ratelimit.mjs";
 import { seal } from "../lib/sessions.mjs";
+import { decide } from "../lib/gate.mjs";
+import { GATE_HEADER, gateStamp } from "../lib/gate-stamp.mjs";
 import { createRuntime, VERSION_WRITES, withVersions } from "../lib/store.mjs";
 import { createUpstashStore, createUpstashLimiter } from "../lib/store-upstash.mjs";
 import { createClient } from "@libsql/client";
@@ -126,7 +128,7 @@ test("a version that can't be read does nothing", async () => {
   assert.equal(loads, 0);
 });
 
-test("the version endpoint needs a session, is rate limited, and one idle poll costs six Upstash commands", async () => {
+test("the version endpoint needs a session, is rate limited, and an idle poll costs four Upstash commands", async () => {
   const fake = await startFakeUpstash();
   try {
     const env = { JOEHUB_SESSION_SECRET: SECRET, NODE_ENV: "development" };
@@ -134,26 +136,80 @@ test("the version endpoint needs a session, is rate limited, and one idle poll c
     const limiter = createUpstashLimiter(store, "api", 60, 60_000);
     const id = "a".repeat(64);
     await store.putSession({ id, deviceId: "d1", owner: "joe", createdAt: NOW - 1000, expiresAt: NOW + 86_400_000, label: "test" }, NOW);
-    const headers = { cookie: `joehub_session=${seal(SECRET, id)}` };
+    const cookie = `joehub_session=${seal(SECRET, id)}`;
+    const headers = { cookie };
     const none = await handleVersionGet("tasks", {}, env, store, limiter, NOW, "1.1.1.1");
     assert.equal(none.status, 401);
     assert.equal((await handleVersionGet("nope", headers, env, store, limiter, NOW, "1.1.1.1")).status, 404);
-    // Mint a version and count what one more poll costs.
     await store.bumpVersion("tasks");
+    // No stamp from the gate: the route does its own full session check (INCR, session GET, cutoff GET, version GET).
     fake.commands.length = 0;
     const polled = await handleVersionGet("tasks", headers, env, store, limiter, NOW + 100, "1.1.1.1");
     assert.equal(polled.status, 200);
     assert.deepEqual(polled.body, { version: "1" });
-    const used = fake.commands.map((args) => args[0]);
-    // Rate limit INCR, session GET, session-cut GET, version GET. The sign-in gate in front of the route
-    // reads the session again (GET and GET), which is not part of this handler: 6 in total.
-    assert.deepEqual(used, ["INCR", "GET", "GET", "GET"]);
-    assert.equal(used.length + 2, 6);
-    // Rate limit: the 61st request in the window is refused.
+    assert.deepEqual(fake.commands.map((args) => args[0]), ["INCR", "GET", "GET", "GET"]);
+    // With the gate's stamp the route skips the second lookup: INCR and the version GET only.
+    const stamp = await gateStamp(SECRET, id, NOW + 200);
+    fake.commands.length = 0;
+    const stamped = await handleVersionGet("tasks", { ...headers, [GATE_HEADER]: stamp }, env, store, limiter, NOW + 200, "1.1.1.1");
+    assert.equal(stamped.status, 200);
+    assert.deepEqual(fake.commands.map((args) => args[0]), ["INCR", "GET"]);
+    // A stamp does not stand in for a cookie, a wrong stamp falls back to the full check, and a stale stamp is refused.
+    assert.equal((await handleVersionGet("tasks", { [GATE_HEADER]: stamp }, env, store, limiter, NOW + 200, "1.1.1.1")).status, 401);
+    assert.equal((await handleVersionGet("tasks", { ...headers, [GATE_HEADER]: "0".repeat(64) }, env, store, limiter, NOW + 200, "1.1.1.1")).status, 200);
+    fake.commands.length = 0;
+    await handleVersionGet("tasks", { ...headers, [GATE_HEADER]: stamp }, env, store, limiter, NOW + 10 * 60_000, "1.1.1.1");
+    assert.equal(fake.commands.filter((args) => args[0] === "GET").length, 3, "a stamp from ten minutes ago is not trusted: the full session check ran");
+    // A revoked session with a forged stamp is still refused.
+    await store.revokeSession(id, NOW + 300);
+    const forged = await handleVersionGet("tasks", { ...headers, [GATE_HEADER]: "f".repeat(64) }, env, store, limiter, NOW + 400, "1.1.1.1");
+    assert.equal(forged.status, 401);
+    // Rate limit: the third request in a window of two is refused.
     const tight = createLimiter(2);
-    assert.equal((await handleVersionGet("tasks", headers, env, store, tight, NOW, "2.2.2.2")).status, 200);
-    assert.equal((await handleVersionGet("tasks", headers, env, store, tight, NOW, "2.2.2.2")).status, 200);
-    assert.equal((await handleVersionGet("tasks", headers, env, store, tight, NOW, "2.2.2.2")).status, 429);
+    const live = { ...headers };
+    await store.putSession({ id: "b".repeat(64), deviceId: "d2", owner: "joe", createdAt: NOW, expiresAt: NOW + 86_400_000, label: "t" }, NOW);
+    live.cookie = `joehub_session=${seal(SECRET, "b".repeat(64))}`;
+    assert.equal((await handleVersionGet("tasks", live, env, store, tight, NOW, "2.2.2.2")).status, 200);
+    assert.equal((await handleVersionGet("tasks", live, env, store, tight, NOW, "2.2.2.2")).status, 200);
+    assert.equal((await handleVersionGet("tasks", live, env, store, tight, NOW, "2.2.2.2")).status, 429);
+  } finally {
+    fake.stop();
+  }
+});
+
+test("the gate refuses a missing, expired or revoked session, and stamps only a session it checked", async () => {
+  const fake = await startFakeUpstash();
+  try {
+    const env = {
+      NODE_ENV: "production",
+      JOEHUB_SESSION_SECRET: SECRET,
+      JOEHUB_OIDC_ISSUER: "https://issuer.example",
+      JOEHUB_OIDC_CLIENT_ID: "client-test",
+      JOEHUB_OIDC_CLIENT_SECRET: "client-secret-test",
+      JOEHUB_OWNER_EMAIL: "owner@example.com",
+      JOEHUB_OWNER_SUB: "owner-subject",
+      UPSTASH_REDIS_REST_URL: fake.url,
+      UPSTASH_REDIS_REST_TOKEN: fake.token,
+    };
+    const store = createUpstashStore({ url: fake.url, token: fake.token, env });
+    const live = "c".repeat(64);
+    const expired = "d".repeat(64);
+    const revoked = "e".repeat(64);
+    await store.putSession({ id: live, deviceId: "d1", owner: "joe", createdAt: NOW, expiresAt: NOW + 86_400_000, label: "t" }, NOW);
+    await store.putSession({ id: expired, deviceId: "d2", owner: "joe", createdAt: NOW - 90_000_000, expiresAt: NOW - 1000, label: "t" }, NOW - 90_000_000);
+    await store.putSession({ id: revoked, deviceId: "d3", owner: "joe", createdAt: NOW, expiresAt: NOW + 86_400_000, label: "t" }, NOW);
+    await store.revokeSession(revoked, NOW + 1);
+    const ask = (id) =>
+      decide(new Request("http://127.0.0.1/api/tasks/version", { headers: id ? { cookie: `joehub_session=${seal(SECRET, id)}` } : {} }), env, NOW + 5000);
+    const ok = await ask(live);
+    assert.equal(ok.type, "next", JSON.stringify(ok));
+    assert.equal(ok.verified, live);
+    for (const id of [null, expired, revoked]) {
+      const denied = await ask(id);
+      assert.equal(denied.type, "json");
+      assert.equal(denied.status, 401);
+      assert.equal(denied.verified, undefined);
+    }
   } finally {
     fake.stop();
   }
@@ -178,7 +234,6 @@ test("on libSQL the same writes move the same versions, kept in the base store",
     const { store } = createRuntime(
       {
         NODE_ENV: "production",
-        VERCEL_ENV: "production",
         JOEHUB_SESSION_SECRET: SECRET,
         UPSTASH_REDIS_REST_URL: base.url,
         UPSTASH_REDIS_REST_TOKEN: base.token,

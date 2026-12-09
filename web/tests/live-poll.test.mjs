@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPoller, LIVE_POLL_MS, pollInterval } from "../lib/live-poll.mjs";
+import { createPoller, IDLE_STOP_MS, LIVE_POLL_MS, pollInterval } from "../lib/live-poll.mjs";
 import { changedFields, resolveEdit } from "../lib/live-conflict.mjs";
 
 function clock() {
@@ -121,4 +121,62 @@ test("only the fields the person changed are listed", () => {
   const base = { title: "A", notes: "", status: "To do" };
   assert.deepEqual(changedFields(base, { ...base, notes: "x" }), ["notes"]);
   assert.deepEqual(changedFields(base, base), []);
+});
+
+test("the poll stops after 10 minutes with no input, and the next input restarts it with one immediate load", async () => {
+  const c = clock();
+  let time = 0;
+  let runs = 0;
+  let resumes = 0;
+  const poller = createPoller({ run: async () => void runs++, onResume: async () => void resumes++, now: () => time, ...c });
+  assert.equal(IDLE_STOP_MS, 600000);
+  poller.start();
+  // Polls keep going while there is input inside the window.
+  for (let i = 0; i < 20; i += 1) {
+    time += 20000;
+    await c.fire();
+  }
+  assert.equal(runs, 20);
+  poller.touch();
+  assert.equal(resumes, 0, "not idle, so no extra load");
+  // No input: polls run until 10 minutes have passed, then stop and schedule nothing.
+  let before = runs;
+  while (c.count() > 0) {
+    time += 20000;
+    await c.fire();
+  }
+  assert.equal(runs - before, 29, "about 10 minutes of polls, then it stops");
+  assert.equal(poller.state().idle, true);
+  assert.equal(c.count(), 0, "a forgotten tab schedules nothing");
+  // Input wakes it: one immediate load, then polling again.
+  poller.touch();
+  assert.equal(resumes, 1);
+  assert.equal(poller.state().idle, false);
+  assert.equal(c.count(), 1);
+  poller.touch();
+  assert.equal(resumes, 1, "only the first input after an idle stop reloads");
+  before = runs;
+  time += 20000;
+  await c.fire();
+  assert.equal(runs, before + 1);
+});
+
+test("a focus or visibility return restarts the poll without a second load", async () => {
+  const c = clock();
+  let time = 0;
+  let resumes = 0;
+  const poller = createPoller({ run: async () => {}, onResume: async () => void resumes++, now: () => time, ...c });
+  poller.start();
+  time = IDLE_STOP_MS + 1;
+  await c.fire();
+  assert.equal(poller.state().idle, true);
+  poller.touch({ resume: false });
+  assert.equal(resumes, 0, "the page's own focus handler reloads");
+  assert.equal(c.count(), 1);
+});
+
+test("the hook listens for pointer, key, touch and scroll input", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../lib/use-live-poll.ts", import.meta.url), "utf8");
+  for (const name of ["pointerdown", "keydown", "touchstart", "scroll"]) assert.match(source, new RegExp(`"${name}"`));
 });

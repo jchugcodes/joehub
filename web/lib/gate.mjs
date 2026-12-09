@@ -9,12 +9,15 @@ export const SIGNIN_PATH = "/signin";
 const PUBLIC = new Set(["/api/health", "/api/auth/login", "/api/auth/callback", "/api/session/login", SIGNIN_PATH]);
 
 let upstash;
+let upstashKey = "";
 
 function storeFor(env) {
   const prefix = readKeyPrefix(env);
   if (!prefix.ok) return null;
   if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) return null;
-  if (!upstash) {
+  const key = `${env.UPSTASH_REDIS_REST_URL}|${env.UPSTASH_REDIS_REST_TOKEN}|${prefix.prefix}`;
+  if (!upstash || key !== upstashKey) {
+    upstashKey = key;
     upstash = createUpstashStore({
       url: env.UPSTASH_REDIS_REST_URL,
       token: env.UPSTASH_REDIS_REST_TOKEN,
@@ -67,14 +70,14 @@ export async function decide(request, env, now) {
   try {
     const session = await store.getSession(sessionId, now);
     if (!session) return denied(url);
-    if (!shouldRenew(session, now)) return { type: "next" };
+    if (!shouldRenew(session, now)) return { type: "next", verified: sessionId };
     try {
       await store.putSession(renewed(session, now), now);
     } catch {
       // A failed renewal leaves the session as it was. The next request tries again.
-      return { type: "next" };
+      return { type: "next", verified: sessionId };
     }
-    return { type: "next", refresh: cookie };
+    return { type: "next", refresh: cookie, verified: sessionId };
   } catch (error) {
     if (error instanceof StoreError || error) return unavailable(pathname);
     return unavailable(pathname);

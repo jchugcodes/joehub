@@ -247,6 +247,10 @@ export default function GroceryPage() {
   useLivePoll(() => {
     if (downRef.current || savingRef.current || togglingRef.current > 0) return undefined;
     return pollIfChanged(watch, (version: string) => load(true, version));
+  }, true, () => {
+    // Back from an idle stop: one full load, under the same conditions as a poll.
+    if (downRef.current || savingRef.current || togglingRef.current > 0) return undefined;
+    return load(true);
   });
 
   function keepMine() {

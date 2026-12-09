@@ -7,6 +7,7 @@ import { setAsideSnapshot } from "./set-asides.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
 import { productionNav } from "./live-pages.mjs";
+import { GATE_HEADER, gateVerified } from "./gate-stamp.mjs";
 import {
   COOKIE_NAME,
   listDevices,
@@ -300,10 +301,18 @@ export async function handleTasksPost(body, headers, env, store, limiter, now, i
 export const VERSION_AREAS = new Set(["tasks", "grocery", "jobs"]);
 export async function handleVersionGet(area, headers, env, store, limiter, now, ip) {
   if (!VERSION_AREAS.has(area)) return { status: 404, body: { detail: "Not found" } };
-  const gate = await requireTasks(headers, env, store, limiter, now, ip);
-  if (gate.blocked) return gate.blocked;
-  if (gate.result) return gate.result;
+  const blocked = await limited(limiter, ip, now);
+  if (blocked) return blocked;
   try {
+    // The sign-in gate already looked this session up. If it stamped the request, use that instead of a second lookup.
+    const cookie = readCookie(headers);
+    const secret = String(env.JOEHUB_SESSION_SECRET || "").trim();
+    const sessionId = cookie ? openCookie(secret, cookie) : null;
+    const stamp = typeof headers.get === "function" ? headers.get(GATE_HEADER) : headers[GATE_HEADER];
+    if (!(sessionId && (await gateVerified(secret, sessionId, stamp, now)))) {
+      const session = await resolveStored(cookie, env, store, now);
+      if (!session) return { status: 401, body: { detail: "authentication required" } };
+    }
     if (!store || typeof store.getVersion !== "function") return { status: 503, body: { detail: "unavailable" } };
     return { status: 200, body: { version: await store.getVersion(area) } };
   } catch {

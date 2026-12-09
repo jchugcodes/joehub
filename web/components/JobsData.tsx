@@ -129,7 +129,7 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     void load();
   }, [load]);
 
-  useLivePoll(() => (busy.current ? undefined : pollIfChanged(watch, (version: string) => load(true, version))), live);
+  useLivePoll(() => (busy.current ? undefined : pollIfChanged(watch, (version: string) => load(true, version))), live, () => (busy.current ? undefined : load(true)));
 
   // Back on the tab: read at once rather than waiting for the next tick.
   useEffect(() => {
