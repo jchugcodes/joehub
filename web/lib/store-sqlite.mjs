@@ -615,7 +615,7 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
     async patchJob(id, raw, now = Date.now()) {
       const row = await one("SELECT body FROM jobs_docs WHERE web_id = ?", [String(id)]);
       const result = patchJob(row ? [parse(String(row.body))] : [], id, raw, now);
-      if (result.status === 200) await run("UPDATE jobs_docs SET body = ? WHERE web_id = ?", [JSON.stringify(result.job), result.job.id]);
+      if (result.status === 200 && !result.unchanged) await run("UPDATE jobs_docs SET body = ? WHERE web_id = ?", [JSON.stringify(result.job), result.job.id]);
       return { status: result.status, body: result.body };
     },
     async ingestRoles(drafts, source, now = Date.now()) {

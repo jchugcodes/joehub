@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { MAX_EVENT_NOTES } from "../lib/jobs.mjs";
 import { DeleteRow } from "./FieldGroup";
 import type { Job, JobEvent } from "./JobsData";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
@@ -243,7 +244,7 @@ export function ExtraSheet({ job, extras, wide }: { job: Job; extras: Extras; wi
     extras.setError("");
   };
   const title = sheet.kind === "notes" ? "Interview notes" : sheet.kind === "event" ? "Add event" : sheet.kind === "contact" ? (contact ? "Edit contact" : "Add contact") : message ? "Edit message" : "Add message";
-  const canSave = !extras.saving && (sheet.kind === "notes" ? Boolean(noted) : sheet.kind === "event" ? note.trim() !== "" : sheet.kind === "contact" ? name.trim() !== "" : text.trim() !== "");
+  const canSave = !extras.saving && (sheet.kind === "notes" ? Boolean(noted) && notes.trim() !== (noted?.notes || "") : sheet.kind === "event" ? note.trim() !== "" : sheet.kind === "contact" ? name.trim() !== "" : text.trim() !== "");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -293,7 +294,7 @@ export function ExtraSheet({ job, extras, wide }: { job: Job; extras: Extras; wi
                   data-autofocus=""
                   value={notes}
                   onChange={touch(setNotes)}
-                  maxLength={4000}
+                  maxLength={MAX_EVENT_NOTES}
                   rows={10}
                   placeholder={"Prep\nQuestions to ask\nFeedback\nNext steps"}
                   className={AREA}
@@ -374,7 +375,7 @@ export function ExtraSheet({ job, extras, wide }: { job: Job; extras: Extras; wi
 }
 
 /** The confirm dialog for deleting an event, a contact or a message. Cancel changes nothing. */
-export function ExtraConfirm({ extras }: { extras: Extras }) {
+export function ExtraConfirm({ extras, job }: { extras: Extras; job?: Job | null }) {
   const pending = extras.pending;
   if (!pending) return null;
   const copy = {
@@ -382,6 +383,8 @@ export function ExtraConfirm({ extras }: { extras: Extras }) {
     contact: { title: "Delete this contact?", detail: "Their messages stay, without a name.", op: "deleteContact", key: "contactId" },
     message: { title: "Delete this message?", detail: "It is removed for good. The history keeps its line.", op: "deleteMessage", key: "messageId" },
   }[pending.kind];
+  const lost = pending.kind === "event" && (job?.events || []).some((item) => item.id === pending.id && item.notes);
+  if (lost) copy.detail = "It is removed from the history for good, and its notes go with it.";
   return (
     <ConfirmDialog
       title={copy.title}

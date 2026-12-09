@@ -297,3 +297,38 @@ test("IA: through the route a note saves, a long one is a 400, and a failed writ
     await fake.stop();
   }
 });
+
+test("IA: saving the same notes changes nothing and writes nothing; another job's event id is a 400; length counts UTF-16 units like the box", async () => {
+  const made = fresh();
+  const added = ok(patchJob(made.jobs, made.body.id, { op: "addEvent", date: "2026-12-05", note: "Phone screen" }, NOW + 1));
+  const eventId = added.body.events.find((e) => e.kind === "manual").id;
+  const saved = ok(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "Ask about scope" }, NOW + 2));
+  const same = ok(patchJob(saved.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "  Ask about scope \n" }, NOW + 3));
+  assert.equal(same.jobs, saved.jobs, "list untouched");
+  assert.equal(same.unchanged, true);
+  assert.equal(same.body.updatedAt, saved.body.updatedAt, "updatedAt not bumped");
+  const none = ok(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "" }, NOW + 3));
+  assert.equal(none.unchanged, true, "empty over nothing is no change either");
+  // An event id from another job is not found here.
+  const other = createJob(saved.jobs, { company: "Contoso (example)", title: "Buyer" }, NOW + 4, "other001");
+  const foreign = patchJob(other.jobs, other.body.id, { op: "editEventNotes", eventId, notes: "x" }, NOW + 5);
+  refused(foreign, "eventId");
+  assert.equal(foreign.jobs, other.jobs);
+  // 4000 UTF-16 units: 2000 emoji (two units each) fit, 2001 do not.
+  ok(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "\u{1F600}".repeat(2000) }, NOW + 6));
+  refused(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "\u{1F600}".repeat(2001) }, NOW + 6), "notes");
+
+  const fake = await startFakeUpstash();
+  try {
+    const store = createUpstashStore({ url: fake.url, token: fake.token, env: { VERCEL_ENV: "preview" } });
+    const job = await store.createJob(ROLE, NOW);
+    const ev = (await store.patchJob(job.body.id, { op: "addEvent", date: "2026-12-05", note: "Onsite" }, NOW + 1)).body.events.find((e) => e.kind === "manual").id;
+    await store.patchJob(job.body.id, { op: "editEventNotes", eventId: ev, notes: "Prep" }, NOW + 2);
+    const sets = fake.counts.set;
+    const again = await store.patchJob(job.body.id, { op: "editEventNotes", eventId: ev, notes: "Prep " }, NOW + 3);
+    assert.equal(again.status, 200);
+    assert.equal(fake.counts.set, sets, "no SET for an unchanged save");
+  } finally {
+    await fake.stop();
+  }
+});

@@ -212,6 +212,8 @@ function applyOp(job, body, now) {
     if (typeof body.notes !== "string") return fail("The notes must be text.", "notes");
     const notes = body.notes.trim();
     if (notes.length > MAX_EVENT_NOTES) return fail(`Notes are too long. Keep them to ${MAX_EVENT_NOTES} characters or fewer.`, "notes");
+    // Same notes as stored: nothing to save, so no write and no updatedAt bump.
+    if (notes === (events.find((item) => item.id === found.id).notes || "")) return { ok: true, job, unchanged: true };
     // Empty clears the notes; the key is dropped so an event with no notes looks the same as an old one.
     const next = events.map((item) => {
       if (item.id !== found.id) return item;
@@ -305,6 +307,7 @@ export function patchJob(list, id, body, now = Date.now()) {
   if (body && typeof body === "object" && !Array.isArray(body) && body.op !== undefined) {
     const applied = applyOp(current[index], body, now);
     if (!applied.ok) return { status: 400, body: { detail: applied.detail, field: applied.field }, jobs: current };
+    if (applied.unchanged) return { status: 200, body: current[index], jobs: current, unchanged: true };
     const done = { ...applied.job, updatedAt: now };
     const list = current.slice();
     list[index] = done;
