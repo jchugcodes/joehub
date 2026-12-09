@@ -37,7 +37,6 @@ async function boot() {
       LANG: "C.UTF-8",
       NODE_ENV: "development",
       JOEHUB_DEV_AUTH: "1",
-      NEXT_PUBLIC_LIVE_POLL_MS: "1500",
       JOEHUB_SESSION_SECRET: "grocery-browser-secret-value",
     },
   });
@@ -229,6 +228,7 @@ test("grocery picks up a new item without a refresh and keeps an unsaved edit", 
   const item = await add("Sample oats");
   const page = await openPage(cookie);
   const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
   try {
     for (const width of [390, 1280]) {
       await gotoGrocery(send, width);
@@ -277,6 +277,7 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
   const item = await made.json();
   const page = await openPage(cookie);
   const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
   try {
     await gotoGrocery(send, 390);
     await waitFor(send, onPage("Sample jam"), "seed");

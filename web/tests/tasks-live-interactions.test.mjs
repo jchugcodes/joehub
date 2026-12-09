@@ -38,7 +38,6 @@ async function boot() {
       LANG: "C.UTF-8",
       NODE_ENV: "development",
       JOEHUB_DEV_AUTH: "1",
-      NEXT_PUBLIC_LIVE_POLL_MS: "1500",
       JOEHUB_SESSION_SECRET: "tasks-edit-browser-secret",
       JOEHUB_SCREENSHOTS: "1",
     },
@@ -223,6 +222,7 @@ test("a task a bot adds appears without a refresh, and an open sheet stays open"
   await post(cookie, "Sort the sample receipts", "live-1");
   const page = await openPage(cookie);
   const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
   try {
     await gotoTasks(send, 390);
     await waitFor(send, onPage("Sort the sample receipts"), "seed");
@@ -247,6 +247,7 @@ test("a change elsewhere never overwrites an unsaved edit, at phone and desktop 
   const task = await post(cookie, "Fold the sample towels", "live-c1");
   const page = await openPage(cookie);
   const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
   try {
     for (const width of [390, 1280]) {
       await gotoTasks(send, width);
@@ -288,6 +289,7 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
   const task = await post(cookie, "Wash the sample jars", "live-g1");
   const page = await openPage(cookie);
   const { send } = page;
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 1500" });
   try {
     await gotoTasks(send, 390);
     await waitFor(send, onPage("Wash the sample jars"), "seed");

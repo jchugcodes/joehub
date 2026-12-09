@@ -7,8 +7,8 @@
 export const LIVE_POLL_MS = 20000;
 const MIN_MS = 1000;
 
-/** The interval: NEXT_PUBLIC_LIVE_POLL_MS when set (tests use a short one), else 20 seconds. */
-export function pollInterval(raw = process.env.NEXT_PUBLIC_LIVE_POLL_MS) {
+/** The interval: window.__joehubPollMs when set (browser tests use a short one), else 20 seconds. */
+export function pollInterval(raw = globalThis.__joehubPollMs) {
   const value = Number(raw);
   return Number.isFinite(value) && value >= MIN_MS ? Math.round(value) : LIVE_POLL_MS;
 }
