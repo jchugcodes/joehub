@@ -273,7 +273,7 @@ export function JobDetail({ id }: { id: string }) {
       </div>
       {!wide && editorOpen ? <JobEditor state={state} wide={false} /> : null}
       {!wide && job && extraOpen ? <ExtraSheet key={`${extras.sheet?.kind}-${extras.sheet && "id" in extras.sheet ? extras.sheet.id : ""}`} job={job} extras={extras} wide={false} /> : null}
-      <ExtraConfirm extras={extras} />
+      <ExtraConfirm extras={extras} job={job} />
     </div>
   );
 }

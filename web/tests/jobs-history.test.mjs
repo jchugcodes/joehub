@@ -237,3 +237,98 @@ test("the route takes the ops, names the field in a 400, and works in production
   const live = await handleJobPatch(id, { op: "addEvent", date: "2026-12-01", note: "x" }, headers, { ...env, VERCEL_ENV: "production" }, runtime.store, limiter, NOW + 1, ip);
   assert.equal(live.status, 200);
 });
+
+// IA: interview notes on an event.
+test("IA: notes save on a manual or stage event, clear when emptied, and old events read cleanly", () => {
+  const made = fresh();
+  const staged = ok(patchJob(made.jobs, made.body.id, { stage: "interviewing" }, NOW + 1));
+  const added = ok(patchJob(staged.jobs, made.body.id, { op: "addEvent", date: "2026-12-05", note: "Phone screen" }, NOW + 2));
+  const manual = added.body.events.find((e) => e.kind === "manual");
+  const stage = added.body.events.find((e) => e.kind === "stage");
+  assert.equal(manual.notes, undefined, "an event with no notes has no notes key");
+  const saved = ok(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId: manual.id, notes: "  Prep: team size\nAsk: roadmap  " }, NOW + 3));
+  assert.equal(saved.body.events.find((e) => e.id === manual.id).notes, "Prep: team size\nAsk: roadmap");
+  assert.equal(saved.body.events.length, added.body.events.length, "no event added or lost");
+  const onStage = ok(patchJob(saved.jobs, made.body.id, { op: "editEventNotes", eventId: stage.id, notes: "Next: send portfolio" }, NOW + 4));
+  assert.equal(onStage.body.events.find((e) => e.id === stage.id).notes, "Next: send portfolio");
+  const cleared = ok(patchJob(onStage.jobs, made.body.id, { op: "editEventNotes", eventId: manual.id, notes: "   " }, NOW + 5));
+  assert.equal("notes" in cleared.body.events.find((e) => e.id === manual.id), false);
+  // A full edit keeps notes.
+  const edited = ok(patchJob(onStage.jobs, made.body.id, { title: "Senior Analyst" }, NOW + 6));
+  assert.equal(edited.body.events.find((e) => e.id === manual.id).notes, "Prep: team size\nAsk: roadmap");
+});
+
+test("IA: a too-long note, a bad type, a missing event and a recorded kind are refused and change nothing", () => {
+  const made = fresh();
+  const added = ok(patchJob(made.jobs, made.body.id, { op: "addEvent", date: "2026-12-05", note: "Onsite" }, NOW + 1));
+  const manual = added.body.events.find((e) => e.kind === "manual");
+  const created = added.body.events.find((e) => e.kind === "created");
+  const edit = (body) => patchJob(added.jobs, made.body.id, { op: "editEventNotes", ...body }, NOW + 2);
+  const long = edit({ eventId: manual.id, notes: "n".repeat(4001) });
+  refused(long, "notes");
+  assert.match(long.body.detail, /4000 characters/);
+  assert.equal(long.jobs, added.jobs, "list unchanged");
+  ok(edit({ eventId: manual.id, notes: "n".repeat(4000) }));
+  refused(edit({ eventId: manual.id, notes: 5 }), "notes");
+  refused(edit({ eventId: "ev-missing", notes: "x" }), "eventId");
+  refused(edit({ eventId: created.id, notes: "x" }), "eventId");
+});
+
+test("IA: through the route a note saves, a long one is a 400, and a failed write leaves the stored value alone", async () => {
+  const fake = await startFakeUpstash();
+  try {
+    const store = createUpstashStore({ url: fake.url, token: fake.token, env: { VERCEL_ENV: "preview" } });
+    const made = await store.createJob(ROLE, NOW);
+    const id = made.body.id;
+    const added = await store.patchJob(id, { op: "addEvent", date: "2026-12-05", note: "Phone screen" }, NOW + 1);
+    const eventId = added.body.events.find((e) => e.kind === "manual").id;
+    const saved = await store.patchJob(id, { op: "editEventNotes", eventId, notes: "Ask about the team" }, NOW + 2);
+    assert.equal(saved.status, 200);
+    const stored = () => store.listJobs().then((r) => r.jobs.find((j) => j.id === id).events.find((e) => e.id === eventId).notes);
+    assert.equal(await stored(), "Ask about the team");
+    const tooLong = await store.patchJob(id, { op: "editEventNotes", eventId, notes: "n".repeat(4001) }, NOW + 3);
+    assert.deepEqual([tooLong.status, tooLong.body.field], [400, "notes"]);
+    assert.equal(await stored(), "Ask about the team");
+    fake.failSetsAt(fake.counts.set);
+    await assert.rejects(store.patchJob(id, { op: "editEventNotes", eventId, notes: "changed" }, NOW + 4));
+    fake.failSetsAt(null);
+    assert.equal(await stored(), "Ask about the team", "a failed save changes nothing");
+  } finally {
+    await fake.stop();
+  }
+});
+
+test("IA: saving the same notes changes nothing and writes nothing; another job's event id is a 400; length counts UTF-16 units like the box", async () => {
+  const made = fresh();
+  const added = ok(patchJob(made.jobs, made.body.id, { op: "addEvent", date: "2026-12-05", note: "Phone screen" }, NOW + 1));
+  const eventId = added.body.events.find((e) => e.kind === "manual").id;
+  const saved = ok(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "Ask about scope" }, NOW + 2));
+  const same = ok(patchJob(saved.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "  Ask about scope \n" }, NOW + 3));
+  assert.equal(same.jobs, saved.jobs, "list untouched");
+  assert.equal(same.unchanged, true);
+  assert.equal(same.body.updatedAt, saved.body.updatedAt, "updatedAt not bumped");
+  const none = ok(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "" }, NOW + 3));
+  assert.equal(none.unchanged, true, "empty over nothing is no change either");
+  // An event id from another job is not found here.
+  const other = createJob(saved.jobs, { company: "Contoso (example)", title: "Buyer" }, NOW + 4, "other001");
+  const foreign = patchJob(other.jobs, other.body.id, { op: "editEventNotes", eventId, notes: "x" }, NOW + 5);
+  refused(foreign, "eventId");
+  assert.equal(foreign.jobs, other.jobs);
+  // 4000 UTF-16 units: 2000 emoji (two units each) fit, 2001 do not.
+  ok(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "\u{1F600}".repeat(2000) }, NOW + 6));
+  refused(patchJob(added.jobs, made.body.id, { op: "editEventNotes", eventId, notes: "\u{1F600}".repeat(2001) }, NOW + 6), "notes");
+
+  const fake = await startFakeUpstash();
+  try {
+    const store = createUpstashStore({ url: fake.url, token: fake.token, env: { VERCEL_ENV: "preview" } });
+    const job = await store.createJob(ROLE, NOW);
+    const ev = (await store.patchJob(job.body.id, { op: "addEvent", date: "2026-12-05", note: "Onsite" }, NOW + 1)).body.events.find((e) => e.kind === "manual").id;
+    await store.patchJob(job.body.id, { op: "editEventNotes", eventId: ev, notes: "Prep" }, NOW + 2);
+    const sets = fake.counts.set;
+    const again = await store.patchJob(job.body.id, { op: "editEventNotes", eventId: ev, notes: "Prep " }, NOW + 3);
+    assert.equal(again.status, 200);
+    assert.equal(fake.counts.set, sets, "no SET for an unchanged save");
+  } finally {
+    await fake.stop();
+  }
+});

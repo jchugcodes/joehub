@@ -1083,7 +1083,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     async patchJob(id, body, now = Date.now()) {
       const existing = (await readJson(k("joehub:jobs:list"))) || [];
       const result = patchJob(existing, id, body, now);
-      if (result.status === 200) await command(["SET", k("joehub:jobs:list"), JSON.stringify(result.jobs)]);
+      if (result.status === 200 && !result.unchanged) await command(["SET", k("joehub:jobs:list"), JSON.stringify(result.jobs)]);
       return { status: result.status, body: result.body };
     },
     async ingestRoles(drafts, source, now = Date.now()) {
