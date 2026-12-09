@@ -175,18 +175,18 @@ export default function GroceryPage() {
 
   const load = useCallback(async (quiet = false, known?: string | null) => {
     const gen = ++loadGen.current;
-    // The version is read before the list, so the list is at least as new as the number it is filed under.
-    const versionRead = known !== undefined ? Promise.resolve(known) : watch.read();
     const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
+      // Read the version first and wait for it, so the list is at least as new as the number it is filed under.
+      const v = known !== undefined ? known : await watch.read();
       const response = await fetch("/api/grocery", { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
       const body = (await response.json()) as unknown;
       if (!Array.isArray(body)) throw new Error("grocery");
       if (gen !== loadGen.current) return;
       const next = body as GroceryItem[];
-      watch.mark(await versionRead);
+      watch.mark(v);
       const at = Date.now();
       await writeCache(next, at);
       setItems(next);

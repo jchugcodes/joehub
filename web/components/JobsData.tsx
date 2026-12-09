@@ -110,14 +110,15 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
 
   const load = useCallback(async (quiet = false, known?: string | null) => {
     const mine = ++gen.current;
-    const versionRead = known !== undefined ? Promise.resolve(known) : watch.read();
     if (!quiet) setFailed(false);
     try {
+      // Read the version first and wait for it, so the list is at least as new as the number it is filed under.
+      const v = known !== undefined ? known : await watch.read();
       const response = await fetch("/api/jobs", { cache: "no-store" });
       if (!response.ok) throw new Error("load");
       const body = (await response.json()) as { jobs: Job[] };
       if (mine !== gen.current) return;
-      watch.mark(await versionRead);
+      watch.mark(v);
       setJobs(newestFirst(body.jobs));
     } catch {
       if (mine !== gen.current || quiet) return;

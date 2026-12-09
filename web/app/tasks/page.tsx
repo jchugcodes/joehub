@@ -264,12 +264,12 @@ export default function TasksPage() {
 
   const load = useCallback(async (quiet = false, known?: string | null) => {
     const gen = ++loadGen.current;
-    // The version is read before the list, so the list is at least as new as the number it is filed under.
-    const versionRead = known !== undefined ? Promise.resolve(known) : watch.read();
     const q = queryRef.current.trim();
     const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
+      // Read the version first and wait for it, so the list is at least as new as the number it is filed under.
+      const v = known !== undefined ? known : await watch.read();
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (asOf) params.set("asOf", asOf);
@@ -279,7 +279,7 @@ export default function TasksPage() {
       if (!Array.isArray(body)) throw new Error("tasks");
       if (gen !== loadGen.current) return;
       const next = body as Task[];
-      watch.mark(await versionRead);
+      watch.mark(v);
       const at = Date.now();
       if (!q) writeCache(next, at);
       setTasks(next);

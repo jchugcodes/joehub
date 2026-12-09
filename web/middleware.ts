@@ -1,21 +1,11 @@
 import { NextResponse } from "next/server";
 import { decide } from "./lib/gate.mjs";
 import { SESSION_COOKIE_OPTIONS } from "./lib/session-ttl.mjs";
-import { GATE_HEADER, gateStamp } from "./lib/gate-stamp.mjs";
-import { readAuthConfig } from "./lib/auth-config.mjs";
 
 export async function middleware(request: Request) {
-  const now = Date.now();
-  const decision = await decide(request, process.env, now);
+  const decision = await decide(request, process.env, Date.now());
   if (decision.type === "next") {
-    // Never trust a gate stamp from a client. Only a session this gate just checked gets one, for the routes that accept it.
-    const forwarded = new Headers(request.headers);
-    forwarded.delete(GATE_HEADER);
-    if ("verified" in decision && typeof decision.verified === "string" && decision.verified) {
-      const config = readAuthConfig(process.env);
-      if (config.ok) forwarded.set(GATE_HEADER, await gateStamp(config.secret, decision.verified, now));
-    }
-    const response = NextResponse.next({ request: { headers: forwarded } });
+    const response = NextResponse.next();
     // Use pushes the sign-in forward, so a phone that opens joehub now and then stays signed in.
     if ("refresh" in decision && typeof decision.refresh === "string" && decision.refresh) {
       response.cookies.set("joehub_session", decision.refresh, { ...SESSION_COOKIE_OPTIONS, sameSite: "lax" });
