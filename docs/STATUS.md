@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 8, 2026
+Last updated: Dec 9, 2026
 
 ## Where things stand
 
@@ -19,7 +19,7 @@ Last updated: Dec 8, 2026
 
 Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
 
-Batch 10 approved Dec 9: 1) Jobs live in production (#122, Dec 9); 2) next: Scout's write path for found roles (ingest like Archer's) plus JB review (interested, pass, save); 3) then the Journal composer that saves, still hidden. The Turso cutover still needs Joe to create the database.
+Batch 10 approved Dec 9: 1) Jobs live in production (#122, Dec 9); 2) in review: roles not bot names (BR, docs/BOTS.md) and the Scout inbox (JB, closes JE): found roles post to POST /api/ingest/roles with a role-finder token and Joe decides in Jobs, Inbox (needs the Turso database before Scout can write); 3) then the Journal composer that saves, still hidden. The Turso cutover still needs Joe to create the database.
 
 Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as done; FK merged into FO as one Finance polish pass. Order after batch 10: batch 11 TG, GG, TI; batch 12 TH, GF (live bot updates), Finance polish (FO+FK); batch 13 LC, IA (lighter: interview notes in history). Jobs refined Dec 9: JA merged into JB as the Scout inbox; IB moved to Later. New story BR (Dec 9): bots write by role, not name; built with JB.
 

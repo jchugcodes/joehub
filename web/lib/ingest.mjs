@@ -3,6 +3,7 @@ import { createClient } from "@libsql/client";
 import { readAreaBackends } from "./backend.mjs";
 import { readLibsqlConfig } from "./libsql-config.mjs";
 import { parseInvestmentsPayload } from "./investments.mjs";
+import { parseFoundRoles } from "./jobs.mjs";
 import { isCalendarDate } from "./tasks.mjs";
 import { readSourceId } from "./source-id.mjs";
 import { createSqliteStore } from "./store-sqlite.mjs";
@@ -19,14 +20,26 @@ export const INVESTMENTS_BODY_LIMIT = 128 * 1024;
 export const INGEST_RATE_LIMIT = 60;
 export const INGEST_RATE_WINDOW_MS = 60 * 1000;
 
-// Tasks is not a box table, so table_registry and delegations do not name it.
-// Delegations bind a human principal to an owner. This slice allows one owner. Archer is a plain bot principal:
-// the principals table only lets Ledger, Scout and Cato be owners, and a bot row needs no migration.
+// BR: write access is by role, not bot name. A token is made for a role and carries a display name; the hub shows that name.
+// Each entity names the one role that may write it. Tasks is not a box table, so table_registry does not name it.
 export const INGEST_ENTITIES = {
-  tasks: { owners: ["Cato"] },
-  // Archer replaces the whole investments snapshot. Whole-value replace is its own duplicate protection, so no Idempotency-Key.
-  investments: { owners: [], bots: ["Archer"] },
+  tasks: { role: "task-writer" },
+  // The investments snapshot is replaced whole, which is its own duplicate protection, so no Idempotency-Key.
+  investments: { role: "investments-feed" },
+  // Found roles for the Jobs inbox. A repeat listing is skipped, so no Idempotency-Key either.
+  roles: { role: "role-finder" },
 };
+
+export const INGEST_ROLES = Object.values(INGEST_ENTITIES).map((spec) => spec.role);
+
+// Tokens made before roles existed have no role stored. Their principal maps to one here, so no data changes and no
+// token is reissued. A stored role (including "" for a revoked principal) always wins over this map.
+const LEGACY_ROLES = { Cato: "task-writer", Archer: "investments-feed" };
+
+export function principalRole(row) {
+  if (row.role != null) return String(row.role);
+  return LEGACY_ROLES[String(row.name)] || "";
+}
 
 export function tokenDigest(token) {
   return createHash("sha256").update(String(token), "utf8").digest("hex");
@@ -103,9 +116,7 @@ function idempotencyKey(headers) {
 function allowed(entity, principal) {
   if (typeof entity !== "string" || !ENTITY_PATTERN.test(entity)) return false;
   const spec = INGEST_ENTITIES[entity];
-  if (!spec) return false;
-  if (principal.kind === "bot") return (spec.bots || []).includes(principal.name);
-  return principal.kind === "owner" && spec.owners.includes(principal.ownerName);
+  return Boolean(spec) && Boolean(principal.role) && principal.role === spec.role;
 }
 
 function retryAfterSeconds(now, windowMs) {
@@ -128,7 +139,9 @@ async function authenticate(client, headers) {
   if (!presented) return null;
   const digest = tokenDigest(presented);
   const found = await client.execute({
-    sql: "SELECT id, name, kind, owner_name, token_sha256 FROM principals WHERE token_sha256 = ?",
+    sql: `SELECT p.id, p.name, p.kind, p.owner_name, p.token_sha256, r.role, r.display_name
+          FROM principals p LEFT JOIN principal_roles r ON r.principal_id = p.id
+          WHERE p.token_sha256 = ?`,
     args: [digest],
   });
   const row = found.rows[0];
@@ -140,6 +153,8 @@ async function authenticate(client, headers) {
     name: String(row.name),
     kind: String(row.kind),
     ownerName: row.owner_name == null ? "" : String(row.owner_name),
+    role: principalRole(row),
+    displayName: row.display_name ? String(row.display_name) : String(row.name),
   };
 }
 
@@ -266,6 +281,25 @@ async function saveInvestments(input) {
   return { status: 200, body: { saved: true, asOf: result.snapshot.asOf } };
 }
 
+// JB: found roles go through the app's jobs store, whichever backend it is on. The display name on the token is the source.
+async function saveRoles(input, principal) {
+  const raw = input.rawBody;
+  if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > INVESTMENTS_BODY_LIMIT) return { status: 400, body: { fields: ["body"] } };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { status: 400, body: { fields: ["body"] } };
+  }
+  const result = parseFoundRoles(parsed);
+  if (!result.ok) return { status: 400, body: { fields: result.fields } };
+  const store = input.store || (await import("./store.mjs")).store;
+  if (!store || typeof store.ingestRoles !== "function") return { status: 503, body: { detail: "unavailable" } };
+  const saved = await store.ingestRoles(result.roles, { role: principal.role, name: principal.displayName }, typeof input.now === "number" ? input.now : Date.now());
+  if (!saved || saved.status !== 200) return { status: 503, body: { detail: "unavailable" } };
+  return { status: 200, body: saved.body };
+}
+
 async function ingestWithClient(client, input, env) {
   const headers = input.headers instanceof Headers ? input.headers : new Headers(input.headers || {});
   const now = typeof input.now === "number" ? input.now : Date.now();
@@ -279,6 +313,7 @@ async function ingestWithClient(client, input, env) {
   }
   if (!allowed(input.entity, principal)) return { status: 403, body: { detail: "not allowed" } };
   if (input.entity === "investments") return saveInvestments(input);
+  if (input.entity === "roles") return saveRoles(input, principal);
   const key = idempotencyKey(headers);
   if (!key) return { status: 400, body: { fields: ["Idempotency-Key"] } };
   const payload = parsePayload(input.rawBody);
@@ -318,7 +353,7 @@ export async function handleIngest(input = {}) {
   } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
-  if (input.entity !== "investments" && areas.tasks !== "sqlite") return { status: 503, body: { detail: "ingest not enabled" } };
+  if (input.entity === "tasks" && areas.tasks !== "sqlite") return { status: 503, body: { detail: "ingest not enabled" } };
   const opened = input.client ? null : await openClient(env);
   const client = input.client || opened;
   if (!client) return { status: 503, body: { detail: "unavailable" } };

@@ -9,6 +9,8 @@
  * libSQL share one set of rules. A failed or invalid write returns the list unchanged.
  */
 
+import { detroitCalendarDate } from "./detroit-date.mjs";
+
 export const JOB_STAGES = ["saved", "applied", "interviewing", "offer"];
 export const JOB_OUTCOMES = ["accepted", "declined", "rejected", "withdrawn"];
 
@@ -18,6 +20,11 @@ export const MAX_BLOCKERS = 10;
 export const MAX_EVENTS = 200;
 export const MAX_CONTACTS = 30;
 export const MAX_MESSAGES = 200;
+
+export const REVIEW_STATUSES = ["new", "interested", "pass", "save"];
+export const MAX_FOUND_PER_POST = 50;
+const FOUND_FIELDS = new Set(["company", "title", "location", "link", "description", "pay", "arrangement", "fit", "notes"]);
+const REVIEW_LABEL = { new: "Back to review", interested: "Marked interested", pass: "Passed", save: "Saved for later" };
 
 const JOB_ID = /^job-[A-Za-z0-9._:-]{1,70}$/;
 const NOT_HERE = { detail: "That job is not here." };
@@ -128,6 +135,18 @@ function readDay(value, field, now) {
   return { ok: true, day };
 }
 
+/** A snooze date: a real YYYY-MM-DD after today in America/Detroit, within a year. */
+function readFutureDay(value, field, now) {
+  if (typeof value !== "string" || !DAY.test(value.trim())) return fail("Enter a date as YYYY-MM-DD.", field);
+  const day = value.trim();
+  const parsed = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return fail("Enter a real date.", field);
+  const today = detroitCalendarDate(now);
+  if (day <= today) return fail("Pick a day after today.", field);
+  if (parsed.getTime() - new Date(`${today}T00:00:00Z`).getTime() > 366 * 86400000) return fail("Pick a day within a year.", field);
+  return { ok: true, day };
+}
+
 function readLine(value, field, label, max, required) {
   if (value != null && typeof value !== "string") return fail(`${label} must be text.`, field);
   const clean = (value || "").trim();
@@ -227,6 +246,21 @@ function applyOp(job, body, now) {
     if (!found.ok) return found;
     return { ok: true, job: { ...job, messages: messages.filter((item) => item.id !== found.id) } };
   }
+  // JB: Joe's decision on a found role or a blocked job. It only records a note on the job; nothing is sent or applied.
+  if (op === "review") {
+    if (!REVIEW_STATUSES.includes(body.status)) return fail("Choose interested, pass or save.", "status");
+    const { snoozeUntil, ...rest } = job;
+    return { ok: true, job: { ...rest, review: body.status, events: withEvents(job, [{ kind: "review", text: REVIEW_LABEL[body.status] }], now) } };
+  }
+  if (op === "snooze") {
+    if (body.until == null || body.until === "") {
+      const { snoozeUntil, ...rest } = job;
+      return { ok: true, job: rest };
+    }
+    const until = readFutureDay(body.until, "until", now);
+    if (!until.ok) return until;
+    return { ok: true, job: { ...job, snoozeUntil: until.day, events: withEvents(job, [{ kind: "review", text: `Snoozed until ${until.day}` }], now) } };
+  }
   return fail("Unknown change.", "op");
 }
 
@@ -295,6 +329,78 @@ export function countByStage(list) {
   return JOB_STAGES.map((stage) => ({ stage, count: items.filter((job) => job.stage === stage).length }));
 }
 
+/**
+ * JB: roles a role-finder (for example Scout) posts. They are jobs in the same list, marked with source and a review
+ * status, and they stay out of the pipeline views. Found roles must carry a listing link: it is how a repeat is recognised.
+ */
+export function listingKey(link) {
+  try {
+    const url = new URL(String(link || ""));
+    return `${url.host.toLowerCase()}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+  } catch {
+    return "";
+  }
+}
+
+export function parseFoundRoles(body) {
+  const bad = (field) => ({ ok: false, fields: [field] });
+  if (!body || typeof body !== "object" || Array.isArray(body)) return bad("body");
+  if (Object.keys(body).some((key) => key !== "roles")) return bad("body");
+  if (!Array.isArray(body.roles) || body.roles.length < 1 || body.roles.length > MAX_FOUND_PER_POST) return bad("roles");
+  const drafts = [];
+  for (let i = 0; i < body.roles.length; i += 1) {
+    const raw = body.roles[i];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad(`roles[${i}]`);
+    for (const key of Object.keys(raw)) if (!FOUND_FIELDS.has(key)) return bad(`roles[${i}].${key}`);
+    const parsed = readJob(raw);
+    if (!parsed.ok) return bad(`roles[${i}].${parsed.field}`);
+    if (!parsed.draft.link) return bad(`roles[${i}].link`);
+    drafts.push(parsed.draft);
+  }
+  return { ok: true, roles: drafts };
+}
+
+/** Adds the found roles that are new. A role whose listing is already in the list, or earlier in the same post, is a repeat. */
+export function addFoundRoles(list, drafts, source, now = Date.now()) {
+  const current = Array.isArray(list) ? list : [];
+  const seen = new Set(current.map((job) => listingKey(job.link)).filter(Boolean));
+  const added = [];
+  let duplicates = 0;
+  drafts.forEach((draft, i) => {
+    const key = listingKey(draft.link);
+    if (seen.has(key)) {
+      duplicates += 1;
+      return;
+    }
+    seen.add(key);
+    added.push({
+      id: `job-${now}-${i}-${globalThis.crypto.randomUUID().slice(0, 6)}`,
+      ...draft,
+      stage: "saved",
+      outcome: null,
+      source: { role: source.role, name: source.name },
+      review: "new",
+      createdAt: now,
+      updatedAt: now,
+      events: [{ id: `ev-${now}-${i}`, at: new Date(now).toISOString(), kind: "found", text: `Found by ${source.name}` }],
+    });
+  });
+  return { jobs: [...current, ...added], added, duplicates };
+}
+
+/** Which inbox list a job sits in, or "" when it is not an inbox job. Found roles and jobs with blockers are inbox jobs. */
+export function inboxBucket(job, today) {
+  const blocked = Array.isArray(job.blockers) && job.blockers.length > 0;
+  if (!job.source && !blocked) return "";
+  if (job.snoozeUntil && job.snoozeUntil > today) return "snoozed";
+  return REVIEW_STATUSES.includes(job.review) ? job.review : "new";
+}
+
+/** The jobs in the pipeline views: found roles stay in the inbox. */
+export function pipelineJobs(list) {
+  return (Array.isArray(list) ? list : []).filter((job) => !job.source);
+}
+
 /** The memory store used by dev, preview without Upstash, and unit tests. Starts empty. */
 export function installMemoryJobs(store) {
   let jobs = [];
@@ -308,6 +414,11 @@ export function installMemoryJobs(store) {
     const result = patchJob(jobs, id, body, now);
     jobs = result.jobs;
     return { status: result.status, body: result.body };
+  };
+  store.ingestRoles = async (drafts, source, now = Date.now()) => {
+    const result = addFoundRoles(jobs, drafts, source, now);
+    jobs = result.jobs;
+    return { status: 200, body: { added: result.added.length, duplicates: result.duplicates } };
   };
   store.deleteJob = async (id) => {
     const result = deleteJob(jobs, id);

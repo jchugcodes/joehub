@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExtraConfirm, ExtraSheet, JobContacts, JobHistory, JobMessages, useExtras } from "./JobExtras";
 import { Icon } from "./Icon";
+import { ReviewActions } from "./JobsInbox";
 import { arrangementName, fitName, JobEditor, outcomeName, stageName, useJobs, type Job } from "./JobsData";
 import { Block, Card, TextLine } from "./Skeleton";
 
@@ -186,6 +187,11 @@ export function JobDetail({ id }: { id: string }) {
           <Fact label="Outcome" fact="outcome">
             {job.outcome ? outcomeName(job.outcome) : "Open"}
           </Fact>
+          {job.source ? (
+            <Fact label="Found by" fact="source">
+              {job.source.name}
+            </Fact>
+          ) : null}
           <Fact label="Pay" fact="pay">
             {job.pay ? job.pay : <Empty />}
           </Fact>
@@ -208,6 +214,16 @@ export function JobDetail({ id }: { id: string }) {
             )}
           </Fact>
         </dl>
+
+        <section data-fact="review" data-review-state={job.review || "new"} aria-labelledby="job-review" className="card mt-3 p-4">
+          <h2 id="job-review" className="text-body font-medium text-ink">
+            Your decision
+          </h2>
+          <p className="mt-1 text-ui-14 text-muted">This is only a note for you. Nothing is applied or sent.</p>
+          <div className="mt-3">
+            <ReviewActions job={job} replaceJob={state.replaceJob} />
+          </div>
+        </section>
 
         <TextCard title="Description" fact="description" value={job.description} />
         <TextCard title="Notes" fact="notes" value={job.notes} />

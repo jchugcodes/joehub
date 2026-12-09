@@ -30,6 +30,10 @@ export type Job = {
   events?: JobEvent[];
   contacts?: JobContact[];
   messages?: JobMessage[];
+  // JB: set on roles a role-finder posted. review is Joe's decision (new until he decides); snoozeUntil hides it from To review.
+  source?: { role: string; name: string };
+  review?: string;
+  snoozeUntil?: string;
   createdAt: number;
   updatedAt: number;
 };

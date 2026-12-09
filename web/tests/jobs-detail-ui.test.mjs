@@ -188,9 +188,9 @@ test("job detail shows every field, says Not added for the rest, and fits at 390
     const link = JSON.parse(await evalPage(send, "(() => { const a = document.querySelector('[data-job-link]'); return JSON.stringify({ href: a.href, target: a.target, rel: a.rel }); })()"));
     assert.deepEqual(link, { href: "https://jobs.example.com/planner", target: "_blank", rel: "noopener noreferrer" });
     assert.equal(await evalPage(send, fits), "fit");
-    // The only buttons are Edit and the three Add buttons (and the back link); every one does something.
+    // The only buttons are Edit, the decision buttons (JB) and the three Add buttons (and the back link); every one does something.
     const controls = JSON.parse(await evalPage(send, "JSON.stringify([...document.querySelectorAll('main button, main a')].map((el) => el.innerText.replace(/\\s+/g, ' ').trim()).filter(Boolean))"));
-    assert.deepEqual(controls.filter((label) => label !== "Jobs" && label !== "jobs.example.com/planner"), ["Edit", "Add event", "Add contact", "Add message"]);
+    assert.deepEqual(controls.filter((label) => label !== "Jobs" && label !== "jobs.example.com/planner"), ["Edit", "Interested", "Pass", "Save", "Snooze", "Add event", "Add contact", "Add message"]);
 
     // Dark mode keeps the same content and still fits.
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });

@@ -77,8 +77,8 @@ test("bearer tokens are hashed and compared in constant time", () => {
   assert.equal(hashesEqual(digest, digest), true);
   assert.equal(hashesEqual(digest, "0".repeat(64)), false);
   assert.equal(INGEST_RATE_LIMIT, 60);
-  assert.deepEqual(Object.keys(INGEST_ENTITIES), ["tasks", "investments"]);
-  assert.deepEqual(INGEST_ENTITIES.tasks.owners, ["Cato"]);
+  assert.deepEqual(Object.keys(INGEST_ENTITIES), ["tasks", "investments", "roles"]);
+  assert.equal(INGEST_ENTITIES.tasks.role, "task-writer");
 });
 
 test("ingest refuses a missing token, a bad token, and a session cookie alone", async () => {

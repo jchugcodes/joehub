@@ -198,7 +198,7 @@ test("the board hints at swipe only and the columns use the dark surface", { tim
   assert.equal(value.drag, false);
   assert.equal(value.grip, false);
   assert.equal(value.seeAll, false);
-  assert.deepEqual(value.tabs, ["Overview", "Board", "List"]);
+  assert.deepEqual(value.tabs, ["Overview", "Board", "List", "Inbox"]);
   assert.notEqual(value.light, "rgb(22, 29, 24)");
   assert.equal(value.dark, "rgb(22, 29, 24)");
 });
