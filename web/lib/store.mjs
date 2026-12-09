@@ -4,6 +4,7 @@ import { readKeyPrefix } from "./keys.mjs";
 import { installMemoryFinance } from "./finance.mjs";
 import { installMemoryGrocery } from "./grocery.mjs";
 import { installMemoryJobs } from "./jobs.mjs";
+import { installMemoryJournal } from "./journal.mjs";
 import { installMemoryTasks } from "./tasks.mjs";
 import { readAreaBackends } from "./backend.mjs";
 import { readLibsqlConfig } from "./libsql-config.mjs";
@@ -37,6 +38,7 @@ const GROCERY_METHODS = [
 ];
 
 const JOBS_METHODS = ["listJobs", "createJob", "patchJob", "deleteJob", "ingestRoles"];
+const JOURNAL_METHODS = ["listJournalEntries", "createJournalEntry"];
 
 const FINANCE_METHODS = [
   "financeOverview",
@@ -134,7 +136,7 @@ function unavailableStore() {
 // and the task lists that read or write those tasks onto libSQL.
 // JOEHUB_BACKEND_GROCERY=sqlite moves Grocery onto libSQL.
 // JOEHUB_BACKEND_FINANCE=sqlite moves Finance reads and writes onto libSQL
-// together. JOEHUB_BACKEND_JOBS=sqlite moves Jobs onto libSQL. One flag does not move another area. The libSQL
+// together. JOEHUB_BACKEND_JOBS=sqlite moves Jobs onto libSQL, and JOEHUB_BACKEND_JOURNAL=sqlite does the same for Journal. One flag does not move another area. The libSQL
 // URL and token are JOEHUB_LIBSQL_URL and JOEHUB_LIBSQL_AUTH_TOKEN, then
 // TURSO_DATABASE_URL and TURSO_AUTH_TOKEN. The Turso names do not select a
 // backend. Sessions and devices stay on this store.
@@ -165,7 +167,7 @@ function buildBase(env) {
     };
   }
   return {
-    store: installMemoryJobs(installMemoryFinance(installMemoryGrocery(installMemoryTasks(createStore())))),
+    store: installMemoryJournal(installMemoryJobs(installMemoryFinance(installMemoryGrocery(installMemoryTasks(createStore()))))),
     loginLimiter: createLimiter(5),
     apiLimiter: createLimiter(60),
   };
@@ -188,7 +190,8 @@ export function createRuntime(env = process.env, options = {}) {
   const groceryOn = areas.grocery === "sqlite";
   const financeOn = areas.finance === "sqlite";
   const jobsOn = areas.jobs === "sqlite";
-  if (!tasksOn && !groceryOn && !financeOn && !jobsOn) return runtime;
+  const journalOn = areas.journal === "sqlite";
+  if (!tasksOn && !groceryOn && !financeOn && !jobsOn && !journalOn) return runtime;
   const client = options.sqliteClient || options.tasksClient || options.groceryClient || options.financeClient;
   const sqlite = client
     ? createSqliteStore({ client, env })
@@ -198,6 +201,7 @@ export function createRuntime(env = process.env, options = {}) {
   if (groceryOn) store = useSqliteMethods(store, sqlite, GROCERY_METHODS);
   if (financeOn) store = useSqliteMethods(store, sqlite, FINANCE_METHODS);
   if (jobsOn) store = useSqliteMethods(store, sqlite, JOBS_METHODS);
+  if (journalOn) store = useSqliteMethods(store, sqlite, JOURNAL_METHODS);
   return { ...runtime, store };
 }
 

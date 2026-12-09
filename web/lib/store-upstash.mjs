@@ -6,6 +6,7 @@ import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { dropTerms, mergeDebtTerms, patchDebtTerms } from "./debt-terms.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
 import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
+import { createEntry, journalSnapshot } from "./journal.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
@@ -1087,6 +1088,16 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       const existing = (await readJson(k("joehub:jobs:list"))) || [];
       const result = deleteJob(existing, id);
       if (result.status === 200) await command(["SET", k("joehub:jobs:list"), JSON.stringify(result.jobs)]);
+      return { status: result.status, body: result.body };
+    },
+    // LB: journal entries are one JSON list at joehub:journal:entries (no index, no seed), like jobs.
+    async listJournalEntries() {
+      return journalSnapshot(await readJson(k("joehub:journal:entries")));
+    },
+    async createJournalEntry(body, now = Date.now()) {
+      const existing = (await readJson(k("joehub:journal:entries"))) || [];
+      const result = createEntry(existing, body, now);
+      if (result.status === 201) await command(["SET", k("joehub:journal:entries"), JSON.stringify(result.entries)]);
       return { status: result.status, body: result.body };
     },
     async financeCreateIncome(body, now = Date.now()) {

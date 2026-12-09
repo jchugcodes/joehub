@@ -29,6 +29,8 @@ const APIS = [
   ["/api/finance/ledger/simulate-refresh", "POST"],
   ["/api/jobs/applications", "GET"],
   ["/api/jobs/statuses", "GET"],
+  ["/api/journal/notes", "GET"],
+  ["/api/journal/notes", "POST"],
   ["/api/journal/entries", "GET"],
   ["/api/journal/events", "GET"],
   ["/api/session/devices", "GET"],

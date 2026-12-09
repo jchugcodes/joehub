@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { OverlayPanel } from "./OverlayPanel";
+import { JournalNotes } from "./JournalNotes";
 import { JournalSkeleton, LoadError, RefreshBar } from "./Skeleton";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { journal } from "../lib/design-fixtures";
@@ -282,6 +283,7 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
         <p className="text-ui-13 text-ink">Journal</p>
         <h1 className="text-ui-22 font-bold">Wins & dates</h1>
       </header>
+      <JournalNotes />
       <div className="journal-filters mt-3 w-full min-w-0 overflow-x-auto border-b border-line" role="group" aria-label="Journal filters">
         <div className="flex w-max min-w-full gap-6 px-5">
           {filters.map((item) => {

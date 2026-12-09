@@ -168,10 +168,10 @@ async function listScenario(store, now) {
 }
 
 test("tasks flag defaults to upstash and rejects an unknown value", () => {
-  assert.deepEqual(readAreaBackends({}), { tasks: "upstash", grocery: "upstash", finance: "upstash", jobs: "upstash" });
-  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_TASKS: "  " }), { tasks: "upstash", grocery: "upstash", finance: "upstash", jobs: "upstash" });
-  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_TASKS: "upstash" }), { tasks: "upstash", grocery: "upstash", finance: "upstash", jobs: "upstash" });
-  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_TASKS: "sqlite" }), { tasks: "sqlite", grocery: "upstash", finance: "upstash", jobs: "upstash" });
+  assert.deepEqual(readAreaBackends({}), { tasks: "upstash", grocery: "upstash", finance: "upstash", jobs: "upstash", journal: "upstash" });
+  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_TASKS: "  " }), { tasks: "upstash", grocery: "upstash", finance: "upstash", jobs: "upstash", journal: "upstash" });
+  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_TASKS: "upstash" }), { tasks: "upstash", grocery: "upstash", finance: "upstash", jobs: "upstash", journal: "upstash" });
+  assert.deepEqual(readAreaBackends({ JOEHUB_BACKEND_TASKS: "sqlite" }), { tasks: "sqlite", grocery: "upstash", finance: "upstash", jobs: "upstash", journal: "upstash" });
   assert.throws(() => readAreaBackends({ JOEHUB_BACKEND_TASKS: "postgres" }), /unknown JOEHUB_BACKEND_TASKS/);
   assert.throws(() => readAreaBackends({ JOEHUB_BACKEND_TASKS: "SQLite" }), /unknown JOEHUB_BACKEND_TASKS/);
 });

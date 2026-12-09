@@ -19,7 +19,7 @@ Last updated: Dec 9, 2026
 
 Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
 
-Batch 10 approved Dec 9: 1) Jobs live in production (#122, Dec 9); 2) in review: roles not bot names (BR, docs/BOTS.md) and the Scout inbox (JB, closes JE): found roles post to POST /api/ingest/roles with a role-finder token and Joe decides in Jobs, Inbox (needs the Turso database before Scout can write); 3) then the Journal composer that saves, still hidden. The Turso cutover still needs Joe to create the database.
+Batch 10 approved Dec 9: 1) Jobs live in production (#122, Dec 9); 2) in review: roles not bot names (BR, docs/BOTS.md) and the Scout inbox (JB, closes JE): found roles post to POST /api/ingest/roles with a role-finder token and Joe decides in Jobs, Inbox (needs the Turso database before Scout can write); 3) in review: the Journal composer that saves (LB, branch `claude/journal-composer`; still hidden; own table `journal_docs` from migration 011, flag `JOEHUB_BACKEND_JOURNAL`, and journal-export/transform/import/verify scripts for the cutover; Jobs live #122 and the Scout inbox #123 are done). The Turso cutover still needs Joe to create the database.
 
 Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as done; FK merged into FO as one Finance polish pass. Order after batch 10: batch 11 TG, GG, TI; batch 12 TH, GF (live bot updates), Finance polish (FO+FK); batch 13 LC, IA (lighter: interview notes in history). Jobs refined Dec 9: JA merged into JB as the Scout inbox; IB moved to Later. New story BR (Dec 9): bots write by role, not name; built with JB.
 
@@ -33,6 +33,7 @@ Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as do
 - From SA: the flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.
 - Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
 - From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
+- From LB: Joe's entries are kept apart from the sample check-ins on /journal (which stay labeled as samples); editing, deleting and filtering past entries are not built. The GET/POST route is `/api/journal/notes` (404 in production). Streaks (LC) and the sample feed are still demo data.
 - From FG-2: the finance export, transform, import and verify scripts now carry the Upstash `joehub:finance:income` key into `finance_blobs` as `income` (in review), so the cutover needs no extra step for it.
 
 - From Investments: the same scripts now carry `joehub:finance:investments` into `finance_blobs` as `investments` (in review). Libsql keeps that row through every finance write.

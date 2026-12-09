@@ -42,6 +42,19 @@ async function boot() {
   await waitForChrome(cdp, chrome);
 }
 
+
+
+// The page also lists Joe's own entries from /api/journal/notes. These tests are about the sample check-ins and
+// run without a session, so that one read is answered with an empty list (journal-notes-interactions covers it).
+const NOTES_STUB = `(() => {
+  const real = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/journal/notes")) return Promise.resolve(new Response(JSON.stringify({ entries: [] }), { status: 200, headers: { "content-type": "application/json" } }));
+    return real(input, init);
+  };
+})();`;
+
 async function openPage() {
   const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
   const ws = new WebSocket(created.webSocketDebuggerUrl);
@@ -63,6 +76,7 @@ async function openPage() {
     });
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: NOTES_STUB });
   return {
     send,
     async close() {

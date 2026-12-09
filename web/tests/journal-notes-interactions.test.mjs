@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
+import { pinAsOfScript } from "./support/as-of.mjs";
+import { pointerClick } from "./support/pointer.mjs";
+
+// LB at 390 and 1280, in preview mode: write an entry, save, reload and see it; Cancel changes nothing; a failed
+// save keeps the text and says so; an empty entry can not be saved. Fictional text only. The entry's day comes
+// from the server clock, so the test checks the text and not the date.
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
+const skip = chromeBin ? false : "google-chrome is not installed";
+
+let port = 0;
+let cdp = 0;
+let child = null;
+let chrome = null;
+let release = async () => {};
+const base = () => `http://127.0.0.1:${port}`;
+
+function cookieValue(response) {
+  const rows = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
+  const raw = rows.find((row) => row.startsWith("joehub_session=")) || response.headers.get("set-cookie") || "";
+  return raw.split(";", 1)[0].slice("joehub_session=".length);
+}
+
+async function boot() {
+  release = await acquireBrowserLock();
+  port = await reservePort();
+  cdp = await reservePort();
+  const started = spawnLogged(["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", String(port)], {
+    cwd: ROOT,
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME || "/tmp",
+      TMPDIR: process.env.TMPDIR || "/tmp",
+      LANG: "C.UTF-8",
+      NODE_ENV: "development",
+      JOEHUB_DEV_AUTH: "1",
+      JOEHUB_SESSION_SECRET: "journal-notes-secret-value",
+    },
+  });
+  child = started.child;
+  await waitForHttp(`${base()}/journal`, {
+    child,
+    log: started.log,
+    accept: (response) => response.status === 200 && (response.headers.get("content-type") || "").includes("text/html"),
+  });
+  chrome = startChrome(chromeBin, cdp, `/tmp/chrome-journal-notes-${process.pid}`);
+  await waitForChrome(cdp, chrome);
+  const logged = await fetch(`${base()}/api/session/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "synthetic", password: "synthetic", device_label: "journal-notes" }),
+  });
+  assert.equal(logged.status, 200);
+  return cookieValue(logged);
+}
+
+async function evalPage(send, expression) {
+  const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (result.result?.exceptionDetails) throw new Error(JSON.stringify(result.result.exceptionDetails));
+  return result.result?.result?.value;
+}
+
+async function waitFor(send, expression, label, budget = 45000) {
+  const deadline = Date.now() + budget;
+  let last = "";
+  while (Date.now() < deadline) {
+    try {
+      const value = await evalPage(send, expression);
+      last = value == null ? "" : String(value);
+      if (value) return value;
+    } catch (error) {
+      last = error instanceof Error ? error.message.slice(0, 120) : "error";
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  let body = "";
+  try {
+    body = await evalPage(send, "document.body ? document.body.innerText.slice(0, 400) : ''");
+  } catch {
+    body = last;
+  }
+  throw new Error(`timed out waiting for ${label}; last=${last}; body=${body}`);
+}
+
+// The control sits still for two frames and nothing is animating: only then does a tap land where it is.
+const steady = (selector) => `new Promise((resolve) => {
+  const el = document.querySelector(${JSON.stringify(selector)});
+  if (!el) return resolve("");
+  const a = el.getBoundingClientRect();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const b = el.getBoundingClientRect();
+    const still = Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5;
+    resolve(still && !document.getAnimations().some((x) => x.playState === "running" && x.effect && x.effect.getTiming().iterations !== Infinity) ? "yes" : "");
+  }));
+})`;
+
+const fits = "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'fit' : String(document.documentElement.scrollWidth)";
+const stored = "fetch('/api/journal/notes', { cache: 'no-store' }).then((r) => r.json()).then((body) => JSON.stringify(body.entries.map((entry) => entry.text)))";
+const shown = "JSON.stringify([...document.querySelectorAll('[data-entry-note]')].map((el) => el.innerText.split('\\n').slice(1).join('\\n').trim()))";
+
+const failNext = (method) => `(() => {
+  const real = window.fetch.bind(window);
+  window.__restore = () => { window.fetch = real; };
+  window.fetch = (input, init) => (init && init.method === ${JSON.stringify(method)}
+    ? Promise.resolve(new Response(JSON.stringify({ detail: "unavailable" }), { status: 503, headers: { "content-type": "application/json" } }))
+    : real(input, init));
+  return "yes";
+})()`;
+
+async function press(send, selector) {
+  await waitFor(send, steady(selector), `${selector} steady`);
+  await pointerClick(send, evalPage, `document.querySelector(${JSON.stringify(selector)})`);
+}
+
+async function openPage(cookie, width, height) {
+  const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
+  const ws = new WebSocket(created.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve);
+    ws.addEventListener("error", reject);
+  });
+  let seq = 0;
+  const pending = new Map();
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id && pending.has(message.id)) pending.get(message.id)(message);
+  });
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      const id = ++seq;
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  await send("Page.enable");
+  await send("Network.enable");
+  await send("Runtime.enable");
+  const cooked = await send("Network.setCookie", { name: "joehub_session", value: cookie, url: `${base()}/`, httpOnly: true });
+  assert.equal(cooked.result?.success, true);
+  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: pinAsOfScript() });
+  return { send, close: () => ws.close() };
+}
+
+async function journeyAt(cookie, width, height, label, text) {
+  const { send, close } = await openPage(cookie, width, height);
+  try {
+    const open = async () => {
+      await send("Page.navigate", { url: `${base()}/journal` });
+      await waitFor(send, "document.querySelector('[data-journal-notes]') && document.querySelector('[data-notes-state]') && document.querySelector('[data-notes-state]').getAttribute('data-notes-state') !== 'loading' ? 'yes' : ''", `${label}: notes loaded`);
+    };
+    await open();
+    const before = await evalPage(send, stored);
+
+    // Cancel changes nothing: the text is thrown away and nothing is saved.
+    await press(send, "[data-write-entry]");
+    await waitFor(send, "document.activeElement && document.activeElement.id === 'journal-text' ? 'yes' : ''", `${label}: composer focused`);
+    assert.equal(await evalPage(send, "document.querySelector('[data-save-entry]').disabled ? 'off' : 'on'"), "off", "empty text can not be saved");
+    await send("Input.insertText", { text: "   " });
+    assert.equal(await evalPage(send, "document.querySelector('[data-save-entry]').disabled ? 'off' : 'on'"), "off", "spaces alone can not be saved");
+    await send("Input.insertText", { text: "Thrown away (example)" });
+    await press(send, "[data-cancel-entry]");
+    await waitFor(send, "document.querySelector('[data-composer]') ? '' : 'yes'", `${label}: composer closed`);
+    assert.equal(await evalPage(send, stored), before, "Cancel saved nothing");
+
+    // A failed save keeps the text, says so, and saves nothing; Retry then saves.
+    await press(send, "[data-write-entry]");
+    await waitFor(send, "document.activeElement && document.activeElement.id === 'journal-text' ? 'yes' : ''", `${label}: composer focused again`);
+    assert.equal(await evalPage(send, "document.querySelector('#journal-text').value"), "", "the composer reopens empty");
+    await send("Input.insertText", { text });
+    assert.equal(await evalPage(send, "document.querySelector('[data-save-entry]').disabled ? 'off' : 'on'"), "on");
+    await evalPage(send, failNext("POST"));
+    await press(send, "[data-save-entry]");
+    await waitFor(send, "document.querySelector('[data-composer-error]') ? 'yes' : ''", `${label}: save error`);
+    assert.match(await evalPage(send, "document.querySelector('[data-composer-error]').innerText"), /wasn.t saved/);
+    assert.equal(await evalPage(send, "document.querySelector('#journal-text').value"), text, "a failed save keeps the text");
+    assert.equal(await evalPage(send, stored), before, "a failed save saved nothing");
+    await evalPage(send, "window.__restore(); 'yes'");
+
+    await press(send, "[data-save-entry]");
+    await waitFor(send, "document.querySelector('[data-composer]') ? '' : 'yes'", `${label}: saved and closed`);
+    assert.equal((await evalPage(send, shown)).includes(text), true, "the entry is on the page");
+    assert.equal(JSON.parse(await evalPage(send, stored))[0], text, "newest first");
+
+    // Still there after a reload, and the sample check-ins are labeled as samples.
+    await open();
+    assert.equal(JSON.parse(await evalPage(send, shown))[0], text);
+    assert.match(await evalPage(send, "document.querySelector('[data-demo-note]').innerText"), /not your entries/);
+    assert.equal(await evalPage(send, fits), "fit", `${label}: no sideways scroll`);
+  } finally {
+    close();
+  }
+}
+
+test("journal: write, cancel, fail, save and reload at 390 and 1280", { skip, timeout: 300000 }, async () => {
+  const cookie = await boot();
+  try {
+    await journeyAt(cookie, 390, 844, "390", "A slow morning with coffee (example)");
+    await journeyAt(cookie, 1280, 900, "1280", "Planning the weekend trip (example)");
+  } finally {
+    if (chrome) await stopProcess(chrome);
+    if (child) await stopProcess(child);
+    await release();
+  }
+});
