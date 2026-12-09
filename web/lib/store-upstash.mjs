@@ -600,6 +600,14 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       if (count === 1) await command(["EXPIRE", name, String(Math.ceil(windowMs / 1000) + 1)]);
       return count <= limit;
     },
+    // GF: one counter per area (tasks, grocery, jobs), bumped on every write there. A poll reads this one key
+    // instead of the whole list, and loads the list only when it moved.
+    async getVersion(area) {
+      return String((await command(["GET", k(`joehub:version:${area}`)])) ?? "0");
+    },
+    async bumpVersion(area) {
+      return String(await command(["INCR", k(`joehub:version:${area}`)]));
+    },
     async listUnfinishedTasks(now) {
       await ensureSeeded(now);
       const ids = (await command(["ZREVRANGE", k("joehub:tasks:active"), "0", "-1"])) || [];
