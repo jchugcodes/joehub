@@ -19,9 +19,9 @@ Last updated: Dec 9, 2026
 
 Batch 10 done Dec 9: Jobs live in production (#122); bots write by role, not name (BR, docs/BOTS.md) and the Jobs Inbox for found roles and blockers (JB, closes JE; #123); Journal composer that saves (LB, #124, still hidden; own table journal_docs, flag JOEHUB_BACKEND_JOURNAL, cutover scripts). Bots, Scout included, can't write in production until Joe creates the Turso database; the cutover must run libsql-migrate before any bot writes.
 
-Proposed batch 11 (waiting on Joe's OK): TG rename Project to List, GG Grocery Section as a dropdown, TI date created on each task.
+TG, GG, TH and TI were already shipped with v11 (confirmed in code Dec 9), so they're off the plan. Proposed batch 11 (waiting on Joe's OK): GF live bot updates without refresh; Finance polish (FO with FK, one screen per PR, Overview first); LC habit trends and streaks (Journal, hidden). Then IA (interview notes in history).
 
-Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as done; FK merged into FO as one Finance polish pass. Order after batch 10: batch 11 TG, GG, TI; batch 12 TH, GF (live bot updates), Finance polish (FO+FK); batch 13 LC, IA (lighter: interview notes in history). Jobs refined Dec 9: JA merged into JB as the Scout inbox; IB moved to Later. New story BR (Dec 9): bots write by role, not name; built with JB.
+Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as done; FK merged into FO as one Finance polish pass. Order: see the proposed batch 11 above. Jobs refined Dec 9: JA merged into JB as the Scout inbox; IB moved to Later. New story BR (Dec 9): bots write by role, not name; built with JB.
 
 ## Open issues and feedback
 
