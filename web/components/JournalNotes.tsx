@@ -1,22 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { dayLabel } from "../lib/journal-streaks.mjs";
+import { JournalStreak } from "./JournalStreak";
 
 /**
  * LB: Joe's own free-form entries. Real data from /api/journal/notes, kept apart from the sample check-ins below
- * it and never counted toward their streak. Journal itself stays hidden in production.
+ * it and never counted toward their streak. LC: the streak card is built from these entries only. Journal itself stays hidden in production.
  */
 type Entry = { id: string; text: string; createdAt: number; day: string; author: string };
 
 const MAX_CHARS = 5000;
 const AREA = "w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
 const BTN = "inline-flex min-h-11 items-center justify-center rounded-xl border px-4 text-body font-medium";
-
-function dayLabel(day: string) {
-  const parsed = new Date(`${day}T12:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return day;
-  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(parsed);
-}
 
 export function JournalNotes() {
   const [entries, setEntries] = useState<Entry[] | null>(null);
@@ -152,18 +148,21 @@ export function JournalNotes() {
         !writing ? (
           <div className="card mt-2 p-4" data-notes-state="empty">
             <p className="text-body font-medium text-ink">No entries yet</p>
-            <p className="mt-1 text-ui-14 text-muted">Write whatever you want to remember. These stay separate from your nightly check-ins.</p>
+            <p className="mt-1 text-ui-14 text-muted">Write whatever you want to remember. Your streak starts with your first entry. These stay separate from your nightly check-ins.</p>
           </div>
         ) : null
       ) : (
-        <ul className="mt-2 space-y-2.5" data-notes-state="list">
-          {entries.map((entry) => (
-            <li key={entry.id} data-entry-note={entry.id} className="card p-4 text-left">
-              <p className="text-ui-12 font-semibold text-muted">{dayLabel(entry.day)}</p>
-              <p className="mt-1 whitespace-pre-wrap text-ui-15 text-ink [overflow-wrap:anywhere]">{entry.text}</p>
-            </li>
-          ))}
-        </ul>
+        <>
+          <JournalStreak entries={entries} />
+          <ul className="mt-2 space-y-2.5" data-notes-state="list">
+            {entries.map((entry) => (
+              <li key={entry.id} data-entry-note={entry.id} className="card p-4 text-left">
+                <p className="text-ui-12 font-semibold text-muted">{dayLabel(entry.day)}</p>
+                <p className="mt-1 whitespace-pre-wrap text-ui-15 text-ink [overflow-wrap:anywhere]">{entry.text}</p>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h2 className="mt-6 text-ui-16 font-bold text-ink">Example check-ins</h2>

@@ -27,37 +27,6 @@ function matches(filter: JournalFilter, entry: (typeof journal.entries)[number])
   return true;
 }
 
-function Streak() {
-  return (
-    <>
-      <section className="mx-4 mt-4 rounded-card bg-gradient-to-br from-journal to-support-journalGradientEnd p-4 text-white" aria-label="Streak">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-ui-26 font-extrabold leading-none">{journal.streak}</p>
-            <p className="mt-1 inline-block rounded-lg bg-ink/40 px-1 py-0.5 text-ui-12 text-page">{journal.streakNote}</p>
-          </div>
-          <p className="max-w-full rounded-lg bg-ink/40 px-1 py-0.5 text-right text-ui-12 text-page">
-            {journal.month}
-            <br />
-            <b className="text-ui-15">{journal.monthNote}</b>
-          </p>
-        </div>
-      </section>
-      <div className="card mx-4 mt-2.5 flex justify-between px-3 py-3" aria-hidden="true">
-        {journal.days.map((day, index) => (
-          <div key={`${day}-${index}`} className="flex flex-col items-center gap-1">
-            <span className="text-ui-10.5 text-ink">{day}</span>
-            <span className={`grid h-8 w-8 place-items-center rounded-full text-ui-12 ${journal.done[index] ? "bg-journal text-white" : "bg-line text-ink"}`}>
-              {journal.done[index] ? "✓" : ""}
-            </span>
-          </div>
-        ))}
-      </div>
-      <p className="sr-only">Example week. Monday through Friday are marked. Saturday and Sunday are open. These are not buttons.</p>
-    </>
-  );
-}
-
 export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -362,7 +331,6 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
 
       {!blocked && showFiltered ? (
         <div>
-          <Streak />
           <div className="mt-3 px-4">
             <div className="card p-4 text-left">
               <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-journal/10 text-ui-24 text-journal" aria-hidden="true">
@@ -382,7 +350,6 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
 
       {!blocked && view === "feed" && groups.length > 0 ? (
         <div>
-          <Streak />
           <div className="mt-3 space-y-2.5 px-4">
             {groups.map((group) => (
               <section key={group.label}>
