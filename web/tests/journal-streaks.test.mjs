@@ -117,3 +117,19 @@ test("entriesInRange returns what a streak is based on, newest first", () => {
   assert.ok(got.every((entry) => entry.day >= "2026-12-07"));
   assert.ok(got[0].createdAt >= got[1].createdAt);
 });
+
+test("an entry at 11:30pm yesterday, checked at 12:30am today, is yesterday's and keeps the streak pending", () => {
+  // 23:30 EST Dec 8 is 04:30Z Dec 9; 00:30 EST Dec 9 is 05:30Z.
+  const late = { id: "late", createdAt: Date.parse("2026-12-09T04:30:00Z") };
+  const s = streakSummary([late], Date.parse("2026-12-09T05:30:00Z"));
+  assert.equal(entryDay(late), "2026-12-08");
+  assert.equal(s.today, "2026-12-09");
+  assert.equal(s.todayPending, true);
+  assert.deepEqual(s.current, { start: "2026-12-08", end: "2026-12-08", length: 1 });
+});
+
+test("the longest streak can also be the current one", () => {
+  const s = streakSummary([on("2026-12-07"), on("2026-12-08"), on("2026-12-09"), on("2026-11-01")], noon("2026-12-09"));
+  assert.deepEqual(s.current, { start: "2026-12-07", end: "2026-12-09", length: 3 });
+  assert.deepEqual(s.longest, s.current);
+});

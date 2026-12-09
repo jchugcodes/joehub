@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { dayLabel, entriesInRange, streakSummary } from "../lib/journal-streaks.mjs";
 
 /**
@@ -30,7 +30,18 @@ function days(n: number) {
 
 export function JournalStreak({ entries }: { entries: Entry[] }) {
   const [pick, setPick] = useState<Pick | null>(null);
-  const summary = useMemo(() => streakSummary(entries), [entries]);
+  // "Today" is re-read when the page comes back to the front, so a page left open past Detroit midnight catches up.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const summary = useMemo(() => streakSummary(entries, now), [entries, now]);
   const { current, longest, recent, todayPending } = summary;
   const written = recent.filter((cell) => cell.count > 0).length;
   const based = pick ? entriesInRange(entries, pick.start, pick.end) : [];
@@ -64,7 +75,7 @@ export function JournalStreak({ entries }: { entries: Entry[] }) {
         ) : null}
       </div>
 
-      <div className="mt-3 grid grid-cols-7 text-center" role="group" aria-label="Last four weeks">
+      <div className="-mx-4 mt-3 grid grid-cols-7 text-center" role="group" aria-label="Last four weeks">
         {WEEKDAYS.map((label, index) => (
           <span key={index} className="text-ui-12 text-muted" aria-hidden="true">
             {label}
@@ -77,7 +88,7 @@ export function JournalStreak({ entries }: { entries: Entry[] }) {
           const name = `${dayLabel(cell.day)}${today ? ", today" : ""}`;
           if (cell.count === 0) {
             return (
-              <span key={cell.day} data-day={cell.day} data-written="no" aria-label={`${name}, no entry`} className="grid h-11 place-items-center">
+              <span key={cell.day} data-day={cell.day} data-written="no" role="img" aria-label={`${name}, no entry`} className="grid h-11 place-items-center">
                 <span className={`grid h-8 w-8 place-items-center rounded-full border text-ui-12 text-muted ${today ? "border-ink" : "border-line"}`}>{date}</span>
               </span>
             );
