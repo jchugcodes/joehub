@@ -231,7 +231,7 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await waitFor(send, `document.querySelector("${NW} [data-chart='1W'][data-settled='true']") ? 'yes' : ''`, `pill ${width}`);
       const weekPoints = String(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-points') || ''`));
       assert.equal(weekPoints, "-12941000,-12936000,-12930000,-12924000,-12919164");
-      await waitFor(send, `document.querySelector("${NW} [data-change]")?.innerText.includes('+$218.36 (0.2%)') ? 'yes' : ''`, `week change ${width}`);
+      await waitFor(send, `document.querySelector("${NW} [data-change]")?.innerText.includes('+$218.36 (+0.2%)') ? 'yes' : ''`, `week change ${width}`);
       assert.equal(await evalPage(send, `document.querySelector("${NW} [data-change]")?.getAttribute('data-tone') || ''`), "good");
       assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-baseline') || ''`), "false");
       await pressLabel(send, evalPage, "All");

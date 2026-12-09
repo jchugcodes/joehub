@@ -10,7 +10,7 @@
  * written on the first Overview read of the day). Spent this month and income come from transactions.
  * Nothing here invents a point: a day with no record has no point.
  */
-import { accountGroup, accountInRollup, addDays, countsInTotals, detroitYmd, effective, hasNetWorthHistory, hiddenSlugSet, isLiabilityType, periodChange, spendCents } from "./finance.mjs";
+import { accountGroup, accountInRollup, addDays, countsInTotals, detroitYmd, effective, hasNetWorthHistory, hiddenSlugSet, isLiabilityType, money, periodChange, spendCents } from "./finance.mjs";
 import { excludedGroupCount } from "./account-groups.mjs";
 import { showNetWorthChart } from "./live-pages.mjs";
 
@@ -146,6 +146,37 @@ function thin(points) {
   return kept;
 }
 
+/** How each period reads in the change line. */
+export const PERIOD_LABEL = { "1W": "past week", "1M": "past month", YTD: "year to date", "1Y": "past year", All: "all time" };
+
+/**
+ * The change line's text: the amount, then the percent in brackets when it means something. Signs are real
+ * (a fall is "−"), whatever the color says. The percent is measured against the size of the start, so a negative
+ * start that improves reads as a gain, and it is left out when:
+ * - the start is 0 (nothing to divide by);
+ * - `strict` and the signs differ or the start is under 10% of the end (periodChange's rule for balances,
+ *   where a tiny or flipped start makes a meaningless percent). Flows pass strict: false, where only a 0 start hides it.
+ * `percent: false` leaves it out whatever the start (a like-for-like comparison is not possible).
+ * It rounds to one decimal; a move too small to show reads "0.0%" with no sign.
+ */
+export function changeText(startCents, endCents, { strict = true, percent = true } = {}) {
+  const start = Number(startCents);
+  const end = Number(endCents);
+  const delta = end - start;
+  const amount = delta > 0 ? `+${money(delta, true)}` : money(delta, true);
+  if (!percent || start === 0 || (strict && periodChange(start, end).hidePercent)) return amount;
+  const tenths = Math.round((Math.abs(delta) / Math.abs(start)) * 1000);
+  const sign = tenths === 0 ? "" : delta < 0 ? "−" : "+";
+  return `${amount} (${sign}${(tenths / 10).toFixed(1)}%)`;
+}
+
+/** "past month" when the recorded line starts on the period's first day, else "since Dec 2": the first recorded day. */
+export function periodLabel(range, firstDate, today) {
+  const start = rangeStart(today, range);
+  if (!firstDate || !start || firstDate !== start) return `since ${shortDay(firstDate)}`;
+  return PERIOD_LABEL[range];
+}
+
 /** Which way is good: up for net worth, cash and income; down for debt and spending. */
 const GOOD_WHEN_UP = { netWorth: true, cash: true, debt: false, spent: false, income: true };
 // A move the wrong way is only an alarm (warn red) where it is genuinely bad. Less cash or less income
@@ -179,12 +210,14 @@ export function balanceSeries(history, metric, today, range, live = null) {
   }
   points = thin(points);
   const enough = points.length >= 2;
-  const change = enough ? periodChange(points[0].cents, points[points.length - 1].cents) : null;
+  const delta = enough ? points[points.length - 1].cents - points[0].cents : 0;
   return {
     points: enough ? points : [],
     historyStart,
     history: all.length >= 2,
-    change: change ? { text: change.text, deltaCents: change.deltaCents, tone: changeTone(metric, change.deltaCents) } : null,
+    change: enough
+      ? { text: changeText(points[0].cents, points[points.length - 1].cents), deltaCents: delta, tone: changeTone(metric, delta), label: periodLabel(range, points[0].date, today) }
+      : null,
   };
 }
 
@@ -265,14 +298,21 @@ export function flowSeries(txns, metric, today, range, categories) {
     const lastEnd = monthEnd(lastKey);
     const sameDay = `${lastKey}-${today.slice(8)}`;
     const through = sameDay > lastEnd ? lastEnd : sameDay;
-    const before = sumBetween(days, lastStart, through);
-    const result = periodChange(before, valueCents);
-    change = {
-      text: result.text,
-      deltaCents: result.deltaCents,
-      tone: changeTone(metric, result.deltaCents),
-      versus: `${MONTHS[Number(lastKey.slice(5, 7)) - 1]} 1–${Number(through.slice(8))}`,
-    };
+    // Records that begin partway through last month are compared from their first day, named in the label, and
+    // get no percent (it would not be like for like). Records that begin after the comparison window have nothing to compare.
+    const from = first > lastStart ? first : lastStart;
+    if (from <= through) {
+      const before = sumBetween(days, from, through);
+      const delta = valueCents - before;
+      const versus = `${MONTHS[Number(lastKey.slice(5, 7)) - 1]} ${Number(from.slice(8))}–${Number(through.slice(8))}`;
+      change = {
+        text: changeText(before, valueCents, { strict: false, percent: from === lastStart }),
+        deltaCents: delta,
+        tone: changeTone(metric, delta),
+        versus,
+        label: `vs. ${versus}`,
+      };
+    }
   }
   return { valueCents, points, change, historyStart: first || today, history: points.length >= 2 };
 }
@@ -308,12 +348,12 @@ export function headlineMetrics({ txns, now, range, categories, accounts, histor
     let card = { key, label, valueCents: value, source: "daily", points: series.points, change: series.change, historyStart: series.historyStart, history: series.history };
     if (key === "netWorth" && !series.points.length && chart && chart.kind === "net-worth" && Array.isArray(chart.points) && chart.points.length >= 2) {
       const values = chart.points;
-      const change = periodChange(values[0], values[values.length - 1]);
+      const delta = values[values.length - 1] - values[0];
       card = {
         ...card,
         source: "series",
         points: values.map((cents) => ({ date: null, cents, label: "" })),
-        change: { text: change.text, deltaCents: change.deltaCents, tone: changeTone(key, change.deltaCents) },
+        change: { text: changeText(values[0], values[values.length - 1]), deltaCents: delta, tone: changeTone(key, delta), label: PERIOD_LABEL[chosen] },
       };
     }
     cards.push(card);

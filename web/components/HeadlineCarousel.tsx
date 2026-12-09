@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { cardView, toneClass } from "../lib/headline.mjs";
-import { prefersReducedMotion } from "../lib/motion.mjs";
+import { easingFor, MOTION, prefersReducedMotion } from "../lib/motion.mjs";
 import { Icon } from "./Icon";
 
 export const RANGES = ["1W", "1M", "YTD", "1Y", "All"] as const;
@@ -16,7 +16,7 @@ export type HeadlineCard = {
   valueCents: number | null;
   source: "daily" | "series" | "transactions" | "none";
   points: HeadlinePoint[];
-  change: { text: string; deltaCents: number; tone: "good" | "bad" | "neutral" | "flat"; versus?: string } | null;
+  change: { text: string; deltaCents: number; tone: "good" | "bad" | "neutral" | "flat"; versus?: string; label?: string } | null;
   historyStart: string | null;
   history: boolean;
 };
@@ -54,25 +54,33 @@ function resample(values: number[], count = 48) {
   return out;
 }
 
-/** A period change moves the line from the old shape to the new one (300ms, none under reduced motion). */
-function useChartMotion(points: number[]) {
-  const from = useRef<number[] | null>(null);
+const EASE = easingFor(MOTION.easeStandard);
+
+/**
+ * A period change moves the line from the shape on screen to the new one (--motion-slow, --ease-standard; none
+ * under reduced motion). Only the card in view animates: the other four snap, so a swipe never competes with
+ * four redraws. A change mid-animation starts from where the line is, not from where it was headed.
+ */
+function useChartMotion(points: number[], animate: boolean) {
+  const shown = useRef<number[] | null>(null);
   const key = points.join(",");
   const [frame, setFrame] = useState(() => ({ points: resample(points), settled: true, key }));
   useEffect(() => {
     const to = resample(points);
-    const start = from.current;
-    from.current = to;
-    if (!start || prefersReducedMotion()) {
+    const start = shown.current;
+    shown.current = to;
+    if (!animate || !start || !start.length || !to.length || prefersReducedMotion()) {
       setFrame({ points: to, settled: true, key });
       return undefined;
     }
     const t0 = performance.now();
     let raf = 0;
     const step = (now: number) => {
-      const t = Math.min(1, (now - t0) / 300);
-      const eased = 1 - (1 - t) ** 3;
-      setFrame({ points: start.map((value, index) => value + (to[index] - value) * eased), settled: t >= 1, key });
+      const t = Math.min(1, (now - t0) / MOTION.slowMs);
+      const eased = EASE(t);
+      const next = t >= 1 ? to : start.map((value, index) => value + (to[index] - value) * eased);
+      shown.current = next;
+      setFrame({ points: next, settled: t >= 1, key });
       if (t < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
@@ -147,6 +155,7 @@ type CardProps = {
   index: number;
   count: number;
   range: string;
+  active: boolean;
   production: boolean;
   href?: string;
   onOpen?: () => void;
@@ -158,10 +167,10 @@ type CardProps = {
  * its date, and a hairline marks the spot. All of it is written straight to the DOM once per frame, so a drag
  * never re-renders React. Releasing puts today back.
  */
-function Card({ card, index, count, range, production, href, onOpen, onPayoff }: CardProps) {
+function Card({ card, index, count, range, active, production, href, onOpen, onPayoff }: CardProps) {
   const view = cardView(card, production);
   const values = card.points.map((point) => point.cents);
-  const frame = useChartMotion(view.chart ? values : []);
+  const frame = useChartMotion(view.chart ? values : [], active);
   const wholeRef = useRef<HTMLSpanElement>(null);
   const centsRef = useRef<HTMLSpanElement>(null);
   const changeRef = useRef<HTMLSpanElement>(null);
@@ -278,7 +287,7 @@ function Card({ card, index, count, range, production, href, onOpen, onPayoff }:
             <>
               <TrendMark deltaCents={view.change.deltaCents} />
               <span>{view.change.text}</span>
-              <span className="text-muted">{view.change.versus ? `vs. ${view.change.versus}` : range}</span>
+              <span className="text-muted" data-change-label="true">{view.change.label || (view.change.versus ? `vs. ${view.change.versus}` : range)}</span>
             </>
           ) : view.note ? (
             <span className="text-meta text-muted" data-history-note={card.historyStart || ""}>
@@ -456,6 +465,7 @@ export function HeadlineCarousel({
             index={index}
             count={cards.length}
             range={headline.range}
+            active={index === active}
             production={production}
             href={hrefFor(card.key)}
             onOpen={card.key === "income" ? onOpenFlow : undefined}

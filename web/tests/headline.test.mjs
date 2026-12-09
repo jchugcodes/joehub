@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@libsql/client";
 import { installMemoryFinance } from "../lib/finance.mjs";
-import { balanceSeries, balanceTotals, cardView, changeTone, flowSeries, historyNote, planDailyBalance, toneClass, withHeadline } from "../lib/headline.mjs";
+import { balanceSeries, balanceTotals, cardView, changeText, changeTone, flowSeries, historyNote, planDailyBalance, toneClass, withHeadline } from "../lib/headline.mjs";
+import { easingFor, MOTION } from "../lib/motion.mjs";
 import { createRuntime } from "../lib/store.mjs";
 import { createUpstashStore } from "../lib/store-upstash.mjs";
 import { migrateLibsql } from "../scripts/libsql-migrate.mjs";
@@ -301,4 +302,96 @@ test("change lines are colored by direction, not by sign", () => {
   assert.equal(toneClass("bad"), "text-warn");
   assert.equal(toneClass("neutral"), "text-muted");
   assert.equal(toneClass("flat"), "text-muted");
+});
+
+test("change text: amount, then a signed percent against the start, rounded to one decimal", () => {
+  assert.equal(changeText(100_000, 103_200), "+$32.00 (+3.2%)");
+  assert.equal(changeText(100_000, 96_000), "−$40.00 (−4.0%)");
+  assert.equal(changeText(100_000, 100_000), "$0.00 (0.0%)");
+  // Rounding is to the nearest tenth, and a move too small to show is unsigned.
+  assert.equal(changeText(100_000, 100_049), "+$0.49 (0.0%)");
+  assert.equal(changeText(100_000, 100_050), "+$0.50 (+0.1%)");
+  assert.equal(changeText(300_000, 302_999), "+$29.99 (+1.0%)");
+  // Negative values: the percent is against the size of the start, so paying down a negative balance reads as a gain.
+  assert.equal(changeText(-13_160_000, -12_919_164), "+$2,408.36 (+1.8%)");
+  assert.equal(changeText(-1_000_000, -1_100_000), "−$1,000.00 (−10.0%)");
+  // A zero start has no percent: the amount only. So do a flipped sign and a start under a tenth of the end.
+  assert.equal(changeText(0, 500), "+$5.00");
+  assert.equal(changeText(0, 0), "$0.00");
+  assert.equal(changeText(500, -100), "−$6.00");
+  assert.equal(changeText(100, 2000), "+$19.00");
+  // Flows only drop the percent for a zero start (or when asked), so a small start still compares.
+  assert.equal(changeText(100, 2000, { strict: false }), "+$19.00 (+1900.0%)");
+  assert.equal(changeText(0, 2000, { strict: false }), "+$20.00");
+  assert.equal(changeText(5000, 2000, { strict: false, percent: false }), "−$30.00");
+});
+
+test("balance cards label their period, and a start that was not recorded says where the line begins", () => {
+  const rows = (dates, field = "netWorthCents") => dates.map((date, index) => ({ date, netWorthCents: 0, cashCents: 0, debtCents: 0, [field]: 100_000 + index * 1000 }));
+  // Recorded on the first day of the 7-day period: plain "past week", percent included.
+  const full = balanceSeries(rows(["2026-11-24", "2026-11-27", "2026-11-30"]), "netWorth", "2026-11-30", "1W");
+  assert.equal(full.change.label, "past week");
+  assert.equal(full.change.text, "+$20.00 (+2.0%)");
+  // History starts mid-period (Nov 27): the percent runs from that first recorded day and says so.
+  const mid = balanceSeries(rows(["2026-11-27", "2026-11-30"]), "netWorth", "2026-11-30", "1W");
+  assert.equal(mid.change.label, "since Nov 27");
+  assert.equal(mid.change.text, "+$10.00 (+1.0%)");
+  // A gap on the period's first day is not filled in either.
+  const gap = balanceSeries(rows(["2026-11-02", "2026-11-30"]), "netWorth", "2026-11-30", "1M");
+  assert.equal(gap.change.label, "since Nov 2");
+  // YTD was never imported: it starts at the first recorded day. All always names its start.
+  const ytd = balanceSeries(rows(["2026-12-02", "2026-12-09"]), "netWorth", "2026-12-09", "YTD");
+  assert.equal(ytd.change.label, "since Dec 2");
+  const all = balanceSeries(rows(["2026-11-01", "2026-12-09"]), "netWorth", "2026-12-09", "All");
+  assert.equal(all.change.label, "since Nov 1");
+  // One recorded day is no change line at all.
+  assert.equal(balanceSeries(rows(["2026-12-09"]), "netWorth", "2026-12-09", "1M").change, null);
+  // A zero start shows the amount only.
+  const zero = balanceSeries([{ date: "2026-11-24", netWorthCents: 0, cashCents: 0, debtCents: 0 }, { date: "2026-11-30", netWorthCents: 1000, cashCents: 500, debtCents: 0 }], "cash", "2026-11-30", "1W");
+  assert.equal(zero.change.text, "+$5.00");
+  assert.equal(zero.change.label, "past week");
+});
+
+test("debt keeps its real sign; the color follows whether the move was good", () => {
+  const history = [
+    { date: "2026-11-24", netWorthCents: 0, cashCents: 0, debtCents: 200_000 },
+    { date: "2026-11-30", netWorthCents: 0, cashCents: 0, debtCents: 190_000 },
+  ];
+  const paid = balanceSeries(history, "debt", "2026-11-30", "1W");
+  assert.equal(paid.change.text, "−$100.00 (−5.0%)", "debt went down, so the sign is minus");
+  assert.equal(paid.change.tone, "good");
+  const grew = balanceSeries([history[1], history[0]].map((row, index) => ({ ...row, date: history[index].date })), "debt", "2026-11-30", "1W");
+  assert.equal(grew.change.text, "+$100.00 (+5.3%)");
+  assert.equal(grew.change.tone, "bad", "more debt is the wrong way");
+  assert.equal(toneClass(paid.change.tone), "text-gain");
+  assert.equal(toneClass(grew.change.tone), "text-warn");
+});
+
+test("spent and income compare this month so far with last month through the same day, labeled, never against a missing start", () => {
+  const spent = flowSeries(LEDGER, "spent", "2026-11-03", "1W", CATEGORIES);
+  assert.equal(spent.change.text, "−$8.68 (−43.4%)");
+  assert.equal(spent.change.label, "vs. Oct 1–3");
+  // Last month has no income yet through Nov 14: amount only, flat.
+  assert.equal(flowSeries(LEDGER, "income", "2026-11-14", "1M", CATEGORIES).change.text, "$0.00");
+  // The pill does not move this comparison.
+  assert.equal(flowSeries(LEDGER, "spent", "2026-11-03", "All", CATEGORIES).change.text, spent.change.text);
+  // Records that begin on Oct 15 are compared from Oct 15, named, with no percent.
+  const late = [
+    { id: "l1", payee: "Sample shop", date: "2026-10-15", type: "expense", category: "shopping", amountCents: -1000 },
+    { id: "l2", payee: "Sample shop", date: "2026-11-03", type: "expense", category: "shopping", amountCents: -4000 },
+  ];
+  const partial = flowSeries(late, "spent", "2026-11-20", "1M", []);
+  assert.equal(partial.change.label, "vs. Oct 15–20");
+  assert.equal(partial.change.text, "+$30.00");
+  // Records that begin after the comparison window have nothing to compare.
+  assert.equal(flowSeries(late, "spent", "2026-11-10", "1M", []).change, null);
+});
+
+test("script-driven chart motion uses the shared easing curve", () => {
+  const ease = easingFor(MOTION.easeStandard);
+  assert.equal(ease(0), 0);
+  assert.equal(ease(1), 1);
+  assert.ok(ease(0.25) > 0.25 && ease(0.5) > 0.5, "the standard curve starts fast");
+  assert.ok(ease(0.6) > ease(0.5), "and never goes backwards");
+  assert.equal(easingFor("nonsense")(0.3), 0.3);
 });
