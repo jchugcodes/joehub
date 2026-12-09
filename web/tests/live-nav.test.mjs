@@ -89,6 +89,7 @@ async function withPage(cdp, url, width, cookie = "") {
           heights: links.map((link) => Math.round(link.getBoundingClientRect().height)),
           icons: links.map((link) => link.querySelector("svg") ? 1 : 0),
           finance: [...document.querySelectorAll("nav[aria-label='Finance sections'] a")].map((link) => (link.textContent || "").trim()),
+          fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth && nav.scrollWidth <= nav.clientWidth + 1,
           title: (document.querySelector("h1") || {}).textContent || "",
           example: document.body.innerText.includes("EXAMPLE DATA"),
           jobs: document.body.innerText.includes("JOBS"),
@@ -116,7 +117,7 @@ async function withPage(cdp, url, width, cookie = "") {
       returnByValue: true,
     });
     value = ready.result?.result?.value;
-    const productionFinance = value && value.labels.join("|") === "Tasks|Grocery|Finance" && url.endsWith("/finance");
+    const productionFinance = value && value.labels.join("|") === "Tasks|Grocery|Finance|Jobs" && url.endsWith("/finance");
     const financePage = /\/finance(\/|$)/.test(url);
     const laidOut = value && value.labels.length > 0 && (financePage ? value.finance.length > 0 && value.tabVisible : true) && (url.endsWith("/grocery") ? value.title === "Grocery" : true);
     if (laidOut && !(productionFinance && !value.net)) break;
@@ -143,22 +144,21 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     server = await boot(true);
 
     const home = await withPage(cdp, `${server.base}/`, 390, server.cookie);
-    assert.deepEqual(home.labels, ["Tasks", "Grocery", "Finance"]);
+    assert.deepEqual(home.labels, ["Tasks", "Grocery", "Finance", "Jobs"]);
     assert.ok(home.heights.every((height) => height >= 44), JSON.stringify(home.heights));
     assert.ok(home.icons.every((count) => count === 1));
     assert.equal(home.title, "Tasks");
     assert.equal(home.example, false);
-    assert.equal(home.jobs, false);
     assert.equal(home.journal, false);
     assert.equal(home.active.color, "rgb(168, 78, 0)");
     assert.match(home.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
     const wide = await withPage(cdp, `${server.base}/`, 1280, server.cookie);
-    assert.deepEqual(wide.labels, ["Tasks", "Grocery", "Finance"]);
+    assert.deepEqual(wide.labels, ["Tasks", "Grocery", "Finance", "Jobs"]);
     assert.equal(wide.active.color, "rgb(168, 78, 0)");
     assert.match(wide.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
     const grocery = await withPage(cdp, `${server.base}/grocery`, 390, server.cookie);
     assert.equal(grocery.title, "Grocery");
-    assert.deepEqual(grocery.labels, ["Tasks", "Grocery", "Finance"]);
+    assert.deepEqual(grocery.labels, ["Tasks", "Grocery", "Finance", "Jobs"]);
     assert.equal(grocery.active.color, "rgb(168, 78, 0)");
     assert.match(grocery.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
     const finance = await withPage(cdp, `${server.base}/finance`, 390, server.cookie);
@@ -193,10 +193,18 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     }
     const settings = await fetch(`${server.base}/more/settings`, { redirect: "manual" });
     assert.equal(settings.status, 200);
-    for (const path of ["/", "/jobs", "/journal", "/journal/compose", "/more", "/more/database", "/more/settings/extra", "/finance/debts", "/not-a-page"]) {
+    for (const path of ["/", "/journal", "/journal/compose", "/more", "/more/database", "/more/settings/extra", "/finance/debts", "/not-a-page"]) {
       const response = await fetch(`${server.base}${path}`, { redirect: "manual" });
       assert.equal(response.status, 307, path);
       assert.equal(new URL(response.headers.get("location"), server.base).pathname, "/tasks", path);
+    }
+    // Jobs is live: four tabs, the active state follows /jobs, and no tab row overflows at 390 or desktop width.
+    for (const width of [390, 1280]) {
+      const jobsPage = await withPage(cdp, `${server.base}/jobs`, width, server.cookie);
+      assert.deepEqual(jobsPage.labels, ["Tasks", "Grocery", "Finance", "Jobs"], String(width));
+      assert.ok(jobsPage.heights.every((height) => height >= 44), JSON.stringify(jobsPage.heights));
+      assert.equal(jobsPage.active.color, "rgb(168, 78, 0)");
+      assert.equal(jobsPage.fits, true, `nav fits at ${width}`);
     }
     const health = await fetch(`${server.base}/api/health`);
     assert.equal(health.status, 200);

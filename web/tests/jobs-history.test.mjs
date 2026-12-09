@@ -10,7 +10,7 @@ import { createUpstashStore } from "../lib/store-upstash.mjs";
 import { migrateLibsql } from "../scripts/libsql-migrate.mjs";
 import { startFakeUpstash } from "./support/fakes.mjs";
 
-// JG and JH. Fictional names only (example.com addresses). Jobs is hidden in production.
+// JG and JH. Fictional names only (example.com addresses). Jobs is live in production.
 const NOW = Date.parse("2026-12-08T12:00:00Z");
 const ROLE = { company: "Northwind Traders (example)", title: "Operations Analyst" };
 const SECRET = "jobs-history-secret";
@@ -219,7 +219,7 @@ test("libsql store: history, contacts and messages round-trip", async () => {
   }
 });
 
-test("the route takes the ops, names the field in a 400, and answers 404 in production", async () => {
+test("the route takes the ops, names the field in a 400, and works in production", async () => {
   const env = { NODE_ENV: "development", JOEHUB_SESSION_SECRET: SECRET };
   const runtime = createRuntime(env);
   const session = { id: "session-history", deviceId: "device-history", createdAt: NOW, expiresAt: NOW + 14 * 24 * 60 * 60 * 1000, revoked: false, owner: "owner-subject", label: "browser" };
@@ -234,6 +234,6 @@ test("the route takes the ops, names the field in a 400, and answers 404 in prod
   assert.deepEqual([good.status, good.body.events.length], [200, 2]);
   const bad = await handleJobPatch(id, { op: "addEvent", date: "2030-01-01", note: "Later" }, headers, env, runtime.store, limiter, NOW + 1, ip);
   assert.deepEqual([bad.status, bad.body.field], [400, "date"]);
-  const hidden = await handleJobPatch(id, { op: "addEvent", date: "2026-12-01", note: "x" }, headers, { ...env, VERCEL_ENV: "production" }, runtime.store, limiter, NOW + 1, ip);
-  assert.equal(hidden.status, 404);
+  const live = await handleJobPatch(id, { op: "addEvent", date: "2026-12-01", note: "x" }, headers, { ...env, VERCEL_ENV: "production" }, runtime.store, limiter, NOW + 1, ip);
+  assert.equal(live.status, 200);
 });

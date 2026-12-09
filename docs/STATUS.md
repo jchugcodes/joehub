@@ -4,8 +4,8 @@ Last updated: Dec 8, 2026
 
 ## Where things stand
 
-- Live in production: Tasks, Grocery, and Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending). Investments is built but hidden.
-- Hidden: Jobs and Journal. The Debts page is retired; debts live on Accounts.
+- Live in production: Tasks, Grocery, Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending), and Jobs (turned on Dec 9, starts empty; Joe adds his own roles). Investments is built but hidden.
+- Hidden: Journal. The Debts page is retired; debts live on Accounts.
 - Production storage is Upstash. Turso is chosen but not created yet.
 
 ## Just shipped (Dec 7–8)
@@ -17,9 +17,9 @@ Last updated: Dec 8, 2026
 
 ## Up next
 
-Batch 8 done Dec 8 (Jobs, still hidden): add, edit, delete, stages and outcomes (#118, own `jobs_docs` table behind `JOEHUB_BACKEND_JOBS`); board and searchable list (#119). Also fixed: debt terms can be entered by hand (#117); an impossible income date answers 400 (#118).
+Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
 
-Batch 9 approved Dec 8: 1) JE job detail on real data merged (#120): `/jobs/[id]` with description, link, pay, location, arrangement, fit, notes, questions and blockers. Still open in JE: interested, pass or save, and ask Scout (they belong with JB and the Scout write path). 2) JG dated history and JH recruiter contacts and messages are in review (one PR, Jobs still hidden): the server records created and stage/outcome changes, Joe can add and delete his own dated events, and contacts and messages live on the job doc (changed through PATCH ops, no new routes). Then: turn Jobs on (Joe's call), Scout's write path, and the Turso cutover once Joe creates the database.
+Batch 10 approved Dec 9: 1) Jobs turned on in production, in review (this PR); 2) then Scout's write path for found roles (ingest like Archer's) plus JB review (interested, pass, save); 3) then the Journal composer that saves, still hidden. The Turso cutover still needs Joe to create the database.
 
 ## Open issues and feedback
 
@@ -54,7 +54,7 @@ Batch 9 approved Dec 8: 1) JE job detail on real data merged (#120): `/jobs/[id]
 ## Waiting on Joe
 
 - Create the Turso account to unblock the cutovers (S6, S8, S12, S13, S14).
-- Decide when Debts, Jobs, and Journal go live.
+- Decide when Debts and Journal go live.
 - Re-add the iPhone home-screen shortcut to get the new icon, and leave "Open as Web App" off if iOS offers it.
 - Whether the home-screen shortcut should open as its own app (standalone). It stays a browser shortcut for now, because standalone on iOS has its own cookies and changes the Google sign-in redirect.
 

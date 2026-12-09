@@ -1,5 +1,5 @@
 /**
- * Production shows only the live primary tabs and the live Finance subtabs.
+ * Production shows only the live primary tabs (Tasks, Grocery, Finance, Jobs) and the live Finance subtabs.
  * Preview and local dev keep the full nav. Flip a Finance subtab on by setting live: true.
  * The Debts page is retired (SA): debts live on Accounts. The old path stays gated in production.
  * Settings is the one production page outside those tabs, and it is Appearance only.
@@ -19,6 +19,7 @@ export const LIVE_PRIMARY = [
   { href: TASKS_PATH, label: "Tasks", icon: "check" },
   { href: "/grocery", label: "Grocery", icon: "groceries" },
   { href: "/finance", label: "Finance", icon: "finance" },
+  { href: "/jobs", label: "Jobs", icon: "jobs" },
 ];
 
 export const FINANCE_TABS = [
@@ -29,7 +30,7 @@ export const FINANCE_TABS = [
   { href: "/finance/bills", label: "Bills", live: true, shipped: true },
 ];
 
-const LIVE_PREFIXES = ["/tasks", "/grocery", "/finance"];
+const LIVE_PREFIXES = ["/tasks", "/grocery", "/finance", "/jobs"];
 const LIVE_EXACT = new Set(["/more/settings"]);
 const GATED_FINANCE = ["/finance/debts"];
 
