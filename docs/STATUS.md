@@ -21,6 +21,8 @@ Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history
 
 Batch 10 approved Dec 9: 1) Jobs turned on in production, in review (this PR); 2) then Scout's write path for found roles (ingest like Archer's) plus JB review (interested, pass, save); 3) then the Journal composer that saves, still hidden. The Turso cutover still needs Joe to create the database.
 
+Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as done; FK merged into FO as one Finance polish pass. Order after batch 10: batch 11 TG, GG, TI; batch 12 TH, GF (live bot updates), Finance polish (FO+FK); batch 13 LC, IA, IB.
+
 ## Open issues and feedback
 
 - Dec 8, bug (Joe): no way to enter a rate, minimum or due date on debts. Fixed in PR #117.
