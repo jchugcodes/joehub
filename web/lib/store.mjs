@@ -36,7 +36,7 @@ const GROCERY_METHODS = [
   "clearGrocery",
 ];
 
-const JOBS_METHODS = ["listJobs", "createJob", "patchJob", "deleteJob"];
+const JOBS_METHODS = ["listJobs", "createJob", "patchJob", "deleteJob", "ingestRoles"];
 
 const FINANCE_METHODS = [
   "financeOverview",

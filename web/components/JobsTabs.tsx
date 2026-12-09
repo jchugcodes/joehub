@@ -8,6 +8,7 @@ const links = [
   { href: "/jobs#overview", label: "Overview" },
   { href: "/jobs#board", label: "Board" },
   { href: "/jobs#list", label: "List" },
+  { href: "/jobs/inbox", label: "Inbox" },
 ];
 
 function revealTab(item: HTMLElement, scroller: HTMLElement) {

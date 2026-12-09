@@ -12,7 +12,7 @@ import {
 import { validateListCreate, validateListPatch } from "./list-store.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { createFinanceReads } from "./finance-box.mjs";
-import { createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
+import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
 import { createFinanceWrites } from "./finance-writes.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import {
@@ -616,6 +616,14 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
       const result = patchJob(row ? [parse(String(row.body))] : [], id, raw, now);
       if (result.status === 200) await run("UPDATE jobs_docs SET body = ? WHERE web_id = ?", [JSON.stringify(result.job), result.job.id]);
       return { status: result.status, body: result.body };
+    },
+    async ingestRoles(drafts, source, now = Date.now()) {
+      const rows = (await run("SELECT body FROM jobs_docs")).rows;
+      const result = addFoundRoles(rows.map((row) => parse(String(row.body))), drafts, source, now);
+      for (const job of result.added) {
+        await run("INSERT INTO jobs_docs (web_id, body, created_at) VALUES (?, ?, ?)", [job.id, JSON.stringify(job), job.createdAt]);
+      }
+      return { status: 200, body: { added: result.added.length, duplicates: result.duplicates } };
     },
     async deleteJob(id) {
       const row = await one("SELECT body FROM jobs_docs WHERE web_id = ?", [String(id)]);

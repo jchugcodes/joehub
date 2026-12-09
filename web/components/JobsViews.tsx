@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "./Icon";
 import { OUTCOMES, STAGES, outcomeName, stageName, type Job, type JobsState } from "./JobsData";
 import { JobsSkeleton } from "./Skeleton";
-import { countByStage, filterJobs } from "../lib/jobs.mjs";
+import { countByStage, filterJobs, pipelineJobs } from "../lib/jobs.mjs";
 
 /** JF: your real jobs as a board and as a searchable list. The choice is remembered on this device. */
 
@@ -53,7 +53,8 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
   }
 
   const failed = forced === "error" || (forced === "" && state.failed);
-  const jobs: Job[] | null = forced === "loading" ? null : forced === "empty" ? [] : state.jobs;
+  // Roles a role-finder posted live in the Inbox, not in the pipeline.
+  const jobs: Job[] | null = forced === "loading" ? null : forced === "empty" ? [] : state.jobs ? (pipelineJobs(state.jobs) as Job[]) : null;
   const matches = useMemo(() => filterJobs(jobs || [], { query, stage, outcome }) as Job[], [jobs, query, stage, outcome]);
   const counts = useMemo(() => countByStage(jobs || []) as { stage: string; count: number }[], [jobs]);
   const phase = failed ? "error" : !jobs ? "loading" : jobs.length ? "list" : "empty";
