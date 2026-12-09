@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DeleteRow } from "./FieldGroup";
+import { useLivePoll } from "../lib/use-live-poll";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
 /** JC and JD: the jobs Joe adds and tracks by hand. Real data from /api/jobs; Jobs itself stays hidden in production. */
@@ -78,7 +79,8 @@ const PILL = "inline-flex min-h-11 items-center rounded-full border px-4 text-bo
 
 type Mode = "" | "add" | "edit";
 
-export function useJobs() {
+/** live: also re-read the list about every 20 seconds while the tab is visible (GF). Only the inbox asks for it. */
+export function useJobs({ live = false }: { live?: boolean } = {}) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [mode, setMode] = useState<Mode>("");
@@ -117,6 +119,8 @@ export function useJobs() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useLivePoll(() => (busy.current ? undefined : load()), live);
 
   function openAdd() {
     setMode("add");

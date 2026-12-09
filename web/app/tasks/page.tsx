@@ -6,6 +6,8 @@ import { Icon } from "../../components/Icon";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
+import { useLivePoll } from "../../lib/use-live-poll";
+import { resolveEdit } from "../../lib/live-conflict.mjs";
 import { Sheet } from "../../components/Sheet";
 import { DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { LoadError, RefreshBar, TasksSkeleton, TextLine } from "../../components/Skeleton";
@@ -74,6 +76,19 @@ const emptyDraft = (): Draft => ({
   status: "To do",
   project: "",
 });
+
+function draftFrom(task: Task): Draft {
+  return {
+    title: task.title,
+    notes: task.notes || "",
+    dueDate: task.dueDate || "",
+    priority: task.priority || "",
+    status: task.status === "Doing" || task.status === "Blocked" ? task.status : "To do",
+    project: task.project || "",
+  };
+}
+
+type EditConflict = { kind: "changed"; latest: Draft; updatedAt: number } | { kind: "gone" };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const STATUS_VAR: Record<string, string> = {
@@ -199,6 +214,8 @@ export default function TasksPage() {
   const actingRef = useRef(false);
   const idemRef = useRef("");
   const loadGen = useRef(0);
+  const [conflict, setConflict] = useState<EditConflict | null>(null);
+  const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const queryRef = useRef("");
   const seenRef = useRef(false);
   const skeletonRef = useRef(false);
@@ -225,10 +242,27 @@ export default function TasksPage() {
     setLink("offline");
   }, []);
 
-  const load = useCallback(async () => {
+  // GF: a fresh list arrived while an edit is open. Never touch the draft unless there is nothing unsaved.
+  const reconcileEdit = useCallback((fresh: Task[]) => {
+    const edit = editRef.current;
+    if (!edit.open || !edit.id) return;
+    const server = fresh.find((task) => task.id === edit.id) || null;
+    const serverDraft = server ? draftFrom(server) : null;
+    const verdict = resolveEdit({ base: edit.base, baseUpdatedAt: edit.baseAt, draft: edit.draft, server: serverDraft, serverUpdatedAt: server?.updatedAt ?? 0 });
+    if (verdict === "gone") setConflict({ kind: "gone" });
+    else if (server && serverDraft && verdict === "conflict") setConflict({ kind: "changed", latest: serverDraft, updatedAt: server.updatedAt });
+    else if (server && serverDraft && (verdict === "refresh" || verdict === "rebase")) {
+      if (verdict === "refresh") setDraft(serverDraft);
+      edit.base = serverDraft;
+      edit.baseAt = server.updatedAt;
+      setConflict(null);
+    }
+  }, []);
+
+  const load = useCallback(async (quiet = false) => {
     const gen = ++loadGen.current;
     const q = queryRef.current.trim();
-    const showBar = seenRef.current && skeletonRef.current;
+    const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
       const params = new URLSearchParams();
@@ -243,7 +277,10 @@ export default function TasksPage() {
       const at = Date.now();
       if (!q) writeCache(next, at);
       setTasks(next);
-      if (!q) setSavedAt(at);
+      if (!q) {
+        setSavedAt(at);
+        reconcileEdit(next);
+      }
       try {
         const listsResponse = await fetch("/api/lists", { cache: "no-store" });
         if (listsResponse.ok && gen === loadGen.current) {
@@ -268,7 +305,7 @@ export default function TasksPage() {
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [asOf, showCached]);
+  }, [asOf, showCached, reconcileEdit]);
 
   useEffect(() => {
     void load();
@@ -295,6 +332,34 @@ export default function TasksPage() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load, showCached]);
+
+  editRef.current.open = sheet === "edit";
+  editRef.current.id = editingId;
+  editRef.current.draft = draft;
+  useEffect(() => {
+    if (sheet !== "edit") setConflict(null);
+  }, [sheet]);
+
+  // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
+  useLivePoll(() => {
+    if (downRef.current || savingRef.current || queryRef.current.trim()) return undefined;
+    return load(true);
+  });
+
+  function keepMine() {
+    if (conflict?.kind !== "changed") return;
+    editRef.current.base = conflict.latest;
+    editRef.current.baseAt = conflict.updatedAt;
+    setConflict(null);
+  }
+
+  function loadLatest() {
+    if (conflict?.kind !== "changed") return;
+    editRef.current.base = conflict.latest;
+    editRef.current.baseAt = conflict.updatedAt;
+    setDraft(conflict.latest);
+    setConflict(null);
+  }
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -408,16 +473,12 @@ export default function TasksPage() {
 
   function openEdit(task: Task) {
     if (offline || mode !== "ready" || overlayHold === "offline") return;
-    const status: Status = task.status === "Doing" || task.status === "Blocked" ? task.status : "To do";
+    const opened = draftFrom(task);
     setEditingId(task.id);
-    setDraft({
-      title: task.title,
-      notes: task.notes || "",
-      dueDate: task.dueDate || "",
-      priority: task.priority || "",
-      status,
-      project: task.project || "",
-    });
+    setDraft(opened);
+    editRef.current.base = opened;
+    editRef.current.baseAt = task.updatedAt;
+    setConflict(null);
     setTitleError("");
     setFormError("");
     setGone("");
@@ -1023,6 +1084,32 @@ export default function TasksPage() {
         const created = editingTask ? createdLabel(editingTask.createdAt ?? Number.NaN) : "";
         const taskForm = (
           <form id="task-form" className="space-y-4" onSubmit={save}>
+            {conflict ? (
+              <div role="status" data-conflict={conflict.kind} className="rounded-2xl border border-line bg-page px-4 py-3">
+                <p className={`text-body font-medium ${conflict.kind === "gone" ? "text-warn" : "text-ink"}`}>
+                  {conflict.kind === "gone" ? "This task was removed or finished elsewhere." : "This task was changed elsewhere."}
+                </p>
+                <p className="mt-1 text-meta text-muted">
+                  {conflict.kind === "gone" ? "Your edits are still here, but they can't be saved." : "Your edits are still here and haven't been replaced."}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {conflict.kind === "gone" ? (
+                    <button type="button" data-conflict-action="close" onClick={() => { cancel(); setSelectedId(""); }} className="inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-body font-medium text-ink">
+                      Close
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" data-conflict-action="keep" onClick={keepMine} className="inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-body font-medium text-ink">
+                        Keep my edits
+                      </button>
+                      <button type="button" data-conflict-action="latest" onClick={loadLatest} className="inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-body font-medium text-ink">
+                        Load latest
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : null}
             {editingTask?.bot ? <BotLine bot={editingTask.bot} /> : null}
             <FieldGroup label="what">
               <FieldRow>
