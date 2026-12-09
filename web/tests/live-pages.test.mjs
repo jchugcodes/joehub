@@ -20,7 +20,7 @@ test("preview and dev keep the full nav", () => {
   );
 });
 
-test("production keeps Tasks, Grocery, Finance and the live finance subtabs", () => {
+test("production keeps Tasks, Grocery, Finance, Jobs and the live finance subtabs", () => {
   for (const env of [{ VERCEL_ENV: "production" }, { NEXT_PUBLIC_VERCEL_ENV: "production" }]) {
     assert.equal(productionNav(env), true);
     assert.deepEqual(
@@ -29,6 +29,7 @@ test("production keeps Tasks, Grocery, Finance and the live finance subtabs", ()
         { href: "/tasks", label: "Tasks" },
         { href: "/grocery", label: "Grocery" },
         { href: "/finance", label: "Finance" },
+        { href: "/jobs", label: "Jobs" },
       ],
     );
     assert.deepEqual(
@@ -42,13 +43,13 @@ test("production keeps Tasks, Grocery, Finance and the live finance subtabs", ()
 
 test("production middleware redirects gated pages and leaves auth and api alone", async () => {
   const env = { ...open, NEXT_PUBLIC_VERCEL_ENV: "production" };
-  for (const path of ["/", "/jobs", "/jobs/one", "/journal", "/journal/compose", "/more", "/more/database", "/finance/debts", "/not-a-page"]) {
+  for (const path of ["/", "/journal", "/journal/compose", "/more", "/more/database", "/finance/debts", "/not-a-page"]) {
     const decision = await decide(new Request(`http://127.0.0.1${path}`), env, Date.now());
     assert.equal(decision.type, "redirect", path);
     assert.equal(decision.location, "/tasks", path);
     assert.equal(isGatedPath(path), true);
   }
-  for (const path of ["/tasks", "/grocery", "/finance", "/finance/categories", "/finance/accounts", "/finance/bills", "/finance/spending", "/finance/transactions", "/finance/caps", "/finance/goals", "/finance/goals/emergency-fund", "/more/settings"]) {
+  for (const path of ["/tasks", "/grocery", "/finance", "/finance/categories", "/finance/accounts", "/finance/bills", "/finance/spending", "/finance/transactions", "/finance/caps", "/finance/goals", "/finance/goals/emergency-fund", "/jobs", "/jobs/one", "/more/settings"]) {
     const decision = await decide(new Request(`http://127.0.0.1${path}`), env, Date.now());
     assert.equal(decision.type, "next", path);
     assert.equal(isGatedPath(path), false, path);
@@ -91,12 +92,12 @@ test("production gate list is the live pages plus appearance settings", async ()
     "/finance/bills",
     "/finance/transactions",
     "/finance/caps",
+    "/jobs",
+    "/jobs/one",
     "/more/settings",
   ];
   const gated = [
     "/",
-    "/jobs",
-    "/jobs/one",
     "/journal",
     "/journal/compose",
     "/more",

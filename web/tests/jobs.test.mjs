@@ -10,7 +10,7 @@ import { createUpstashStore } from "../lib/store-upstash.mjs";
 import { migrateLibsql } from "../scripts/libsql-migrate.mjs";
 import { startFakeUpstash } from "./support/fakes.mjs";
 
-// JC and JD. Fictional companies only. Jobs is hidden in production, so none of this touches real data.
+// JC and JD. Fictional companies only. Fixtures only, so none of this touches real data.
 const NOW = Date.parse("2026-11-20T12:00:00-05:00");
 const SECRET = "jobs-route-secret";
 const IP = "203.0.113.77";
@@ -242,7 +242,7 @@ async function openRoutes() {
   return { env, store: runtime.store, cookie: seal(SECRET, session.id), limiter: createLimiter(200) };
 }
 
-test("jobs routes need a session, answer 400 and 404 plainly, and stay hidden in production", async () => {
+test("jobs routes need a session, answer 400 and 404 plainly, and work in production", async () => {
   const { env, store, cookie, limiter } = await openRoutes();
   const headers = headersFor(cookie);
   assert.equal((await handleJobsGet(headersFor(""), env, store, limiter, NOW, IP)).status, 401);
@@ -269,15 +269,15 @@ test("jobs routes need a session, answer 400 and 404 plainly, and stay hidden in
   const broken = { ...store, createJob: async () => { throw new Error("down"); } };
   assert.equal((await handleJobsPost(ROLE, headers, env, broken, limiter, NOW, IP)).status, 503);
 
-  // Production hides the area exactly as it hides the page.
+  // Production serves the area with a session and refuses it without one.
   const production = { ...env, VERCEL_ENV: "production" };
-  for (const result of [
-    await handleJobsGet(headers, production, store, limiter, NOW, IP),
-    await handleJobsPost(ROLE, headers, production, store, limiter, NOW, IP),
-    await handleJobPatch(id, { stage: "offer" }, headers, production, store, limiter, NOW, IP),
-    await handleJobDelete(id, headers, production, store, limiter, NOW, IP),
-  ]) {
-    assert.equal(result.status, 404);
-  }
-  assert.deepEqual((await store.listJobs()).jobs, [], "nothing was written in production");
+  assert.equal((await handleJobsGet(headersFor(""), production, store, limiter, NOW, IP)).status, 401);
+  assert.equal((await handleJobsPost(ROLE, headersFor(""), production, store, limiter, NOW, IP)).status, 401);
+  assert.equal((await handleJobsGet(headers, production, store, limiter, NOW, IP)).status, 200);
+  assert.deepEqual((await handleJobsGet(headers, production, store, limiter, NOW, IP)).body.jobs, []);
+  const prodMade = await handleJobsPost(ROLE, headers, production, store, limiter, NOW, IP);
+  assert.equal(prodMade.status, 201);
+  assert.equal((await handleJobPatch(prodMade.body.id, { stage: "offer" }, headers, production, store, limiter, NOW + 1, IP)).status, 200);
+  assert.equal((await handleJobDelete(prodMade.body.id, headers, production, store, limiter, NOW, IP)).status, 200);
+  assert.deepEqual((await store.listJobs()).jobs, []);
 });

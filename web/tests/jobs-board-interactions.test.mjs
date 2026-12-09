@@ -6,7 +6,7 @@ import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess,
 import { pointerClick, pressLabel } from "./support/pointer.mjs";
 
 // JF at 390 wide: three fictional jobs added through the API, the board columns, then the List view with a
-// search, a filter, no results and Clear filters. Jobs stays hidden in production; nothing here is real data.
+// search, a filter, no results and Clear filters. Nothing here is real data.
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
 const skip = chromeBin ? false : "google-chrome is not installed";
