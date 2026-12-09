@@ -19,7 +19,7 @@ Last updated: Dec 9, 2026
 
 Batch 10 done Dec 9: Jobs live in production (#122); bots write by role, not name (BR, docs/BOTS.md) and the Jobs Inbox for found roles and blockers (JB, closes JE; #123); Journal composer that saves (LB, #124, still hidden; own table journal_docs, flag JOEHUB_BACKEND_JOURNAL, cutover scripts). Bots, Scout included, can't write in production until Joe creates the Turso database; the cutover must run libsql-migrate before any bot writes.
 
-TG, GG, TH and TI were already shipped with v11 (confirmed in code Dec 9), so they're off the plan. Proposed batch 11 (waiting on Joe's OK): GF live bot updates without refresh; Finance polish (FO with FK, one screen per PR, Overview first); LC habit trends and streaks (Journal, hidden). Batch 11 approved Dec 9; GF building first (PR #125; Tasks, Grocery and the Jobs inbox). New Dec 9 (Joe): TJ and GH swipe left to delete, with Undo, on Tasks and Grocery (Joe: delete only for now); proposed next after batch 11, or in place of LC if Joe prefers. Then IA (interview notes in history).
+Batch 11 done Dec 9: FK headline change line with percent and chart morph (#126, live); LC journal streaks from saved entries (#127, Journal still hidden). GF live updates merged as #125 then reverted (#128) the same day at Joe's ask: each 20s poll re-read every task from Upstash (one GET per task, done included), too costly for an open tab. GF is being rebuilt to poll a small version key and reload only on change; it needs Joe's yes, with the command count per poll in the PR. Batch 12 approved Dec 9: GF rebuild, IA (interview notes on interview events), TJ+GH swipe left to delete with Undo on Tasks and Grocery (after GF lands, same files). TG, GG, TH and TI were already shipped with v11.
 
 Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as done; FK merged into FO as one Finance polish pass. Order: see the proposed batch 11 above. Jobs refined Dec 9: JA merged into JB as the Scout inbox; IB moved to Later. New story BR (Dec 9): bots write by role, not name; built with JB.
 
@@ -31,6 +31,7 @@ Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as do
 - From SD: on Upstash two spends at the same instant can lose one (same pattern as income; one user). Edit changes a set-aside's name and amount only.
 - From BB: on Upstash, Mark paid writes the bill and the Owed balance as two writes; a failure between them can leave one changed. Turso fixes this with one transaction.
 - From SA: the flaky account-groups and Delete-tap browser tests now wait for the control to stop moving.
+- Flaky on CI (Dec 9): debt-terms-interactions "enter a loan's rate, minimum and due date" at 390 missed [data-open-payoff] once, passed on re-run.
 - Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
 - From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
 - From LB: Joe's entries are kept apart from the sample check-ins on /journal (which stay labeled as samples); editing, deleting and filtering past entries are not built. The GET/POST route is `/api/journal/notes` (404 in production). Streaks (LC) and the sample feed are still demo data.
