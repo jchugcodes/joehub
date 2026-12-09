@@ -13,6 +13,7 @@ import { validateListCreate, validateListPatch } from "./list-store.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { createFinanceReads } from "./finance-box.mjs";
 import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
+import { createEntry, journalSnapshot } from "./journal.mjs";
 import { createFinanceWrites } from "./finance-writes.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import {
@@ -34,7 +35,7 @@ const TASK_ID = /^[A-Za-z0-9-]{1,80}$/;
 // Tasks tables come from web/migrations-libsql/003_tasks.sql.
 // Grocery documents come from 004_grocery_and_lists.sql plus 006_grocery_documents.sql.
 // Finance reads come from 007_finance_reads.sql. Finance writes use 008_finance_writes.sql.
-// Jobs come from 009_jobs.sql.
+// Jobs come from 009_jobs.sql. Journal entries come from 011_journal.sql.
 // createSqliteStore does not migrate.
 const LIST_ID = /^[A-Za-z0-9-]{1,80}$/;
 const TASK_METHODS = [
@@ -629,6 +630,18 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
       const row = await one("SELECT body FROM jobs_docs WHERE web_id = ?", [String(id)]);
       const result = deleteJob(row ? [parse(String(row.body))] : [], id);
       if (result.status === 200) await run("DELETE FROM jobs_docs WHERE web_id = ?", [String(id)]);
+      return { status: result.status, body: result.body };
+    },
+    // LB: one row per journal entry in journal_docs (011_journal.sql). Create is a single insert.
+    async listJournalEntries() {
+      const rows = (await run("SELECT body FROM journal_docs")).rows;
+      return journalSnapshot(rows.map((row) => parse(String(row.body))));
+    },
+    async createJournalEntry(raw, now = Date.now()) {
+      const result = createEntry([], raw, now);
+      if (result.status === 201) {
+        await run("INSERT INTO journal_docs (web_id, body, created_at) VALUES (?, ?, ?)", [result.entry.id, JSON.stringify(result.entry), result.entry.createdAt]);
+      }
       return { status: result.status, body: result.body };
     },
     ...createFinanceReads({ execute: (query) => run(query.sql, query.args || []) }, { allowSeed, env, transact }),
