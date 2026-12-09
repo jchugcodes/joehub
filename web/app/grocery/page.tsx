@@ -6,6 +6,9 @@ import { Icon } from "../../components/Icon";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
+import { EditConflictNotice } from "../../components/EditConflictNotice";
+import { useLivePoll } from "../../lib/use-live-poll";
+import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
 import { Sheet } from "../../components/Sheet";
 import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { GrocerySkeleton, LoadError, RefreshBar, TextLine } from "../../components/Skeleton";
@@ -23,6 +26,12 @@ type Draft = { name: string; quantity: string; notes: string; section: string };
 
 function emptyDraft(): Draft {
   return { name: "", quantity: "", notes: "", section: "" };
+}
+
+type EditConflict = { kind: "changed"; latest: Draft; updatedAt: number } | { kind: "gone" };
+
+function draftFrom(item: GroceryItem): Draft {
+  return { name: item.name, quantity: item.quantity || "", notes: item.notes || "", section: item.section || "" };
 }
 
 function openCache(): Promise<IDBDatabase> {
@@ -119,8 +128,11 @@ export default function GroceryPage() {
   const [wide, setWide] = useState(false);
   const downRef = useRef(false);
   const savingRef = useRef(false);
+  const togglingRef = useRef(0);
   const idemRef = useRef("");
   const loadGen = useRef(0);
+  const [conflict, setConflict] = useState<EditConflict | null>(null);
+  const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const seenRef = useRef(false);
   const skeletonRef = useRef(false);
   skeletonRef.current = skeletonOn;
@@ -142,9 +154,26 @@ export default function GroceryPage() {
     setLink("offline");
   }, []);
 
-  const load = useCallback(async () => {
+  // GF: a fresh list arrived while an edit is open. Never touch the draft unless there is nothing unsaved.
+  const reconcileEdit = useCallback((fresh: GroceryItem[]) => {
+    const edit = editRef.current;
+    if (!edit.open || !edit.id) return;
+    const server = fresh.find((item) => item.id === edit.id) || null;
+    const serverDraft = server ? draftFrom(server) : null;
+    const verdict = resolveEdit({ base: edit.base, baseUpdatedAt: edit.baseAt, draft: edit.draft, server: serverDraft, serverUpdatedAt: server?.updatedAt ?? 0 });
+    if (verdict === "gone") setConflict({ kind: "gone" });
+    else if (server && serverDraft && verdict === "conflict") setConflict({ kind: "changed", latest: serverDraft, updatedAt: server.updatedAt });
+    else if (server && serverDraft && (verdict === "refresh" || verdict === "rebase")) {
+      if (verdict === "refresh") setDraft(serverDraft);
+      edit.base = serverDraft;
+      edit.baseAt = server.updatedAt;
+      setConflict(null);
+    }
+  }, []);
+
+  const load = useCallback(async (quiet = false) => {
     const gen = ++loadGen.current;
-    const showBar = seenRef.current && skeletonRef.current;
+    const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
       const response = await fetch("/api/grocery", { cache: "no-store" });
@@ -157,6 +186,7 @@ export default function GroceryPage() {
       await writeCache(next, at);
       setItems(next);
       setSavedAt(at);
+      reconcileEdit(next);
       const recovered = downRef.current;
       downRef.current = false;
       setOffline(false);
@@ -165,13 +195,15 @@ export default function GroceryPage() {
       seenRef.current = true;
     } catch {
       if (gen !== loadGen.current) return;
+      // A quiet poll that fails waits for the next tick; only a real load or an offline event switches to the cache.
+      if (quiet) return;
       const snap = await readCache();
       showCached(snap);
       if (!snap) setMode("error");
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [showCached]);
+  }, [showCached, reconcileEdit]);
 
   useEffect(() => {
     void load();
@@ -198,6 +230,34 @@ export default function GroceryPage() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load, showCached]);
+
+  editRef.current.open = sheet && Boolean(editingId);
+  editRef.current.id = editingId || "";
+  editRef.current.draft = draft;
+  useEffect(() => {
+    if (!sheet || !editingId) setConflict(null);
+  }, [sheet, editingId]);
+
+  // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
+  useLivePoll(() => {
+    if (downRef.current || savingRef.current || togglingRef.current > 0) return undefined;
+    return load(true);
+  });
+
+  function keepMine() {
+    if (conflict?.kind !== "changed") return;
+    editRef.current.base = conflict.latest;
+    editRef.current.baseAt = conflict.updatedAt;
+    setConflict(null);
+  }
+
+  function loadLatest() {
+    if (conflict?.kind !== "changed") return;
+    editRef.current.base = conflict.latest;
+    editRef.current.baseAt = conflict.updatedAt;
+    setDraft(conflict.latest);
+    setConflict(null);
+  }
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -292,12 +352,11 @@ export default function GroceryPage() {
     if (offline || mode !== "ready" || overlayHold === "offline") return;
     setEditingId(item.id);
     setConfirmDelete(false);
-    setDraft({
-      name: item.name,
-      quantity: item.quantity || "",
-      notes: item.notes || "",
-      section: item.section || "",
-    });
+    const opened = draftFrom(item);
+    setDraft(opened);
+    editRef.current.base = opened;
+    editRef.current.baseAt = item.updatedAt;
+    setConflict(null);
     setNameError("");
     setQuantityError("");
     setFormError("");
@@ -337,6 +396,7 @@ export default function GroceryPage() {
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (savingRef.current || offline) return;
+    if (editingId && conflict?.kind === "gone") return;
     const name = draft.name.trim();
     if (!name) {
       setNameError("Enter a name.");
@@ -345,6 +405,7 @@ export default function GroceryPage() {
       return;
     }
     savingRef.current = true;
+    loadGen.current += 1;
     setSaving(true);
     setNameError("");
     setQuantityError("");
@@ -353,6 +414,11 @@ export default function GroceryPage() {
     const payload: Record<string, string> = editing
       ? { name, quantity: draft.quantity.trim(), notes: draft.notes.trim(), section: draft.section.trim() }
       : { name };
+    if (editing) {
+      // Send only what was changed, so a change made elsewhere to another field is not written over.
+      const changed = new Set(changedFields(editRef.current.base, draft));
+      if (changed.size) for (const key of Object.keys(payload)) if (!changed.has(key)) delete payload[key];
+    }
     if (!editing) {
       if (draft.quantity.trim()) payload.quantity = draft.quantity.trim();
       if (draft.notes.trim()) payload.notes = draft.notes.trim();
@@ -404,6 +470,9 @@ export default function GroceryPage() {
     }
     setListError("");
     const path = item.checked ? "uncheck" : "check";
+    // Hold the poll off and discard any read already in flight, so it can't put the old tick back.
+    togglingRef.current += 1;
+    loadGen.current += 1;
     try {
       const response = await fetch(`/api/grocery/${item.id}/${path}`, { method: "POST" });
       const body = (await response.json().catch(() => null)) as GroceryItem | null;
@@ -411,11 +480,13 @@ export default function GroceryPage() {
         setListError("Couldn't update this item.");
         return;
       }
-      const next = items.map((row) => (row.id === body.id ? body : row));
-      setItems(next);
-      await writeCache(next, Date.now());
+      setItems((current) => current.map((row) => (row.id === body.id ? body : row)));
+      loadGen.current += 1;
+      void load(true);
     } catch {
       setListError("Couldn't update this item.");
+    } finally {
+      togglingRef.current -= 1;
     }
   }
 
@@ -425,6 +496,7 @@ export default function GroceryPage() {
       return;
     }
     savingRef.current = true;
+    loadGen.current += 1;
     setSaving(true);
     setFormError("");
     try {
@@ -451,6 +523,7 @@ export default function GroceryPage() {
   async function removeItem() {
     if (savingRef.current || offline || !editingId) return;
     savingRef.current = true;
+    loadGen.current += 1;
     setSaving(true);
     setFormError("");
     const id = editingId;
@@ -496,7 +569,7 @@ export default function GroceryPage() {
             .map((item) => item.name)
             .join(", ")}, and ${checkedItems[checkedItems.length - 1].name}`;
   const addDisabled = offline || mode !== "ready";
-  const saveDisabled = offline || saving;
+  const saveDisabled = offline || saving || (Boolean(editingId) && conflict?.kind === "gone");
   const selectedItem = items.find((item) => item.id === selectedId) || null;
   const panelOffline = overlayOn && (overlayHold === "offline" || offline);
   const panelOpen = overlayOn && (Boolean(selectedItem) || (sheet && Boolean(editingId)));
@@ -668,6 +741,9 @@ export default function GroceryPage() {
       {(() => {
         const itemForm = (
           <form id="grocery-form" className="space-y-4" onSubmit={save}>
+            {conflict ? (
+              <EditConflictNotice kind={conflict.kind} noun="item" onKeep={keepMine} onLatest={loadLatest} onClose={() => { cancel(); setSelectedId(""); }} />
+            ) : null}
             <FieldGroup label="what">
               <FieldRow>
                 <label className="block text-meta text-muted" htmlFor="grocery-name">
@@ -835,7 +911,7 @@ export default function GroceryPage() {
             slim={Boolean(sheet && editingId)}
             sheet={Boolean(sheet && editingId)}
             action={sheet && editingId ? (
-              <button type="submit" form="grocery-form" disabled={offline || saving || panelOffline} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
+              <button type="submit" form="grocery-form" disabled={offline || saving || panelOffline || conflict?.kind === "gone"} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
                 <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saving ? "Saving…" : "Save"}</span>
               </button>
             ) : (
