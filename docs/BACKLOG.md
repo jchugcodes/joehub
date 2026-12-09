@@ -151,6 +151,16 @@ On the computer, it is a panel beside the page so Joe can still see what is unde
 Opening a transaction or other detail from an overlay opens inside the same panel, not a second one.
 4.
 Top-level tabs and navigation stay full pages. Short confirms, such as delete, stay small dialogs (Cato product call, Nov 11). Applies app-wide going forward; existing bottom sheets and full-page edits are migrated in this story.
+XN · Rethink section navigation
+New Dec 9 from Joe, from his iPhone. Needs a design decision with Joe before building.
+1.
+Bug: on Jobs, the top Board and List tabs don't visibly do anything (the underline stays on Overview), and they repeat the Board/List switch on the Overview page. Joe's call: remove the top Board and List tabs; keep the switch.
+2.
+Finance's top tabs (Overview, Spending, Goals, Accounts, Bills) also repeat what Overview's rows already open, so there are two ways to every page. Joe isn't a fan of the top tabs.
+3.
+Proposed direction (for Joe's OK): each area's Overview is its home. Sub-pages open from Overview rows and have a back link to it; the top tab strips go away in Finance and Jobs. The bottom tab bar (Tasks, Grocery, Finance, Jobs) stays. Jobs Inbox is reached from a row on Jobs Overview showing how many roles are waiting.
+4.
+No page or link is lost: every page reachable today is still reachable in two taps or fewer from the bottom bar, deep links and bookmarks keep working, and back returns to where Joe was. Works at 390 and 1280.
 1 · MVP
 To-do and Grocery are done and live in production on Joe's real data. XA and XB are accepted. GF (live bot updates) comes later in this epic. v11 · Tasks/Grocery polish shipped Nov 11.
 To-do list
