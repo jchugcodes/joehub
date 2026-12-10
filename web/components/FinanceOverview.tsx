@@ -343,7 +343,14 @@ export function FinanceOverview() {
   }, [load, loadBills, loadSetAside, tone, skeletonOn]);
 
   // GR: pull down to refresh and the header's Refresh control reuse the same refresh as focus.
-  const pull = usePullRefresh(refresh);
+  const pull = usePullRefresh(() => {
+    // Offline: still let refresh set the offline notice, but show no spinner.
+    if (!navigator.onLine) {
+      void refresh();
+      return false;
+    }
+    return refresh();
+  });
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

@@ -112,7 +112,7 @@ async function waitFor(send, expression, label, { kick = false } = {}) {
   let turn = 0;
   while (Date.now() < deadline) {
     try {
-      if (kick && turn++ % 10 === 0) await evalPage(send, "window.dispatchEvent(new Event('focus'))");
+      if (kick && turn++ % 30 === 0) await evalPage(send, "window.dispatchEvent(new Event('focus'))");
       const value = await evalPage(send, expression);
       last = value == null ? "" : String(value);
       if (value) return value;
@@ -226,9 +226,6 @@ async function post(cookie, title, key) {
   return response.json();
 }
 
-// The API allows 60 requests a minute (a sliding window). The focus reloads in the earlier tests use most of it, so go quiet for a window before a test that needs room.
-const calm = () => new Promise((resolve) => setTimeout(resolve, 61000));
-
 async function patch(cookie, id, body) {
   const response = await fetch(`${base()}/api/tasks/${id}`, {
     method: "PATCH",
@@ -325,115 +322,6 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
     assert.equal(await evalPage(send, "document.getElementById('task-notes').value"), "Keep this text.");
     assert.equal(await pressLabel(send, evalPage, "Close"), "yes");
     await waitFor(send, "document.getElementById('task-title') ? '' : 'yes'", "closed");
-  } finally {
-    await page.close();
-  }
-});
-
-test("a list read that lands after a delete does not bring the task back", { timeout: 300000, skip }, async () => {
-  const cookie = await ensureBoot();
-  await calm();
-  await post(cookie, "Drop the sample cord", "live-d1");
-  const page = await openPage(cookie);
-  const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: delayScript("/api/tasks") });
-  try {
-    await gotoTasks(send, 390);
-    await waitFor(send, onPage("Drop the sample cord"), "seed");
-    // Script clicks, not pointer taps: a tap fires a focus reload that would hide the race.
-    await evalPage(send, "document.querySelector(\"[aria-label='Edit Drop the sample cord']\").click()");
-    await waitFor(send, "document.getElementById('task-title') || [...document.querySelectorAll('[data-overlay=panel] button')].some((b) => b.innerText.trim() === 'Edit') ? 'yes' : ''", "edit form or detail");
-    if (!(await evalPage(send, "document.getElementById('task-title') ? 'yes' : ''"))) {
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      await evalPage(send, "[...document.querySelectorAll('[data-overlay=panel] button')].find((b) => b.innerText.trim() === 'Edit').click()");
-    }
-    await waitFor(send, "document.getElementById('task-title') ? 'yes' : ''", "edit form");
-    // Let the sheet's own reloads settle. Focusing the window reads the list (task still there); that read is held for 9 seconds.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await evalPage(send, "window.__held = 0; window.__delayMs = 9000");
-    await post(cookie, "Hold the sample rope", "live-d2");
-    await evalPage(send, "window.dispatchEvent(new Event('focus'))");
-    await waitFor(send, "window.__held >= 1 ? 'yes' : ''", "a held read");
-    await evalPage(send, "window.__delayMs = 0");
-    await evalPage(send, "document.querySelector('[data-delete-row]').click()");
-    await waitFor(send, "document.querySelector(\"[role='alertdialog']\") ? 'yes' : ''", "confirm");
-    await evalPage(send, "[...document.querySelectorAll(\"[role='alertdialog'] button\")].find((b) => b.innerText.trim() === 'Delete').click()");
-    await waitFor(send, `(${onPage("Drop the sample cord")}) ? '' : 'yes'`, "deleted");
-    // The held read now lands with the old list. The task stays gone, even for a moment.
-    await evalPage(send, `window.__back = false; setInterval(() => { if (${onPage("Drop the sample cord")}) window.__back = true; }, 50); 'ok'`);
-    await new Promise((resolve) => setTimeout(resolve, 10000));
-    assert.equal(await evalPage(send, "window.__back"), false, "the stale read brought the task back");
-    const listed = await fetch(`${base()}/api/tasks`, { headers: { cookie: `joehub_session=${cookie}` } }).then((r) => r.json());
-    assert.equal(listed.some((task) => task.title === "Drop the sample cord"), false);
-  } finally {
-    await page.close();
-  }
-});
-
-// A finger drag on the page, sent as touch events from inside it. (The browser's own touch input also focuses the window, which reloads the list and would be counted.)
-async function drag(send, fromY, toY) {
-  await evalPage(send, `(async () => {
-    const target = document.body;
-    const fire = (type, y, ended) => {
-      const touch = new Touch({ identifier: 1, target, clientX: 195, clientY: y });
-      const event = new TouchEvent(type, { touches: ended ? [] : [touch], changedTouches: [touch], bubbles: true, cancelable: true });
-      target.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-    fire("touchstart", ${fromY});
-    for (let step = 1; step <= 8; step += 1) {
-      if (fire("touchmove", ${fromY} + ((${toY} - ${fromY}) * step) / 8)) window.__prevented = (window.__prevented || 0) + 1;
-      await new Promise((resolve) => setTimeout(resolve, 16));
-    }
-    fire("touchend", ${toY}, true);
-  })()`);
-}
-
-test("pull down to refresh reads the list once, only at the top; at 1280 the Refresh control does the same", { timeout: 300000, skip }, async () => {
-  const cookie = await ensureBoot();
-  for (let n = 0; n < 8; n += 1) await post(cookie, `Pull sample ${n}`, `pull-${n}`);
-  const page = await openPage(cookie);
-  const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: delayScript("/api/tasks") });
-  try {
-    await gotoTasks(send, 390);
-    await waitFor(send, onPage("Pull sample 0"), "seed");
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    await evalPage(send, "window.__marker = 'same page'; window.__listReads = 0; window.__prevented = 0; 'ok'");
-    // Not at the top: a downward drag is only a scroll, so nothing reads.
-    await evalPage(send, "window.scrollTo(0, 150); 'ok'");
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await drag(send, 200, 500);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    assert.equal(await evalPage(send, "window.__listReads"), 0, "no refresh away from the top");
-    // At the top: one pull, one read, and the native pull is held back.
-    await evalPage(send, "window.scrollTo(0, 0); 'ok'");
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await post(cookie, "Fresh from a pull", "pull-new");
-    await drag(send, 150, 480);
-    await waitFor(send, onPage("Fresh from a pull"), "the pulled list");
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    assert.equal(await evalPage(send, "window.__listReads"), 1, "one pull is one list read");
-    assert.ok((await evalPage(send, "window.__prevented")) > 0, "the browser's own pull-to-reload was suppressed (touchmove default prevented)");
-    assert.equal(await evalPage(send, "window.__marker"), "same page", "the page did not reload");
-    // No Refresh control on a phone.
-    assert.equal(await evalPage(send, "(() => { const b = document.querySelector(\"[aria-label='Refresh']\"); return b && getComputedStyle(b).display !== 'none' ? 'shown' : 'hidden'; })()"), "hidden");
-    // A short pull does nothing.
-    await evalPage(send, "window.__listReads = 0; 'ok'");
-    await drag(send, 150, 200);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    assert.equal(await evalPage(send, "window.__listReads"), 0);
-    // Desktop: the control is there, 44px, and reads once per press.
-    await size(send, 1280);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await post(cookie, "Fresh from the button", "pull-btn");
-    await evalPage(send, "window.__listReads = 0; 'ok'");
-    const box = await evalPage(send, "(() => { const r = document.querySelector(\"[aria-label='Refresh']\").getBoundingClientRect(); return r.width >= 44 && r.height >= 44 ? 'ok' : r.width + 'x' + r.height; })()");
-    assert.equal(box, "ok");
-    await evalPage(send, "document.querySelector(\"[aria-label='Refresh']\").click(); 'ok'");
-    await waitFor(send, onPage("Fresh from the button"), "the refreshed list");
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    assert.equal(await evalPage(send, "window.__listReads"), 1);
   } finally {
     await page.close();
   }

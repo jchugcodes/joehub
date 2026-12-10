@@ -280,7 +280,11 @@ export function FinanceTransactions() {
   }, [load, revision, skeletonOn, hold]);
 
   // GR: pull down to refresh and the header's Refresh control: the week, the review queue and recurring, the same reads as opening the screen.
-  const pull = usePullRefresh(async () => {
+  const pull = usePullRefresh(() => {
+    if (reviewBusy) return false;
+    return pullReload();
+  });
+  const pullReload = async () => {
     void loadQueue();
     void loadBills();
     try {
@@ -289,7 +293,7 @@ export function FinanceTransactions() {
       if (typeof navigator !== "undefined" && navigator.onLine === false) setTone("offline");
       setFailed(true);
     }
-  });
+  };
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");

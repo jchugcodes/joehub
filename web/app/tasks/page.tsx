@@ -344,7 +344,7 @@ export default function TasksPage() {
 
   // GR: pull down to refresh (and the header's Refresh control). Same load as on focus; an open edit is never overwritten, the notice handles it.
   const pull = usePullRefresh(() => {
-    if (savingRef.current || actingRef.current) return undefined;
+    if (savingRef.current || actingRef.current) return false;
     return load();
   });
 
@@ -872,7 +872,7 @@ export default function TasksPage() {
       <div className="relative min-w-0 flex-1">
       <PullSpinner pull={pull} />
       <header className="relative flex items-start justify-between gap-3 px-5 pt-3">
-        {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
+        {skeletonOn && (reloading || refreshing) && !pull.refreshing ? <RefreshBar /> : null}
         <div>
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Tasks</h1>

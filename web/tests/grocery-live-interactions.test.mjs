@@ -122,7 +122,7 @@ async function waitFor(send, expression, label, { budget = 45000, kick = false }
   let turn = 0;
   while (Date.now() < deadline) {
     try {
-      if (kick && turn++ % 10 === 0) await evalPage(send, "window.dispatchEvent(new Event('focus'))");
+      if (kick && turn++ % 30 === 0) await evalPage(send, "window.dispatchEvent(new Event('focus'))");
       const value = await evalPage(send, expression);
       last = value == null ? "" : String(value);
       if (value) return value;

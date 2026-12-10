@@ -241,7 +241,7 @@ export default function GroceryPage() {
 
   // GR: pull down to refresh (and the header's Refresh control). Same load as on focus; an open edit is never overwritten, the notice handles it.
   const pull = usePullRefresh(() => {
-    if (savingRef.current || togglingRef.current > 0) return undefined;
+    if (savingRef.current || togglingRef.current > 0) return false;
     return load();
   });
 
@@ -605,7 +605,7 @@ export default function GroceryPage() {
       <PullSpinner pull={pull} />
       <div className={`relative min-w-0 flex-1 ${wide ? (sheet ? "max-w-[520px] opacity-50" : "max-w-[640px]") : ""}`}>
         <header className={`relative flex items-start justify-between gap-3 ${wide ? "" : "px-5 pt-2"}`}>
-          {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
+          {skeletonOn && (reloading || refreshing) && !pull.refreshing ? <RefreshBar /> : null}
           <div>
             <p className="text-meta text-muted"><Wordmark /></p>
             <h1 className="text-title font-medium">Grocery</h1>

@@ -4,7 +4,10 @@
  * and is let go past the threshold. One pull gives at most one refresh, and none while a load is already running.
  */
 
-export const PULL_THRESHOLD = 64;
+/** Pull distance (after the 0.5 resistance) that triggers a refresh: about 96px of finger travel. */
+export const PULL_THRESHOLD = 48;
+/** Anything open that should keep the touch: a sheet, panel or dialog, or a confirm. */
+export const BLOCKING_SELECTOR = '[role="dialog"], [role="alertdialog"]';
 export const PULL_MAX = 96;
 const SLOP = 8;
 const RESISTANCE = 0.5;

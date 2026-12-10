@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PULL_THRESHOLD, createPull } from "../lib/pull-refresh.mjs";
+import { BLOCKING_SELECTOR, PULL_THRESHOLD, createPull } from "../lib/pull-refresh.mjs";
 
 function make(overrides = {}) {
   const state = { top: true, busy: false, refreshes: 0 };
@@ -79,4 +79,22 @@ test("a pull that is dragged back above the threshold before lifting does not re
 test("the pull distance is capped so the spinner stays small", () => {
   const { pull } = make();
   assert.ok(drag(pull, 2000).distance <= 96);
+});
+
+test("the blocking selector covers sheets and confirms, and a blocked touch never pulls", () => {
+  assert.match(BLOCKING_SELECTOR, /role="dialog"/);
+  assert.match(BLOCKING_SELECTOR, /role="alertdialog"/);
+  const { pull, state } = make();
+  pull.start(100, 200, { blocked: true });
+  assert.equal(pull.move(100, 600).pulling, false);
+  assert.equal(pull.end(), false);
+  assert.equal(state.refreshes, 0);
+});
+
+test("the threshold is about 96px of finger travel", () => {
+  assert.equal(PULL_THRESHOLD * 2, 96);
+  const { pull, state } = make();
+  drag(pull, 100);
+  assert.equal(pull.end(), true);
+  assert.equal(state.refreshes, 1);
 });

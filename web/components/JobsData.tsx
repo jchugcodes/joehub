@@ -126,7 +126,7 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
   }, [load]);
 
   // GR: pull down to refresh, and the Refresh control. Same read as a first load, so a failure shows the usual error.
-  const pull = usePullRefresh(() => (busy.current ? undefined : load()));
+  const pull = usePullRefresh(() => (busy.current ? false : load()));
 
   // Back on the tab: read at once.
   useEffect(() => {
