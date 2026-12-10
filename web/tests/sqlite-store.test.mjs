@@ -335,8 +335,7 @@ test("the tasks flag selects sqlite for tasks and leaves the rest on the current
     const before = fake.commands.length;
     const created = await selected.store.createTask({ title: "Only sqlite" }, "sel-1", NOW);
     assert.equal(created.status, 201);
-    // The only thing a sqlite task write sends to Redis is the area's change counter (GF).
-    assert.deepEqual(fake.commands.slice(before).map((args) => [args[0], String(args[1]).replace(/^.*(joehub:version:\w+)$/, "$1")]), [["INCR", "joehub:version:tasks"]]);
+    assert.equal(fake.commands.length, before);
     assert.equal(await taskCount(client), 1);
     const listed = await selected.store.createList({ name: "Home", color: "#227777" }, NOW);
     await selected.store.listLists();

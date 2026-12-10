@@ -8,6 +8,8 @@ import { goalDateShort, goalFigures, goalLine, goalPercent, goalsSummary, goalsV
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { GoalsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
+import { usePullRefresh } from "../lib/use-pull-refresh";
+import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { useOverlayHolds, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { DeleteRow, FactRow, FieldGroup } from "./FieldGroup";
@@ -174,6 +176,9 @@ export function FinanceGoals({ selectedSlug = "" }: { selectedSlug?: string }) {
       gone = true;
     };
   }, [load, failLoad]);
+
+  // GR: pull down to refresh and the header's Refresh control.
+  const pull = usePullRefresh(() => load().catch(failLoad));
 
   function retryLoad() {
     setFailed(false);
@@ -672,13 +677,17 @@ export function FinanceGoals({ selectedSlug = "" }: { selectedSlug?: string }) {
     >
       <header className="relative flex items-center justify-between px-5 pt-2 lg:max-w-[600px]">
         {showBar ? <RefreshBar /> : null}
+        <PullSpinner pull={pull} />
         <div>
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Finance</h1>
         </div>
+        <div className="flex items-center">
+        <RefreshControl pull={pull} />
         <button type="button" aria-label="Add a goal" aria-disabled={blocked || undefined} onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-accent"}`}>
           Add
         </button>
+        </div>
       </header>
       <div className="mt-3">
         <FinanceTabs />

@@ -7,9 +7,9 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
-import { useLivePoll } from "../../lib/use-live-poll";
+import { usePullRefresh } from "../../lib/use-pull-refresh";
+import { PullSpinner, RefreshControl } from "../../components/PullRefresh";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
-import { createVersionWatch, pollIfChanged } from "../../lib/live-version.mjs";
 import { Sheet } from "../../components/Sheet";
 import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
 import { GrocerySkeleton, LoadError, RefreshBar, TextLine } from "../../components/Skeleton";
@@ -132,7 +132,6 @@ export default function GroceryPage() {
   const togglingRef = useRef(0);
   const idemRef = useRef("");
   const loadGen = useRef(0);
-  const watch = useMemo(() => createVersionWatch("/api/grocery/version"), []);
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const seenRef = useRef(false);
@@ -173,20 +172,17 @@ export default function GroceryPage() {
     }
   }, []);
 
-  const load = useCallback(async (quiet = false, known?: string | null) => {
+  const load = useCallback(async (quiet = false) => {
     const gen = ++loadGen.current;
     const showBar = !quiet && seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
-      // Read the version first and wait for it, so the list is at least as new as the number it is filed under.
-      const v = known !== undefined ? known : await watch.read();
       const response = await fetch("/api/grocery", { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
       const body = (await response.json()) as unknown;
       if (!Array.isArray(body)) throw new Error("grocery");
       if (gen !== loadGen.current) return;
       const next = body as GroceryItem[];
-      watch.mark(v);
       const at = Date.now();
       await writeCache(next, at);
       setItems(next);
@@ -200,7 +196,7 @@ export default function GroceryPage() {
       seenRef.current = true;
     } catch {
       if (gen !== loadGen.current) return;
-      // A quiet poll that fails waits for the next tick; only a real load or an offline event switches to the cache.
+      // A quiet read that fails changes nothing; only a real load or an offline event switches to the cache.
       if (quiet) return;
       const snap = await readCache();
       showCached(snap);
@@ -208,7 +204,7 @@ export default function GroceryPage() {
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [showCached, reconcileEdit, watch]);
+  }, [showCached, reconcileEdit]);
 
   useEffect(() => {
     void load();
@@ -243,14 +239,10 @@ export default function GroceryPage() {
     if (!sheet || !editingId) setConflict(null);
   }, [sheet, editingId]);
 
-  // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
-  useLivePoll(() => {
-    if (downRef.current || savingRef.current || togglingRef.current > 0) return undefined;
-    return pollIfChanged(watch, (version: string) => load(true, version));
-  }, true, () => {
-    // Back from an idle stop: one full load, under the same conditions as a poll.
-    if (downRef.current || savingRef.current || togglingRef.current > 0) return undefined;
-    return load(true);
+  // GR: pull down to refresh (and the header's Refresh control). Same load as on focus; an open edit is never overwritten, the notice handles it.
+  const pull = usePullRefresh(() => {
+    if (savingRef.current || togglingRef.current > 0) return undefined;
+    return load();
   });
 
   function keepMine() {
@@ -610,6 +602,7 @@ export default function GroceryPage() {
 
   return (
     <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`grocery-type ${wide ? "flex min-w-0 items-start gap-6 px-8 pt-4" : "min-w-0"}`}>
+      <PullSpinner pull={pull} />
       <div className={`relative min-w-0 flex-1 ${wide ? (sheet ? "max-w-[520px] opacity-50" : "max-w-[640px]") : ""}`}>
         <header className={`relative flex items-start justify-between gap-3 ${wide ? "" : "px-5 pt-2"}`}>
           {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
@@ -617,7 +610,10 @@ export default function GroceryPage() {
             <p className="text-meta text-muted"><Wordmark /></p>
             <h1 className="text-title font-medium">Grocery</h1>
           </div>
-          <SettingsLink />
+          <div className="flex shrink-0 items-center">
+            <RefreshControl pull={pull} />
+            <SettingsLink />
+          </div>
         </header>
         <div className="pointer-events-none absolute inset-x-0 top-0 z-20">{banners}</div>
         {checkedCount > 0 ? (

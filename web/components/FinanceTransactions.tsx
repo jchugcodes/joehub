@@ -16,6 +16,8 @@ import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { Sheet } from "./Sheet";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { LoadError, RefreshBar, TextLine, TransactionsSkeleton } from "./Skeleton";
+import { usePullRefresh } from "../lib/use-pull-refresh";
+import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { Wordmark } from "./Brand";
 import Link from "next/link";
 import { historyHref } from "../lib/history-view.mjs";
@@ -276,6 +278,18 @@ export function FinanceTransactions() {
       gone = true;
     };
   }, [load, revision, skeletonOn, hold]);
+
+  // GR: pull down to refresh and the header's Refresh control: the week, the review queue and recurring, the same reads as opening the screen.
+  const pull = usePullRefresh(async () => {
+    void loadQueue();
+    void loadBills();
+    try {
+      await load();
+    } catch {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) setTone("offline");
+      setFailed(true);
+    }
+  });
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -969,6 +983,7 @@ export function FinanceTransactions() {
     >
       <header className="relative flex items-end justify-between gap-3 px-5 pt-2 lg:max-w-[600px]">
         {skeletonOn && refreshing && week ? <RefreshBar /> : null}
+        <PullSpinner pull={pull} />
         <div className="min-w-0">
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Transactions</h1>
@@ -978,6 +993,8 @@ export function FinanceTransactions() {
             Review {queue.count}
           </button>
         ) : null}
+        <div className="flex shrink-0 items-center">
+        <RefreshControl pull={pull} />
         <button
           type="button"
           aria-label="Add expense or income"
@@ -987,6 +1004,7 @@ export function FinanceTransactions() {
         >
           Add
         </button>
+        </div>
       </header>
       <div className="mt-3">
         <FinanceTabs />

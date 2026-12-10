@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DeleteRow } from "./FieldGroup";
-import { useLivePoll } from "../lib/use-live-poll";
-import { createVersionWatch, pollIfChanged } from "../lib/live-version.mjs";
+import { usePullRefresh } from "../lib/use-pull-refresh";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
 /** JC and JD: the jobs Joe adds and tracks by hand. Real data from /api/jobs; Jobs itself stays hidden in production. */
@@ -80,7 +79,7 @@ const PILL = "inline-flex min-h-11 items-center rounded-full border px-4 text-bo
 
 type Mode = "" | "add" | "edit";
 
-/** live: also re-read the list about every 20 seconds while the tab is visible (GF). Only the inbox asks for it. */
+/** live: also re-read the list when the tab comes back or the window is focused (GF). Only the inbox asks for it. `pull` is the pull-to-refresh state (GR) for the screen to draw. */
 export function useJobs({ live = false }: { live?: boolean } = {}) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -106,33 +105,30 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
   const busy = useRef(false);
   // A read that started before a change lands after it must not undo it: every change bumps this, and a read from an older count is dropped.
   const gen = useRef(0);
-  const watch = useMemo(() => createVersionWatch("/api/jobs/version"), []);
 
-  const load = useCallback(async (quiet = false, known?: string | null) => {
+  const load = useCallback(async (quiet = false) => {
     const mine = ++gen.current;
     if (!quiet) setFailed(false);
     try {
-      // Read the version first and wait for it, so the list is at least as new as the number it is filed under.
-      const v = known !== undefined ? known : await watch.read();
       const response = await fetch("/api/jobs", { cache: "no-store" });
       if (!response.ok) throw new Error("load");
       const body = (await response.json()) as { jobs: Job[] };
       if (mine !== gen.current) return;
-      watch.mark(v);
       setJobs(newestFirst(body.jobs));
     } catch {
       if (mine !== gen.current || quiet) return;
       setFailed(true);
     }
-  }, [watch]);
+  }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  useLivePoll(() => (busy.current ? undefined : pollIfChanged(watch, (version: string) => load(true, version))), live, () => (busy.current ? undefined : load(true)));
+  // GR: pull down to refresh, and the Refresh control. Same read as a first load, so a failure shows the usual error.
+  const pull = usePullRefresh(() => (busy.current ? undefined : load()));
 
-  // Back on the tab: read at once rather than waiting for the next tick.
+  // Back on the tab: read at once.
   useEffect(() => {
     if (!live) return undefined;
     const onVisible = () => {
@@ -260,6 +256,7 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     failed,
     mode,
     load,
+    pull,
     openAdd,
     openEdit,
     close,

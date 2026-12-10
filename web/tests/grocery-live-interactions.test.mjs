@@ -115,11 +115,14 @@ async function evalPage(send, expression) {
   return result.result?.result?.value;
 }
 
-async function waitFor(send, expression, label, budget = 45000) {
+// kick: the page reloads when the window gets focus (there is no polling), so a wait for a change made elsewhere re-focuses it now and then.
+async function waitFor(send, expression, label, { budget = 45000, kick = false } = {}) {
   const deadline = Date.now() + budget;
   let last = "";
+  let turn = 0;
   while (Date.now() < deadline) {
     try {
+      if (kick && turn++ % 10 === 0) await evalPage(send, "window.dispatchEvent(new Event('focus'))");
       const value = await evalPage(send, expression);
       last = value == null ? "" : String(value);
       if (value) return value;
@@ -205,7 +208,7 @@ test.after(async () => {
   await release();
 });
 
-// Holds back the answer to the list read so it lands after a change (a poll that started earlier and finishes later).
+// Holds back the answer to the list read so it lands after a change (a reload that started earlier and finishes later).
 const delayScript = (path) => `(() => {
   const real = window.fetch.bind(window);
   window.__held = 0;
@@ -215,7 +218,6 @@ const delayScript = (path) => `(() => {
     const method = (init && init.method) || "GET";
     const here = new URL(url, location.href).pathname;
     if (method === "GET" && here === ${JSON.stringify(path)}) window.__listReads = (window.__listReads || 0) + 1;
-    if (method === "GET" && here === ${JSON.stringify(path + "/version")}) window.__versionReads = (window.__versionReads || 0) + 1;
     if (!window.__delayMs || method !== "GET" || new URL(url, location.href).pathname !== ${JSON.stringify(path)}) return real(input, init);
     const ms = window.__delayMs;
     const response = await real(input, init);
@@ -249,24 +251,23 @@ test("grocery picks up a new item without a refresh and keeps an unsaved edit", 
   const item = await add("Sample oats");
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   try {
     for (const width of [390, 1280]) {
       await gotoGrocery(send, width);
       await waitFor(send, onPage("Sample oats"), `seed ${width}`);
       await evalPage(send, "window.__marker = 'same page'");
       await add(`Sample pears ${width}`);
-      await waitFor(send, onPage(`Sample pears ${width}`), `new item ${width}`);
+      await waitFor(send, onPage(`Sample pears ${width}`), `new item ${width}`, { kick: true });
       assert.equal(await evalPage(send, "window.__marker"), "same page");
       // Open the edit form. Nothing unsaved: a change elsewhere just appears.
       assert.equal(await press(send, "Edit Sample oats"), "yes");
       await patch(item.id, { name: "Sample oats rolled" });
-      await waitFor(send, `${nameValue} === 'Sample oats rolled' ? 'yes' : ''`, `quiet refresh ${width}`);
+      await waitFor(send, `${nameValue} === 'Sample oats rolled' ? 'yes' : ''`, `quiet refresh ${width}`, { kick: true });
       assert.equal(await evalPage(send, `${noticeKind} || 'none'`), "none");
       // Unsaved edit: draft kept, notice shown.
       assert.equal(await evalPage(send, fill("grocery-notes", "My unsaved note.")), "yes");
       await patch(item.id, { name: "Sample oats steel-cut" });
-      await waitFor(send, `${noticeKind} === 'changed' ? 'yes' : ''`, `notice ${width}`);
+      await waitFor(send, `${noticeKind} === 'changed' ? 'yes' : ''`, `notice ${width}`, { kick: true });
       assert.equal(await evalPage(send, nameValue), "Sample oats rolled");
       assert.equal(await evalPage(send, "document.getElementById('grocery-notes').value"), "My unsaved note.");
       assert.ok((await evalPage(send, "document.documentElement.scrollWidth - document.documentElement.clientWidth")) <= 1);
@@ -277,7 +278,7 @@ test("grocery picks up a new item without a refresh and keeps an unsaved edit", 
       // Keep my edits dismisses the notice and leaves the draft.
       assert.equal(await evalPage(send, fill("grocery-notes", "Mine again.")), "yes");
       await patch(item.id, { name: "Sample oats instant" });
-      await waitFor(send, `${noticeKind} === 'changed' ? 'yes' : ''`, `second notice ${width}`);
+      await waitFor(send, `${noticeKind} === 'changed' ? 'yes' : ''`, `second notice ${width}`, { kick: true });
       assert.equal(await pressLabel(send, evalPage, "Keep my edits"), "yes");
       await waitFor(send, `${noticeKind} === '' ? 'yes' : ''`, `notice gone ${width}`);
       assert.equal(await evalPage(send, "document.getElementById('grocery-notes').value"), "Mine again.");
@@ -298,7 +299,6 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
   const item = await made.json();
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   try {
     await gotoGrocery(send, 390);
     await waitFor(send, onPage("Sample jam"), "seed");
@@ -306,7 +306,7 @@ test("an item removed elsewhere is said so and the draft stays", { timeout: 3000
     assert.equal(await evalPage(send, fill("grocery-notes", "Keep this text.")), "yes");
     const removed = await fetch(`${base()}/api/grocery/${item.id}`, { method: "DELETE", headers: { cookie: headers.cookie } });
     assert.ok(removed.status === 200 || removed.status === 204, String(removed.status));
-    await waitFor(send, `${noticeKind} === 'gone' ? 'yes' : ''`, "gone notice");
+    await waitFor(send, `${noticeKind} === 'gone' ? 'yes' : ''`, "gone notice", { kick: true });
     assert.equal(await evalPage(send, "document.getElementById('grocery-notes').value"), "Keep this text.");
     assert.equal(await pressLabel(send, evalPage, "Close"), "yes");
     await waitFor(send, "document.getElementById('grocery-name') ? '' : 'yes'", "closed");
@@ -325,14 +325,14 @@ test("a list read that lands after a check does not undo it, and a new item stil
   await add("Sample rice", "live-t1-abcdefgh");
   const page = await openPage(cookie);
   const { send } = page;
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__joehubPollMs = 8000" });
   await send("Page.addScriptToEvaluateOnNewDocument", { source: delayScript("/api/grocery") });
   try {
     await gotoGrocery(send, 390);
     await waitFor(send, onPage("Sample rice"), "seed");
-    // A poll reads the list (rice unchecked) and is held for 6 seconds.
+    // A focus reload reads the list (rice unchecked) and is held for 6 seconds.
     await evalPage(send, "window.__held = 0; window.__delayMs = 6000");
     await add("Sample lentils", "live-t0-abcdefgh");
+    await evalPage(send, "window.dispatchEvent(new Event('focus'))");
     await waitFor(send, "window.__held >= 1 ? 'yes' : ''", "a held read");
     await evalPage(send, "window.__delayMs = 0");
     // A script click, not a pointer tap: a tap fires a focus reload that would hide the race.
@@ -344,7 +344,7 @@ test("a list read that lands after a check does not undo it, and a new item stil
     await new Promise((resolve) => setTimeout(resolve, 9000));
     assert.equal(await evalPage(send, "window.__reverted"), false, "the stale read briefly undid the check");
     assert.equal(await evalPage(send, "document.querySelector(\"[aria-label='Uncheck Sample rice']\") ? 'yes' : 'no'"), "yes", "the stale read did not undo the check");
-    await waitFor(send, onPage("Sample beans"), "new item after the check");
+    await waitFor(send, onPage("Sample beans"), "new item after the check", { kick: true });
     assert.equal(await evalPage(send, "document.querySelector(\"[aria-label='Uncheck Sample rice']\") ? 'yes' : 'no'"), "yes");
   } finally {
     await page.close();

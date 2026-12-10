@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { JobEditor, useJobs } from "./JobsData";
+import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { JobsViews } from "./JobsViews";
 import { JobsTabs } from "./JobsTabs";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
@@ -86,7 +87,9 @@ export function JobsScreen() {
           <p className="text-ui-13 text-muted">Jobs</p>
           <h1 className="text-ui-22 font-bold text-ink">Pipeline</h1>
         </div>
+        <RefreshControl pull={jobs.pull} />
       </header>
+      <PullSpinner pull={jobs.pull} />
       {view === "list" && !showError && !showEmptyHold ? <JobsTabs current="Overview" /> : null}
       {overlayOn && panelOffline ? (
         <p role="status" data-state="offline" className="mx-5 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
