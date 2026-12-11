@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 9, 2026
+Last updated: Dec 11, 2026
 
 ## Where things stand
 
@@ -34,6 +34,7 @@ Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as do
 - Flaky on CI, passes locally: the account groups browser test saw no Student loans row once (#106, passed on re-run). Suspect another test changing the shared sample accounts at the same time.
 - From FG: the forecast ignores card payments and spending, so it counts bills and entered income only.
 - From LB: Joe's entries are kept apart from the sample check-ins on /journal (which stay labeled as samples); editing, deleting and filtering past entries are not built. The GET/POST route is `/api/journal/notes` (404 in production). The sample feed is still demo data. From LC (in review): the streak card counts consecutive America/Detroit days with at least one of Joe's saved entries (sample check-ins never count), with Current, Longest and a four-week strip; it is hidden with Journal.
+- Dec 11: Jobs now has its own cutover scripts (`web/scripts/jobs-export/transform/import/verify.mjs`, in review), the same shape as Journal's: `joehub:jobs:list` becomes one `jobs_docs` row per job. Every area now has export, transform, import and verify.
 - From FG-2: the finance export, transform, import and verify scripts now carry the Upstash `joehub:finance:income` key into `finance_blobs` as `income` (in review), so the cutover needs no extra step for it.
 
 - From Investments: the same scripts now carry `joehub:finance:investments` into `finance_blobs` as `investments` (in review). Libsql keeps that row through every finance write.
