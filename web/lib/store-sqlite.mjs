@@ -277,7 +277,8 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
     return {
       id: String(row.id),
       name: String(row.name),
-      color: String(row.color),
+      // lists.color is NOT NULL, so "no color" is stored as "" and read back as null.
+      color: row.color ? String(row.color) : null,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
@@ -527,7 +528,7 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
       await run("INSERT INTO lists (id, name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [
         list.id,
         list.name,
-        list.color,
+        list.color || "",
         list.createdAt,
         list.updatedAt,
       ]);
@@ -548,7 +549,7 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
       }
       const next = { ...existing, ...parsed.patch, createdAt: existing.createdAt, updatedAt: now };
       await ensureSeeded();
-      await run("UPDATE lists SET name = ?, color = ?, updated_at = ? WHERE id = ?", [next.name, next.color, next.updatedAt, id]);
+      await run("UPDATE lists SET name = ?, color = ?, updated_at = ? WHERE id = ?", [next.name, next.color || "", next.updatedAt, id]);
       const tally = (await listsWithCounts()).find((list) => list.id === id);
       return { status: 200, body: { ...next, count: tally ? tally.count : 0 } };
     },
