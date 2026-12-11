@@ -9,8 +9,6 @@ import { useOverlayHolds, useSkeletonHolds } from "./LivePages";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { AccountsSkeleton, LoadError, TextLine } from "./Skeleton";
-import { usePullRefresh } from "../lib/use-pull-refresh";
-import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/account-warm.mjs";
 import { PayoffPanel } from "./PayoffPanel";
 import { accountsView, isDebtType, staleSummary } from "../lib/accounts-view.mjs";
@@ -267,17 +265,6 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
       gone = true;
     };
   }, [load, hold]);
-
-  // GR: pull down to refresh and the header's Refresh control. The warm cache is dropped first, so it is a real read.
-  const pull = usePullRefresh(async () => {
-    try {
-      clearAccountWarm();
-      await load();
-    } catch {
-      if (!navigator.onLine) setTone("offline");
-      else setFailed(true);
-    }
-  });
 
   useEffect(() => {
     if (!selectedId || snapshot || hold === "empty" || hold === "error") return;
@@ -1236,7 +1223,6 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   return (
     <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-from={fromMore ? "more" : "finance"} data-ready={showList || hold === "empty" ? "true" : phase === "error" ? "error" : undefined} data-accounts={empty ? "empty" : "list"} data-layout={wide ? "panel" : "sheet"}>
       <header className="flex items-center justify-between px-5 pt-2 lg:max-w-[600px]">
-        <PullSpinner pull={pull} />
         <div>
           {fromMore ? (
             <Link href="/more#accounts" className="inline-flex min-h-11 items-center pr-2 text-body">
@@ -1246,12 +1232,9 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">{fromMore ? "Accounts" : "Finance"}</h1>
         </div>
-        <div className="flex items-center">
-        <RefreshControl pull={pull} />
         <button type="button" aria-label="Add a manual account" aria-disabled={blocked || undefined} onClick={() => openAdd()} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
           Add
         </button>
-        </div>
       </header>
       <div className="mt-3">
         <FinanceTabs />

@@ -16,8 +16,6 @@ import { Icon } from "./Icon";
 import { useProductionNav, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { OverlayPanel } from "./OverlayPanel";
 import { LoadError, MonthSkeleton, OverviewSkeleton, RefreshBar } from "./Skeleton";
-import { usePullRefresh } from "../lib/use-pull-refresh";
-import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { SettingsLink } from "./SettingsLink";
 import { Wordmark } from "./Brand";
 
@@ -342,16 +340,6 @@ export function FinanceOverview() {
     }
   }, [load, loadBills, loadSetAside, tone, skeletonOn]);
 
-  // GR: pull down to refresh and the header's Refresh control reuse the same refresh as focus.
-  const pull = usePullRefresh(() => {
-    // Offline: still let refresh set the offline notice, but show no spinner.
-    if (!navigator.onLine) {
-      void refresh();
-      return false;
-    }
-    return refresh();
-  });
-
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const initialRange = RANGES.includes(params.get("range") as Range) ? (params.get("range") as Range) : "YTD";
@@ -555,12 +543,8 @@ export function FinanceOverview() {
       <div className="relative">
         <header className="flex items-center justify-between px-5 pb-1 pt-2 lg:max-w-[600px]">
           <p className="text-meta text-muted"><Wordmark /></p>
-          <div className="flex items-center">
-            <RefreshControl pull={pull} />
-            <SettingsLink />
-          </div>
+          <SettingsLink />
         </header>
-        <PullSpinner pull={pull} />
         {skeletonOn && refreshing && overview ? <RefreshBar /> : null}
       </div>
       <div className="px-5">

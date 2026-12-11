@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DeleteRow } from "./FieldGroup";
-import { usePullRefresh } from "../lib/use-pull-refresh";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 
 /** JC and JD: the jobs Joe adds and tracks by hand. Real data from /api/jobs; Jobs itself stays hidden in production. */
@@ -79,7 +78,7 @@ const PILL = "inline-flex min-h-11 items-center rounded-full border px-4 text-bo
 
 type Mode = "" | "add" | "edit";
 
-/** live: also re-read the list when the tab comes back or the window is focused (GF). Only the inbox asks for it. `pull` is the pull-to-refresh state (GR) for the screen to draw. */
+/** live: also re-read the list when the tab comes back or the window is focused (GF). Only the inbox asks for it. */
 export function useJobs({ live = false }: { live?: boolean } = {}) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -124,9 +123,6 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
   useEffect(() => {
     void load();
   }, [load]);
-
-  // GR: pull down to refresh, and the Refresh control. Same read as a first load, so a failure shows the usual error.
-  const pull = usePullRefresh(() => (busy.current ? false : load()));
 
   // Back on the tab: read at once.
   useEffect(() => {
@@ -256,7 +252,6 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     failed,
     mode,
     load,
-    pull,
     openAdd,
     openEdit,
     close,

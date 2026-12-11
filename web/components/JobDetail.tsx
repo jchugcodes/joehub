@@ -6,7 +6,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExtraConfirm, ExtraSheet, JobContacts, JobHistory, JobMessages, useExtras } from "./JobExtras";
 import { Icon } from "./Icon";
 import { ReviewActions } from "./JobsInbox";
-import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { arrangementName, fitName, JobEditor, outcomeName, stageName, useJobs, type Job } from "./JobsData";
 import { Block, Card, TextLine } from "./Skeleton";
 
@@ -116,8 +115,6 @@ export function JobDetail({ id }: { id: string }) {
 
   const header = (
     <header className="px-5">
-      <PullSpinner pull={state.pull} />
-      <div className="flex items-center justify-between">
       <Link
         href="/jobs"
         onClick={() => {
@@ -132,8 +129,6 @@ export function JobDetail({ id }: { id: string }) {
         <Icon name="back" size={20} />
         Jobs
       </Link>
-      <RefreshControl pull={state.pull} />
-      </div>
       {job ? (
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

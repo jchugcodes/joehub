@@ -7,8 +7,6 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
-import { usePullRefresh } from "../../lib/use-pull-refresh";
-import { PullSpinner, RefreshControl } from "../../components/PullRefresh";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
 import { Sheet } from "../../components/Sheet";
 import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
@@ -238,12 +236,6 @@ export default function GroceryPage() {
   useEffect(() => {
     if (!sheet || !editingId) setConflict(null);
   }, [sheet, editingId]);
-
-  // GR: pull down to refresh (and the header's Refresh control). Same load as on focus; an open edit is never overwritten, the notice handles it.
-  const pull = usePullRefresh(() => {
-    if (savingRef.current || togglingRef.current > 0) return false;
-    return load();
-  });
 
   function keepMine() {
     if (conflict?.kind !== "changed") return;
@@ -602,18 +594,14 @@ export default function GroceryPage() {
 
   return (
     <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`grocery-type ${wide ? "flex min-w-0 items-start gap-6 px-8 pt-4" : "min-w-0"}`}>
-      <PullSpinner pull={pull} />
       <div className={`relative min-w-0 flex-1 ${wide ? (sheet ? "max-w-[520px] opacity-50" : "max-w-[640px]") : ""}`}>
         <header className={`relative flex items-start justify-between gap-3 ${wide ? "" : "px-5 pt-2"}`}>
-          {skeletonOn && (reloading || refreshing) && !pull.refreshing ? <RefreshBar /> : null}
+          {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
           <div>
             <p className="text-meta text-muted"><Wordmark /></p>
             <h1 className="text-title font-medium">Grocery</h1>
           </div>
-          <div className="flex shrink-0 items-center">
-            <RefreshControl pull={pull} />
-            <SettingsLink />
-          </div>
+          <SettingsLink />
         </header>
         <div className="pointer-events-none absolute inset-x-0 top-0 z-20">{banners}</div>
         {checkedCount > 0 ? (
