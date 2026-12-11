@@ -68,6 +68,8 @@ export async function runVerify(argv, env = process.env, io = {}) {
     if (arg === "--test") test = true;
     else if (arg === "--snapshot") snapshotPath = argv[++i] || "";
     else if (arg === "--url") url = argv[++i] || "";
+    else if (arg.startsWith("--snapshot=")) snapshotPath = arg.slice("--snapshot=".length);
+    else if (arg.startsWith("--url=")) url = arg.slice("--url=".length);
     else throw new Error(`refusing to verify: unknown argument ${arg}`);
   }
   if (!snapshotPath) throw new Error("refusing to verify: snapshot path is missing");
@@ -83,7 +85,7 @@ export async function runVerify(argv, env = process.env, io = {}) {
   } catch {
     throw new Error("refusing to verify: snapshot is not a jobs export");
   }
-  if (!snapshot || snapshot.kind !== "joehub-jobs-snapshot") throw new Error("refusing to verify: snapshot is not a jobs export");
+  if (!snapshot || snapshot.kind !== "joehub-jobs-snapshot" || !Array.isArray(snapshot.jobs)) throw new Error("refusing to verify: snapshot is not a jobs export");
   const client = createClient({ url: target, ...(config.authToken ? { authToken: config.authToken } : {}) });
   try {
     const result = await verifyJobs(snapshot, client);

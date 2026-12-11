@@ -133,7 +133,7 @@ test("round trip: export, transform, import and verify agree, and a missing OK o
 
     // A second import into the now non-empty target is refused unless --merge, which upserts.
     await assert.rejects(() => runImport(["--i-have-joes-ok", "--in", rowsPath, "--url", database, "--test"], env, { stdout: () => {} }), /already has jobs/);
-    await runImport(["--i-have-joes-ok", "--merge", "--in", rowsPath, "--url", database, "--test"], env, { stdout: () => {} });
+    await runImport(["--i-have-joes-ok", "--merge", `--in=${rowsPath}`, `--url=${database}`, "--test"], env, { stdout: () => {} });
 
     await assert.rejects(() => runVerify(["--snapshot", snapshot, "--url", database], env, { stdout: () => {} }), /need --test/);
     let report = "";
@@ -219,6 +219,10 @@ test("verify catches a missing job, a changed history and a stray job", async ()
     assert.equal(process.exitCode, 1);
     assert.match(report, /^FAIL\njobs 3\nids /);
     process.exitCode = previousExit;
+    for (const bad of [{ kind: "joehub-jobs-snapshot", version: 1 }, { kind: "joehub-jobs-snapshot", jobs: {} }]) {
+      await writeFile(snapshotPath, JSON.stringify(bad));
+      await assert.rejects(() => runVerify([`--snapshot=${snapshotPath}`, `--url=${database}`, "--test"], {}, { stdout: () => {} }), /not a jobs export/);
+    }
     await writeFile(snapshotPath, "{}");
     await assert.rejects(() => runVerify(["--snapshot", snapshotPath, "--url", database, "--test"], {}, { stdout: () => {} }), /not a jobs export/);
   } finally {

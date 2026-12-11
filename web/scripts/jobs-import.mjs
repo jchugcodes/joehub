@@ -50,6 +50,8 @@ export async function runImport(argv, env = process.env, io = {}) {
     else if (arg === "--merge") merge = true;
     else if (arg === "--in") input = argv[++i] || "";
     else if (arg === "--url") url = argv[++i] || "";
+    else if (arg.startsWith("--in=")) input = arg.slice("--in=".length);
+    else if (arg.startsWith("--url=")) url = arg.slice("--url=".length);
     else throw new Error(`refusing to import: unknown argument ${arg}`);
   }
   if (!ok) throw new Error("refusing to import: Joe's OK is required");
