@@ -146,10 +146,10 @@ export default function GroceryPage() {
       }
     },
     onDeleted: (id) => {
-      setItems((current) => {
-        const next = current.filter((row) => row.id !== id);
-        void writeCache(next, Date.now());
-        return next;
+      setItems((current) => current.filter((row) => row.id !== id));
+      // Outside the state update, so it still runs if the page was left during the Undo window.
+      void readCache().then((snap) => {
+        if (snap) return writeCache(snap.items.filter((row) => row.id !== id), Date.now());
       });
     },
   });
@@ -512,13 +512,14 @@ export default function GroceryPage() {
       if (offline) setCheckNotice(true);
       return;
     }
-    // A swipe delete still in its Undo window goes out first, so the bulk clear and the delete never cross.
-    await swipe.flush();
     savingRef.current = true;
     loadGen.current += 1;
     setSaving(true);
     setFormError("");
     try {
+      // A swipe delete still in its Undo window goes out first, so the bulk clear and the delete never cross.
+      await swipe.flush();
+      loadGen.current += 1;
       const response = await fetch("/api/grocery/clear-checked", { method: "POST" });
       const body = (await response.json().catch(() => null)) as { deleted?: number; ids?: string[] } | null;
       if (!response.ok || !body || !Array.isArray(body.ids)) {
@@ -526,9 +527,9 @@ export default function GroceryPage() {
         return;
       }
       const gone = new Set(body.ids);
-      const next = rawItems.filter((row) => !gone.has(row.id));
-      setItems(next);
-      await writeCache(next, Date.now());
+      setItems((current) => current.filter((row) => !gone.has(row.id)));
+      const snap = await readCache();
+      if (snap) await writeCache(snap.items.filter((row) => !gone.has(row.id)), Date.now());
       setConfirmClear(false);
       void load();
     } catch {

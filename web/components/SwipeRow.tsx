@@ -126,19 +126,20 @@ export function SwipeRow({
 export function UndoNote({ swipe, noun, wide }: { swipe: SwipeDelete; noun: string; wide: boolean }) {
   if (!swipe.note && !swipe.error) return null;
   return (
-    <div className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 ${wide ? "bottom-6" : "bottom-[calc(env(safe-area-inset-bottom)+6.25rem)]"}`}>
+    <div className={`pointer-events-none fixed inset-x-0 z-40 flex flex-col items-center gap-2 px-4 ${wide ? "bottom-6" : "bottom-[calc(env(safe-area-inset-bottom)+10.5rem)]"}`}>
       {swipe.error ? (
         <p role="alert" className="reveal pointer-events-auto w-full max-w-md rounded-2xl border border-line bg-surface px-4 py-3 text-body font-medium text-warn shadow-floating">
           {swipe.error}
         </p>
-      ) : (
+      ) : null}
+      {swipe.note ? (
         <div role="status" data-undo-note="true" className="reveal pointer-events-auto flex min-h-11 w-full max-w-md items-center justify-between gap-3 rounded-2xl border border-line bg-surface pl-4 text-body shadow-floating">
           <span className="min-w-0 truncate">{noun} deleted</span>
           <button type="button" onClick={swipe.undo} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-4 font-medium text-accent">
             Undo
           </button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -186,7 +186,7 @@ const rowPresent = (label) => `${rowOf(label)} ? 'yes' : ''`;
 const rowAbsent = (label) => `${rowOf(label)} ? '' : 'yes'`;
 const noteText = "document.querySelector(\"[role='status'][data-undo-note]\")?.innerText.replace(/\\s+/g, ' ').trim() || ''";
 
-async function cases({ cookie, path, editLabel, other, tap }) {
+async function cases({ cookie, path, editLabel, addLabel, tap }) {
   const headers = { cookie: `joehub_session=${cookie}` };
   const list = () => fetch(`${base()}${path}`, { headers }).then((response) => response.json());
   const page = await openPage(cookie);
@@ -227,6 +227,13 @@ async function cases({ cookie, path, editLabel, other, tap }) {
     await waitFor(send, `${noteText}.includes('deleted') ? 'yes' : ''`, "note");
     const undoBox = await evalPage(send, "(() => { const b = [...document.querySelectorAll(\"[role='status'] button\")].find((x) => x.innerText.trim() === 'Undo'); const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44 ? 'ok' : r.width + 'x' + r.height; })()");
     assert.equal(undoBox, "ok");
+    // The note sits clear of the round add button.
+    assert.equal(await evalPage(send, `(() => {
+      const a = document.querySelector("[role='status'][data-undo-note]").getBoundingClientRect();
+      const b = document.querySelector(${JSON.stringify(`[aria-label="${addLabel}"]`)}).getBoundingClientRect();
+      const apart = a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right;
+      return apart && b.width > 0 ? "clear" : JSON.stringify([a, b]);
+    })()`), "clear", "the Undo note must not cover the add button");
     assert.equal(await deletes(), 0, "nothing is sent while Undo is open");
     assert.deepEqual(await list(), before, "the server still has everything");
 
@@ -299,6 +306,7 @@ test("Tasks at 390: swipe left deletes with Undo; short swipes, vertical drags a
     cookie,
     path: "/api/tasks",
     editLabel: (n) => order[n],
+    addLabel: "Add a task",
     tap: async (send) => {
       const label = order[2];
       assert.equal(await pressLabel(send, evalPage, label), "yes");
@@ -325,10 +333,73 @@ test("Grocery at 390: swipe left deletes with Undo; short swipes, vertical drags
     cookie,
     path: "/api/grocery",
     editLabel: (n) => `Edit ${names[n]}`,
+    addLabel: "Add an item",
     tap: async (send) => {
       const name = names[2];
       assert.equal(await pressLabel(send, evalPage, `Check ${name}`), "yes");
       await waitFor(send, `document.querySelector(${JSON.stringify(`[aria-label="Uncheck ${name}"]`)})?.getAttribute('aria-checked') === 'true' ? 'yes' : ''`, "a tap checks the item");
     },
   });
+});
+
+test("Tasks: a failed earlier delete shows its error and the Undo for the delete still waiting", { timeout: 300000, skip }, async () => {
+  const cookie = await ensureBoot();
+  for (const [title, key] of [["Fail sample one", "swipe-f1-abcdefgh"], ["Fail sample two", "swipe-f2-abcdefgh"]]) {
+    const response = await fetch(`${base()}/api/tasks`, { method: "POST", headers: { "content-type": "application/json", cookie: `joehub_session=${cookie}`, "idempotency-key": key }, body: JSON.stringify({ title, status: "To do" }) });
+    assert.equal(response.status, 201, await response.clone().text());
+  }
+  const page = await openPage(cookie);
+  const { send } = page;
+  // The first DELETE fails; later ones go through.
+  await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `(() => { const real = window.fetch.bind(window); let failed = false; window.fetch = (input, init) => { if (init && init.method === "DELETE" && !failed) { failed = true; return Promise.reject(new TypeError("offline")); } return real(input, init); }; })()`,
+  });
+  try {
+    await size(send, 390);
+    await send("Page.navigate", { url: `${base()}/tasks` });
+    await waitFor(send, rowPresent("Edit Fail sample one"), "seed");
+    await sleep(800);
+    await finger(send, "Edit Fail sample one", -220, 0);
+    await waitFor(send, rowAbsent("Edit Fail sample one"), "first hidden");
+    await finger(send, "Edit Fail sample two", -220, 0);
+    await waitFor(send, "document.querySelector(\"[role='alert']\") ? 'yes' : ''", "the error");
+    assert.equal(await evalPage(send, rowPresent("Edit Fail sample one")), "yes", "the failed one is back");
+    assert.equal(await evalPage(send, "[...document.querySelectorAll(\"[role='status'] button\")].some((b) => b.innerText.trim() === 'Undo') ? 'yes' : ''"), "yes", "Undo for the waiting delete is still there");
+    assert.equal(await evalPage(send, rowAbsent("Edit Fail sample two")), "yes");
+    await pressLabel(send, evalPage, "Undo");
+    await waitFor(send, rowPresent("Edit Fail sample two"), "second restored");
+  } finally {
+    await page.close();
+  }
+});
+
+test("Grocery: leaving the page during the Undo window still removes the item from the offline copy", { timeout: 300000, skip }, async () => {
+  const cookie = await ensureBoot();
+  const response = await fetch(`${base()}/api/grocery`, { method: "POST", headers: { "content-type": "application/json", cookie: `joehub_session=${cookie}`, "idempotency-key": "swipe-c1-abcdefgh" }, body: JSON.stringify({ name: "Cache sample figs" }) });
+  assert.equal(response.status, 201, await response.clone().text());
+  const page = await openPage(cookie);
+  const { send } = page;
+  try {
+    await size(send, 390);
+    await send("Page.navigate", { url: `${base()}/grocery` });
+    await waitFor(send, rowPresent("Edit Cache sample figs"), "seed");
+    await sleep(800);
+    await finger(send, "Edit Cache sample figs", -220, 0);
+    await waitFor(send, rowAbsent("Edit Cache sample figs"), "hidden");
+    // Switch to Tasks (the screen unmounts inside the Undo window).
+    await evalPage(send, "document.querySelector(\"nav a[href='/']\").click(); 'ok'");
+    await waitFor(send, "location.pathname === '/tasks' || location.pathname === '/' ? 'yes' : ''", "left grocery");
+    await sleep(1500);
+    const cached = await evalPage(send, `new Promise((resolve) => {
+      const open = indexedDB.open("joehub-grocery", 1);
+      open.onsuccess = () => {
+        const get = open.result.transaction("cache", "readonly").objectStore("cache").get("list");
+        get.onsuccess = () => resolve(JSON.stringify((get.result && get.result.items || []).map((item) => item.name)));
+      };
+      open.onerror = () => resolve("error");
+    })`);
+    assert.ok(!cached.includes("Cache sample figs"), `the deleted item is still in the offline copy: ${cached}`);
+  } finally {
+    await page.close();
+  }
 });
