@@ -32,6 +32,7 @@ const paths: Record<string, string[]> = {
   hash: ["M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"],
   aisle: ["M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"],
   note: ["M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"],
+  refresh: ["M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5"],
 };
 
 export function Icon({

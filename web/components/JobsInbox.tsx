@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { dayLabel } from "./JobExtras";
 import type { Job } from "./JobsData";
 import { useJobs } from "./JobsData";
+import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { JobsSkeleton } from "./Skeleton";
 import { JobsTabs } from "./JobsTabs";
 import { detroitCalendarDate } from "../lib/detroit-date.mjs";
@@ -165,10 +166,14 @@ export function JobsInboxScreen() {
 
   return (
     <div className="min-w-0 pb-6" data-inbox-phase={phase}>
-      <header className="px-5">
-        <p className="text-ui-13 text-muted">Jobs</p>
-        <h1 className="text-ui-22 font-bold text-ink">Inbox</h1>
+      <header className="flex items-start justify-between px-5">
+        <div>
+          <p className="text-ui-13 text-muted">Jobs</p>
+          <h1 className="text-ui-22 font-bold text-ink">Inbox</h1>
+        </div>
+        <RefreshControl pull={state.pull} />
       </header>
+      <PullSpinner pull={state.pull} />
       <JobsTabs current="Inbox" />
       <section aria-label="Inbox" className="mt-4 px-4">
         {phase === "error" ? (

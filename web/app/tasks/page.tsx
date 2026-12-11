@@ -6,9 +6,9 @@ import { Icon } from "../../components/Icon";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
-import { useLivePoll } from "../../lib/use-live-poll";
+import { usePullRefresh } from "../../lib/use-pull-refresh";
+import { PullSpinner, RefreshControl } from "../../components/PullRefresh";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
-import { createVersionWatch, pollIfChanged } from "../../lib/live-version.mjs";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { Sheet } from "../../components/Sheet";
 import { DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, BARE_FIELD, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
@@ -216,7 +216,6 @@ export default function TasksPage() {
   const actingRef = useRef(false);
   const idemRef = useRef("");
   const loadGen = useRef(0);
-  const watch = useMemo(() => createVersionWatch("/api/tasks/version"), []);
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const queryRef = useRef("");
@@ -262,14 +261,12 @@ export default function TasksPage() {
     }
   }, []);
 
-  const load = useCallback(async (quiet = false, known?: string | null) => {
+  const load = useCallback(async () => {
     const gen = ++loadGen.current;
     const q = queryRef.current.trim();
-    const showBar = !quiet && seenRef.current && skeletonRef.current;
+    const showBar = seenRef.current && skeletonRef.current;
     if (showBar) setReloading(true);
     try {
-      // Read the version first and wait for it, so the list is at least as new as the number it is filed under.
-      const v = known !== undefined ? known : await watch.read();
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (asOf) params.set("asOf", asOf);
@@ -279,7 +276,6 @@ export default function TasksPage() {
       if (!Array.isArray(body)) throw new Error("tasks");
       if (gen !== loadGen.current) return;
       const next = body as Task[];
-      watch.mark(v);
       const at = Date.now();
       if (!q) writeCache(next, at);
       setTasks(next);
@@ -305,15 +301,13 @@ export default function TasksPage() {
       seenRef.current = true;
     } catch {
       if (gen !== loadGen.current) return;
-      // A quiet poll that fails waits for the next tick; only a real load or an offline event switches to the cache.
-      if (quiet) return;
       const snap = readCache();
       showCached(snap);
       if (!snap) setMode("error");
     } finally {
       if (showBar) setReloading(false);
     }
-  }, [asOf, showCached, reconcileEdit, watch]);
+  }, [asOf, showCached, reconcileEdit]);
 
   useEffect(() => {
     void load();
@@ -348,14 +342,10 @@ export default function TasksPage() {
     if (sheet !== "edit") setConflict(null);
   }, [sheet]);
 
-  // GF: pick up what a bot added (or changed) without a refresh. Quiet: no refresh bar, no sheet closing.
-  useLivePoll(() => {
-    if (downRef.current || savingRef.current || actingRef.current || queryRef.current.trim()) return undefined;
-    return pollIfChanged(watch, (version: string) => load(true, version));
-  }, true, () => {
-    // Back from an idle stop: one full load, under the same conditions as a poll.
-    if (downRef.current || savingRef.current || actingRef.current || queryRef.current.trim()) return undefined;
-    return load(true);
+  // GR: pull down to refresh (and the header's Refresh control). Same load as on focus; an open edit is never overwritten, the notice handles it.
+  const pull = usePullRefresh(() => {
+    if (savingRef.current || actingRef.current) return false;
+    return load();
   });
 
   function keepMine() {
@@ -880,13 +870,15 @@ export default function TasksPage() {
   return (
     <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`tasks-type ${wide ? "flex min-w-0 items-start gap-6" : "min-w-0"}`}>
       <div className="relative min-w-0 flex-1">
+      <PullSpinner pull={pull} />
       <header className="relative flex items-start justify-between gap-3 px-5 pt-3">
-        {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
+        {skeletonOn && (reloading || refreshing) && !pull.refreshing ? <RefreshBar /> : null}
         <div>
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Tasks</h1>
         </div>
         <div className="flex shrink-0 items-center">
+          <RefreshControl pull={pull} />
           <SettingsLink />
           <button type="button" aria-label="Search tasks" className="grid h-11 w-11 place-items-center text-ink" onClick={() => document.getElementById("task-search")?.focus()}>
             <Icon name="search" size={22} />

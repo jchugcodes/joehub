@@ -19,6 +19,8 @@ import { useOverlayHolds, useOverlays, useProductionNav, useSkeletonHolds, useSk
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { LoadError, RefreshBar, SpendingSkeleton } from "./Skeleton";
+import { usePullRefresh } from "../lib/use-pull-refresh";
+import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { Wordmark } from "./Brand";
 
 type Month = {
@@ -348,6 +350,17 @@ export function FinanceSpending() {
       gone = true;
     };
   }, [load, asOf, revision, skeletonOn, hold]);
+
+  // GR: pull down to refresh and the header's Refresh control. Same load and same failure handling as above; an open category also re-reads.
+  const pull = usePullRefresh(async () => {
+    try {
+      await load();
+      if (cat) setDrillTick((value) => value + 1);
+    } catch {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) setTone("offline");
+      setFailed(true);
+    }
+  });
 
   function retry() {
     setFailed(false);
@@ -1315,10 +1328,13 @@ export function FinanceSpending() {
   return (
     <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-ready={snapshot && !bones ? "true" : undefined} data-spending={rows.length ? "list" : snapshot ? "empty" : "loading"} data-plan={planOn ? (month?.saved ? "plan" : "estimate") : "none"} data-layout={wide ? "panel" : "sheet"} data-period={period}>
       <header className="flex items-end justify-between gap-3 px-5 pt-2 lg:max-w-[600px]">
+        <PullSpinner pull={pull} />
         <div className="min-w-0">
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Finance</h1>
         </div>
+        <div className="flex shrink-0 items-center gap-1">
+        <RefreshControl pull={pull} />
         {period === "month" ? (
           <button type="button" className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-accent transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={() => openBudgets()}>
             Edit budgets
@@ -1328,6 +1344,7 @@ export function FinanceSpending() {
             Edit caps
           </button>
         )}
+        </div>
       </header>
       <div className="mt-3">
         <FinanceTabs />

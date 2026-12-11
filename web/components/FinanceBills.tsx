@@ -8,6 +8,8 @@ import { billDay, billDone, billLine, billsView, cadence, endLabel, nextAutopay,
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { BillsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
+import { usePullRefresh } from "../lib/use-pull-refresh";
+import { PullSpinner, RefreshControl } from "./PullRefresh";
 import { useSkeletonPhase } from "./SkeletonHold";
 import { useOverlayHolds, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { DeleteRow, FactRow, FieldGroup } from "./FieldGroup";
@@ -222,6 +224,9 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     if (!navigator.onLine) setTone("offline");
     else setFailed(true);
   }, []);
+
+  // GR: pull down to refresh and the header's Refresh control.
+  const pull = usePullRefresh(() => load().catch(failLoad));
 
   useEffect(() => {
     let gone = false;
@@ -884,13 +889,17 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
     <main className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink" data-ready={showError ? "error" : snapshot && !(skeletonOn && phase === "skeleton" && hold !== "skel") ? "true" : undefined} data-bills={empty ? "empty" : "list"} data-layout={wide ? "panel" : "sheet"}>
       <header className="relative flex items-center justify-between px-5 pt-2 lg:max-w-[600px]">
         {showBar ? <RefreshBar /> : null}
+        <PullSpinner pull={pull} />
         <div>
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Finance</h1>
         </div>
+        <div className="flex items-center">
+        <RefreshControl pull={pull} />
         <button type="button" aria-label="Add a bill" aria-disabled={blocked || undefined} onClick={openAdd} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-accent"}`}>
           Add
         </button>
+        </div>
       </header>
       <div className="mt-3">
         <FinanceTabs />

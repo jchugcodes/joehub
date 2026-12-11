@@ -293,24 +293,6 @@ export async function handleTasksPost(body, headers, env, store, limiter, now, i
   }
 }
 
-/**
- * GF: the cheap change check for a poll. Same session gate and rate limit as the area's list, and it answers only
- * the area's version. The page reads the full list only when this moved.
- */
-export const VERSION_AREAS = new Set(["tasks", "grocery", "jobs"]);
-export async function handleVersionGet(area, headers, env, store, limiter, now, ip) {
-  if (!VERSION_AREAS.has(area)) return { status: 404, body: { detail: "Not found" } };
-  const gate = await requireTasks(headers, env, store, limiter, now, ip);
-  if (gate.blocked) return gate.blocked;
-  if (gate.result) return gate.result;
-  try {
-    if (!store || typeof store.getVersion !== "function") return { status: 503, body: { detail: "unavailable" } };
-    return { status: 200, body: { version: await store.getVersion(area) } };
-  } catch {
-    return { status: 503, body: { detail: "unavailable" } };
-  }
-}
-
 export async function handleGroceryGet(headers, env, store, limiter, now, ip) {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;
