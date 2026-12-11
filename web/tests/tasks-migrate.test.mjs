@@ -395,3 +395,46 @@ test("ingest follows the same libSQL names", async () => {
     box.remove();
   }
 });
+
+test("a list with no color copies, verifies, and reads back with no color", async () => {
+  const box = scratch();
+  const database = `file:${box.file}`;
+  try {
+    const raw = JSON.parse(await readFile(FIXTURE, "utf8"));
+    const BARE_ID = "55555555-5555-4555-8555-555555555555";
+    raw.lists.push({ id: BARE_ID, name: "Synthetic bare list", color: null, createdAt: 1794412800000, updatedAt: 1794412800000 });
+    const rows = transformTasksSnapshot(raw);
+    assert.equal(rows.lists.find((row) => row.id === BARE_ID).color, "");
+    assert.throws(
+      () => transformTasksSnapshot({ ...raw, lists: [{ ...raw.lists[0], color: 7 }] }),
+      /list record is incomplete/,
+    );
+    const { writeFile } = await import("node:fs/promises");
+    const snapshot = path.join(box.dir, "snapshot.json");
+    const rowsPath = path.join(box.dir, "rows.json");
+    await writeFile(snapshot, JSON.stringify(raw));
+    await writeFile(rowsPath, JSON.stringify(rows));
+    await migrateLibsql({ url: database, test: true });
+    await runImport(["--i-have-joes-ok", "--test", "--url", database, "--in", rowsPath], {}, { stdout: () => {} });
+    const verified = await runVerify(
+      ["--test", "--url", database, "--snapshot", snapshot, "--now", String(NOW)],
+      {},
+      { stdout: () => {}, exitCode: false },
+    );
+    assert.equal(verified.ok, true);
+    const client = createClient({ url: database });
+    try {
+      const store = createSqliteStore({ client, env: { VERCEL_ENV: "production" } });
+      const bare = (await store.listLists()).find((list) => list.id === BARE_ID);
+      assert.equal(bare.color, null);
+      const colored = await store.patchList(LIST_ID, { color: null }, NOW);
+      assert.equal(colored.status, 200);
+      assert.equal(colored.body.color, null);
+      assert.equal((await store.listLists()).find((list) => list.id === LIST_ID).color, null);
+    } finally {
+      client.close();
+    }
+  } finally {
+    box.remove();
+  }
+});

@@ -33,16 +33,21 @@ function taskRow(entry) {
 }
 
 function listRow(entry) {
-  if (!entry || typeof entry.id !== "string" || typeof entry.name !== "string" || typeof entry.color !== "string") {
+  if (!entry || typeof entry.id !== "string" || typeof entry.name !== "string") {
     throw new Error("refusing to transform: a list record is incomplete");
   }
   if (typeof entry.createdAt !== "number" || typeof entry.updatedAt !== "number") {
     throw new Error("refusing to transform: a list record is incomplete");
   }
+  // Lists made from an old task project have no color (null). lists.color is
+  // NOT NULL, so "no color" is stored as "" and the store reads it back as null.
+  if (entry.color != null && typeof entry.color !== "string") {
+    throw new Error("refusing to transform: a list record is incomplete");
+  }
   return {
     id: entry.id,
     name: entry.name,
-    color: entry.color,
+    color: entry.color || "",
     created_at: entry.createdAt,
     updated_at: entry.updatedAt,
   };
