@@ -6,8 +6,6 @@ import { Icon } from "../../components/Icon";
 import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
-import { usePullRefresh } from "../../lib/use-pull-refresh";
-import { PullSpinner, RefreshControl } from "../../components/PullRefresh";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { Sheet } from "../../components/Sheet";
@@ -341,12 +339,6 @@ export default function TasksPage() {
   useEffect(() => {
     if (sheet !== "edit") setConflict(null);
   }, [sheet]);
-
-  // GR: pull down to refresh (and the header's Refresh control). Same load as on focus; an open edit is never overwritten, the notice handles it.
-  const pull = usePullRefresh(() => {
-    if (savingRef.current || actingRef.current) return false;
-    return load();
-  });
 
   function keepMine() {
     if (conflict?.kind !== "changed") return;
@@ -870,15 +862,13 @@ export default function TasksPage() {
   return (
     <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`tasks-type ${wide ? "flex min-w-0 items-start gap-6" : "min-w-0"}`}>
       <div className="relative min-w-0 flex-1">
-      <PullSpinner pull={pull} />
       <header className="relative flex items-start justify-between gap-3 px-5 pt-3">
-        {skeletonOn && (reloading || refreshing) && !pull.refreshing ? <RefreshBar /> : null}
+        {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
         <div>
           <p className="text-meta text-muted"><Wordmark /></p>
           <h1 className="text-title font-medium">Tasks</h1>
         </div>
         <div className="flex shrink-0 items-center">
-          <RefreshControl pull={pull} />
           <SettingsLink />
           <button type="button" aria-label="Search tasks" className="grid h-11 w-11 place-items-center text-ink" onClick={() => document.getElementById("task-search")?.focus()}>
             <Icon name="search" size={22} />
