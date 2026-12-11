@@ -7,6 +7,8 @@ import { SettingsLink } from "../../components/SettingsLink";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
+import { SwipeRow, UndoNote } from "../../components/SwipeRow";
+import { useSwipeDelete } from "../../lib/use-swipe-delete";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
 import { Sheet } from "../../components/Sheet";
 import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
@@ -107,7 +109,7 @@ export default function GroceryPage() {
   const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(search, useOverlayHolds());
   const [mode, setMode] = useState<"loading" | "ready" | "error">("loading");
-  const [items, setItems] = useState<GroceryItem[]>([]);
+  const [rawItems, setItems] = useState<GroceryItem[]>([]);
   const [reloading, setReloading] = useState(false);
   const [offline, setOffline] = useState(false);
   const [link, setLink] = useState<"live" | "offline" | "reconnecting" | "back">("live");
@@ -130,6 +132,28 @@ export default function GroceryPage() {
   const togglingRef = useRef(0);
   const idemRef = useRef("");
   const loadGen = useRef(0);
+  // GH: a swipe-deleted item is hidden at once and its DELETE waits for the Undo window. Every list below reads `items`, which never includes it.
+  const swipe = useSwipeDelete({
+    failMessage: "Couldn't delete this item. It is still here.",
+    send: async (id) => {
+      // Discard any read already in flight, so it can't bring the item back.
+      loadGen.current += 1;
+      try {
+        const response = await fetch(`/api/grocery/${id}`, { method: "DELETE", keepalive: true });
+        return response.ok || response.status === 404;
+      } catch {
+        return false;
+      }
+    },
+    onDeleted: (id) => {
+      setItems((current) => {
+        const next = current.filter((row) => row.id !== id);
+        void writeCache(next, Date.now());
+        return next;
+      });
+    },
+  });
+  const items = useMemo(() => (swipe.hidden.length ? rawItems.filter((item) => !swipe.hidden.includes(item.id)) : rawItems), [rawItems, swipe.hidden]);
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const seenRef = useRef(false);
@@ -488,6 +512,8 @@ export default function GroceryPage() {
       if (offline) setCheckNotice(true);
       return;
     }
+    // A swipe delete still in its Undo window goes out first, so the bulk clear and the delete never cross.
+    await swipe.flush();
     savingRef.current = true;
     loadGen.current += 1;
     setSaving(true);
@@ -500,7 +526,7 @@ export default function GroceryPage() {
         return;
       }
       const gone = new Set(body.ids);
-      const next = items.filter((row) => !gone.has(row.id));
+      const next = rawItems.filter((row) => !gone.has(row.id));
       setItems(next);
       await writeCache(next, Date.now());
       setConfirmClear(false);
@@ -527,7 +553,7 @@ export default function GroceryPage() {
         setFormError("Couldn't delete this item.");
         return;
       }
-      const next = items.filter((row) => row.id !== id);
+      const next = rawItems.filter((row) => row.id !== id);
       setItems(next);
       await writeCache(next, Date.now());
       setConfirmDelete(false);
@@ -665,7 +691,10 @@ export default function GroceryPage() {
                   {group.items.map((item: GroceryItem) => {
                     const meta = metaLine(item);
                     return (
-                      <li key={item.id} aria-current={overlayOn && wide && item.id === selectedId ? "true" : undefined} data-selected={overlayOn && wide && item.id === selectedId ? "true" : undefined} className={`card flex min-w-0 items-center ${overlayOn && wide && item.id === selectedId ? "row-selected" : ""}`}>
+                      <SwipeRow key={item.id} disabled={offline || mode !== "ready"} onDelete={() => {
+                          if (selectedId === item.id) setSelectedId("");
+                          swipe.begin(item.id);
+                        }} aria-current={overlayOn && wide && item.id === selectedId ? "true" : undefined} data-selected={overlayOn && wide && item.id === selectedId ? "true" : undefined} className={`card flex min-w-0 items-center ${overlayOn && wide && item.id === selectedId ? "row-selected" : ""}`}>
                         <button
                           type="button"
                           role="checkbox"
@@ -696,7 +725,7 @@ export default function GroceryPage() {
                           {meta ? <p className="mt-1 break-words text-meta text-muted">{meta}</p> : null}
                           {item.notes ? <p className="mt-1 break-words text-meta text-muted">{item.notes}</p> : null}
                         </button>
-                      </li>
+                      </SwipeRow>
                     );
                   })}
                 </ul>
@@ -977,6 +1006,7 @@ export default function GroceryPage() {
           </div>
         </div>
       ) : null}
+      <UndoNote swipe={swipe} noun="Item" wide={wide} />
     </div>
   );
 }
