@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppearanceControl } from "../../../components/AppearanceControl";
 import { Icon } from "../../../components/Icon";
@@ -41,6 +42,18 @@ export default function SettingsPage() {
         <div className="mt-3">
           <AppearanceControl />
         </div>
+      </section>
+      <section className="reveal px-5 pt-8" aria-labelledby="data-label">
+        <h2 id="data-label" className="text-section font-medium">
+          Data
+        </h2>
+        <Link href="/more/settings/data" data-settings-link="data" className="card mt-3 flex min-h-14 max-w-[480px] items-center gap-3 px-4 py-3">
+          <span className="min-w-0 flex-1">
+            <span className="block text-body text-ink">Tables</span>
+            <span className="block text-meta text-muted">Every table in the hub, read-only</span>
+          </span>
+          <Icon name="chevron" size={18} className="shrink-0 text-muted" />
+        </Link>
       </section>
       <section className="reveal px-5 pt-8" aria-labelledby="about-label">
         <h2 id="about-label" className="text-section font-medium">

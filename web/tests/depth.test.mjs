@@ -190,7 +190,7 @@ test("loading: skeletons fade in, content arrives in one reveal, and every live 
     "components/FinanceBills.tsx": /className="reveal px-5" data-reveal="bills"/,
   };
   for (const [file, pattern] of Object.entries(screens)) assert.match(read(file), pattern, file);
-  assert.equal((read("app/more/settings/page.tsx").match(/className="reveal /g) || []).length, 2);
+  assert.equal((read("app/more/settings/page.tsx").match(/className="reveal /g) || []).length, 3);
   // Errors arrive the same way.
   assert.match(read("components/Skeleton.tsx"), /className="reveal px-5 py-16 text-center" data-state="error"/);
   // Spending keeps its skeleton for the gate's minimum even once the data is in.
