@@ -230,3 +230,59 @@ test("income, set-asides, debt terms and investments round-trip through export, 
     box.remove();
   }
 });
+
+test("daily balance history round-trips through export, transform, import and verify", async () => {
+  const fake = await startFakeUpstash();
+  const box = scratch();
+  const snapshot = path.join(box.dir, "snapshot.json");
+  const rowsPath = path.join(box.dir, "rows.json");
+  const days = [
+    { date: "2026-11-01", netWorthCents: 500_000, cashCents: 200_000, debtCents: 50_000 },
+    { date: "2026-11-02", netWorthCents: 501_000, cashCents: 201_000, debtCents: 50_000 },
+  ];
+  try {
+    const store = createUpstashStore({ url: fake.url, token: fake.token, env: {} });
+    await store.financeOverview(NOW);
+    const put = async (key, value) => {
+      const res = await fetch(fake.url, { method: "POST", headers: { authorization: `Bearer ${fake.token}` }, body: JSON.stringify(["SET", key, JSON.stringify(value)]) });
+      assert.equal(res.ok, true);
+    };
+    for (const day of days) await put(`joehub:finance:balance:${day.date}`, day);
+    await put("joehub:finance:balance-first", "2026-11-01");
+    let printed = "";
+    await runExport(["--i-have-joes-ok", "--out", snapshot], { UPSTASH_REDIS_REST_URL: fake.url, UPSTASH_REDIS_REST_TOKEN: fake.token }, { stdout: (text) => (printed += text) });
+    const saved = JSON.parse(await readFile(snapshot, "utf8"));
+    for (const day of days) assert.deepEqual(saved.balances.find((row) => row.date === day.date)?.body, day);
+    assert.deepEqual(saved.balances.map((row) => row.date), [...saved.balances.map((row) => row.date)].sort());
+    assert.match(printed, new RegExp(`balance days ${saved.balances.length}`));
+    assert.equal(printed.includes("500000"), false);
+
+    await runTransform(["--in", snapshot, "--out", rowsPath], { stdout: () => {} });
+    const fresh = `file:${path.join(box.dir, "balances.db")}`;
+    await migrateLibsql({ url: fresh, test: true });
+    let imported = "";
+    await runImport(["--i-have-joes-ok", "--test", "--url", fresh, "--in", rowsPath], {}, { stdout: (text) => (imported += text) });
+    assert.match(imported, new RegExp(`balance days ${saved.balances.length}`));
+    let verified = "";
+    const passed = await runVerify(["--test", "--url", fresh, "--snapshot", snapshot], {}, { stdout: (text) => (verified += text), exitCode: false });
+    assert.equal(passed.ok, true);
+    assert.match(verified, /balance days/);
+    assert.equal(verified.includes("500000"), false);
+
+    const client = createClient({ url: fresh });
+    try {
+      const stored = await client.execute("SELECT body FROM finance_blobs WHERE key = 'balance:2026-11-01'");
+      assert.deepEqual(JSON.parse(String(stored.rows[0].body)), days[0]);
+      await client.execute("DELETE FROM finance_blobs WHERE key = 'balance:2026-11-02'");
+      await client.execute({ sql: "INSERT INTO finance_blobs (key, body) VALUES (?, ?)", args: ["balance:2026-10-01", JSON.stringify({ ...days[0], date: "2026-10-01" })] });
+    } finally {
+      client.close();
+    }
+    const failed = await runVerify(["--test", "--url", fresh, "--snapshot", snapshot], {}, { stdout: () => {}, exitCode: false });
+    assert.equal(failed.ok, false);
+    assert.deepEqual(failed.ids, ["balance:2026-10-01", "balance:2026-11-02"]);
+  } finally {
+    fake.stop();
+    box.remove();
+  }
+});

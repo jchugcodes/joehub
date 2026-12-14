@@ -71,7 +71,7 @@ Joe's OK is required three times:
 
 Ask everyone to stop editing Finance. From the export until verify prints `PASS`, do not add or edit a transaction, category, cap, budget, bill, goal, account, or debt. If Upstash changes after the export, stop and export again. Do not flip the flag.
 
-Upstash is only read. Export rejects every write command. Import and verify never talk to Upstash. The export copies the finance documents: transactions, accounts, bills, categories, caps, the plan, goals, snapshots, and the legacy accounts snapshot. It skips the transaction index, the account index, the bill index, every idempotency key, the by-source index, and the seed flags. Import rebuilds the box rows and the by-source index from the documents. Idempotency keys are not copied.
+Upstash is only read. Export rejects every write command. Import and verify never talk to Upstash. The export copies the finance documents: transactions, accounts, bills, categories, caps, the plan, goals, snapshots, the legacy accounts snapshot, and the daily balance history (`joehub:finance:balance:{date}`). It skips the transaction index, the account index, the bill index, every idempotency key, the by-source index, and the seed flags. Import rebuilds the box rows and the by-source index from the documents. Idempotency keys are not copied.
 
 Run these from `web/`. Fill in the real values yourself. Do not commit them.
 
@@ -99,7 +99,7 @@ node scripts/finance-import.mjs --i-have-joes-ok --in /secure/joehub-finance-row
 node scripts/finance-verify.mjs --snapshot /secure/joehub-finance-snapshot.json
 ```
 
-Export and transform print `transactions`, `accounts`, `bills`, `goals`, and a sha256. Import prints those counts. Verify prints `PASS` or `FAIL`, then the same counts. On failure it prints the mismatched ids and exits non-zero. It does not print amounts or names. Do not flip the flag on `FAIL`.
+Export and transform print `transactions`, `accounts`, `bills`, `goals`, `balance days`, and a sha256. Import prints those counts. Verify prints `PASS` or `FAIL`, then the same counts. On failure it prints the mismatched ids and exits non-zero. It does not print amounts or names. Do not flip the flag on `FAIL`.
 
 `:memory:` and `file:` URLs are refused unless `--test` is passed. A remote URL needs a token. Import refuses a database that already has finance rows unless `--merge` is passed. `--merge` replaces the finance book in one transaction. It does not delete `finance_idem`.
 

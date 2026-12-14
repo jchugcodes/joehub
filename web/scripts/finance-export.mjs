@@ -66,6 +66,9 @@ function logicalKey(prefix, key) {
   return `joehub:${key.slice(prefix.length)}`;
 }
 
+// Daily net worth, cash and debt rows (FM). One key per America/Detroit day. balance-first is not copied: libSQL reads every balance row.
+const BALANCE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 function classify(logical) {
   if (logical === "joehub:finance:categories") return { kind: "categories" };
   if (logical === "joehub:finance:caps") return { kind: "caps" };
@@ -78,6 +81,10 @@ function classify(logical) {
   if (logical === "joehub:finance:set-asides") return { kind: "setAsides" };
   if (logical === "joehub:finance:debt-terms") return { kind: "debtTerms" };
   if (logical === "joehub:finance:investments") return { kind: "investments" };
+  if (logical.startsWith("joehub:finance:balance:")) {
+    const date = logical.slice("joehub:finance:balance:".length);
+    return BALANCE_DAY.test(date) ? { kind: "balance", id: date } : null;
+  }
   if (logical.startsWith("joehub:finance:txn:")) {
     const id = logical.slice("joehub:finance:txn:".length);
     if (id.startsWith("idem:") || id.startsWith("bysource:")) return null;
@@ -138,7 +145,7 @@ function byId(left, right) {
 }
 
 export function formatFinanceCounts(result) {
-  return `transactions ${result.transactions}\naccounts ${result.accounts}\nbills ${result.bills}\ngoals ${result.goals}\n`;
+  return `transactions ${result.transactions}\naccounts ${result.accounts}\nbills ${result.bills}\ngoals ${result.goals}\n${Number.isInteger(result.balanceDays) ? `balance days ${result.balanceDays}\n` : ""}`;
 }
 
 export async function exportFinance({ url, token, prefixEnv, out }) {
@@ -188,6 +195,7 @@ export async function exportFinance({ url, token, prefixEnv, out }) {
     transactions: [],
     accounts: [],
     bills: [],
+    balances: [],
   };
   for (const item of selected) {
     const parsed = parseJson(values.get(item.key));
@@ -196,6 +204,11 @@ export async function exportFinance({ url, token, prefixEnv, out }) {
         throw new Error("refusing to export: a key does not match its id");
       }
       snapshot[`${item.kind}s`].push({ id: item.id, body: parsed });
+    } else if (item.kind === "balance") {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.date !== item.id) {
+        throw new Error("refusing to export: a key does not match its id");
+      }
+      snapshot.balances.push({ date: item.id, body: parsed });
     } else if (item.kind === "goals") {
       if (!Array.isArray(parsed)) throw new Error("refusing to export: a record was not JSON");
       snapshot.goals = parsed;
@@ -206,6 +219,7 @@ export async function exportFinance({ url, token, prefixEnv, out }) {
   snapshot.transactions.sort(byId);
   snapshot.accounts.sort(byId);
   snapshot.bills.sort(byId);
+  snapshot.balances.sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
   const text = `${JSON.stringify(snapshot, null, 2)}\n`;
   await writeFile(out, text, { mode: 0o600, flag: "w" });
   await chmod(out, 0o600);
@@ -215,6 +229,7 @@ export async function exportFinance({ url, token, prefixEnv, out }) {
     accounts: snapshot.accounts.length,
     bills: snapshot.bills.length,
     goals: snapshot.goals.length,
+    balanceDays: snapshot.balances.length,
     sha256,
     out,
   };
