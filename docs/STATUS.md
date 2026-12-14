@@ -18,6 +18,8 @@ Last updated: Dec 11, 2026
 
 ## Up next
 
+Notion retirement (Dec 14): NR bot tables (in review: five tables, `records` role, `/api/records/<table>`; needs migration 012 run on Turso), then DV data viewer in Settings, then the Notion import (Finance diff first).
+
 Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
 
 Batch 10 approved Dec 9: 1) Jobs live in production (#122, Dec 9); 2) in review: roles not bot names (BR, docs/BOTS.md) and the Scout inbox (JB, closes JE): found roles post to POST /api/ingest/roles with a role-finder token and Joe decides in Jobs, Inbox (needs the Turso database before Scout can write); 3) in review: the Journal composer that saves (LB, branch `claude/journal-composer`; still hidden; own table `journal_docs` from migration 011, flag `JOEHUB_BACKEND_JOURNAL`, and journal-export/transform/import/verify scripts for the cutover; Jobs live #122 and the Scout inbox #123 are done). The Turso cutover still needs Joe to create the database.

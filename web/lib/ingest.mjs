@@ -30,7 +30,10 @@ export const INGEST_ENTITIES = {
   roles: { role: "role-finder" },
 };
 
-export const INGEST_ROLES = Object.values(INGEST_ENTITIES).map((spec) => spec.role);
+// NR: the records role reads and writes the bot tables at /api/records/<table> (web/lib/records.mjs), not through ingest.
+export const RECORDS_ROLE = "records";
+
+export const INGEST_ROLES = [...Object.values(INGEST_ENTITIES).map((spec) => spec.role), RECORDS_ROLE];
 
 // Tokens made before roles existed have no role stored. Their principal maps to one here, so no data changes and no
 // token is reissued. A stored role (including "" for a revoked principal) always wins over this map.
@@ -97,7 +100,7 @@ function utcStamp(now) {
   return new Date(now).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-function bearer(headers) {
+export function bearer(headers) {
   const trimmed = String(headers.get("authorization") || "").trim();
   if (!/^Bearer\s+\S+$/i.test(trimmed)) return "";
   const token = trimmed.slice(trimmed.indexOf(" ") + 1).trim();
@@ -124,7 +127,7 @@ function retryAfterSeconds(now, windowMs) {
   return Math.max(1, Math.ceil(remain / 1000));
 }
 
-async function openClient(env) {
+export async function openClient(env) {
   const { url, authToken } = readLibsqlConfig(env);
   if (!url) return null;
   try {
@@ -134,7 +137,7 @@ async function openClient(env) {
   }
 }
 
-async function authenticate(client, headers) {
+export async function authenticate(client, headers) {
   const presented = bearer(headers);
   if (!presented) return null;
   const digest = tokenDigest(presented);
@@ -158,7 +161,7 @@ async function authenticate(client, headers) {
   };
 }
 
-async function hitRate(client, principalId, now, limit, windowMs) {
+export async function hitRate(client, principalId, now, limit, windowMs) {
   const windowStart = now - (now % windowMs);
   const result = await client.execute({
     sql: `INSERT INTO ingest_rate (principal_id, window_start, hits)
