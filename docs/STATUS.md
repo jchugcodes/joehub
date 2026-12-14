@@ -6,7 +6,8 @@ Last updated: Dec 11, 2026
 
 - Live in production: Tasks, Grocery, Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending), and Jobs (turned on Dec 9, starts empty; Joe adds his own roles). Investments is built but hidden.
 - Hidden: Journal. The Debts page is retired; debts live on Accounts.
-- Production storage is Upstash. Turso is chosen but not created yet.
+- Storage: Tasks and Lists run on Turso since Dec 14 (S6: 36 tasks and 8 lists copied, verify PASS, `JOEHUB_BACKEND_TASKS=sqlite` in production). Everything else is still on Upstash. Rollback for Tasks: unset the flag and redeploy (Upstash was never written, but Turso edits since Dec 14 would need copying back).
+- Cutover scripts can't load native libsql on Windows on ARM; they ran through libsql's HTTP client. Next cutovers: S8 Grocery, S12 Finance, then Jobs and Journal.
 
 ## Just shipped (Dec 7–8)
 
@@ -57,7 +58,7 @@ Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as do
 
 ## Waiting on Joe
 
-- Create the Turso account to unblock the cutovers (S6, S8, S12, S13, S14).
+- OK for the next cutover (S8 Grocery). Turso exists (created Dec 11).
 - Decide when Debts and Journal go live.
 - Re-add the iPhone home-screen shortcut to get the new icon, and leave "Open as Web App" off if iOS offers it.
 - Whether the home-screen shortcut should open as its own app (standalone). It stays a browser shortcut for now, because standalone on iOS has its own cookies and changes the Google sign-in redirect.
