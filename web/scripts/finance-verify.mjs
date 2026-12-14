@@ -63,6 +63,13 @@ export async function verifyFinance(snapshot, client) {
   const investments = snapshot.investments && typeof snapshot.investments === "object" && !Array.isArray(snapshot.investments) ? snapshot.investments : null;
   if (!same(blob.get("investments") ?? null, investments)) add(bad, "investments");
 
+  // Daily balance history (FM): every balance:YYYY-MM-DD row must match the export, and nothing extra may be stored.
+  if (Array.isArray(snapshot.balances)) {
+    const wanted = new Map(snapshot.balances.map((row) => [`balance:${row.date}`, row.body]));
+    for (const [key, body] of wanted) if (!blob.has(key) || !same(blob.get(key), body)) add(bad, key);
+    for (const key of blob.keys()) if (key.startsWith("balance:") && !wanted.has(key)) add(bad, key);
+  }
+
   const ids = [...bad].sort();
   return {
     ok: ids.length === 0,
@@ -71,6 +78,7 @@ export async function verifyFinance(snapshot, client) {
     accounts: (snapshot.accounts || []).length,
     bills: (snapshot.bills || []).length,
     goals: (snapshot.goals || []).length,
+    ...(Array.isArray(snapshot.balances) ? { balanceDays: snapshot.balances.length } : {}),
   };
 }
 
@@ -83,6 +91,7 @@ export function formatVerifyReport(result) {
   lines.push(`accounts ${result.accounts}`);
   lines.push(`bills ${result.bills}`);
   lines.push(`goals ${result.goals}`);
+  if (Number.isInteger(result.balanceDays)) lines.push(`balance days ${result.balanceDays}`);
   return `${lines.join("\n")}\n`;
 }
 

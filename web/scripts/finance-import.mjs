@@ -44,6 +44,9 @@ function assertRows(rows) {
   if (!rows || rows.kind !== "joehub-finance-rows" || !rows.bundle || !Array.isArray(rows.bundle.transactions)) {
     throw new Error("refusing to import: rows file is not a finance transform");
   }
+  if (rows.bundle.balances !== undefined && (!Array.isArray(rows.bundle.balances) || rows.bundle.balances.some((row) => !row || !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date)) || !row.body || typeof row.body !== "object"))) {
+    throw new Error("refusing to import: rows file is not a finance transform");
+  }
   if (!rows.bundle.plan || !Number.isInteger(rows.bundle.plan.cents) || !Array.isArray(rows.bundle.goals)) {
     throw new Error("refusing to import: rows file is not a finance transform");
   }
@@ -56,6 +59,13 @@ export async function applyFinanceRows(client, rows, { merge = false } = {}) {
   const tx = await client.transaction("write");
   try {
     await writeFinanceBundle(tx, rows.bundle);
+    // The daily balance history (FM) is not part of the bundle. Upsert one finance_blobs row per day, as the app stores it.
+    for (const row of rows.bundle.balances || []) {
+      await tx.execute({
+        sql: "INSERT INTO finance_blobs (key, body) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body",
+        args: [`balance:${row.date}`, JSON.stringify(row.body)],
+      });
+    }
     await tx.commit();
   } catch (error) {
     try {
@@ -73,11 +83,12 @@ export async function applyFinanceRows(client, rows, { merge = false } = {}) {
     accounts: (bundle.accounts || []).length,
     bills: (bundle.bills || []).length,
     goals: bundle.goals.length,
+    ...(Array.isArray(bundle.balances) ? { balanceDays: bundle.balances.length } : {}),
   };
 }
 
 export function formatImportReport(result) {
-  return `transactions ${result.transactions}\naccounts ${result.accounts}\nbills ${result.bills}\ngoals ${result.goals}\n`;
+  return `transactions ${result.transactions}\naccounts ${result.accounts}\nbills ${result.bills}\ngoals ${result.goals}\n${Number.isInteger(result.balanceDays) ? `balance days ${result.balanceDays}\n` : ""}`;
 }
 
 export async function runImport(argv, env = process.env, io = {}) {
