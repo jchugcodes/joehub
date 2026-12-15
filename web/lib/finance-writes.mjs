@@ -21,6 +21,8 @@ import {
   removeAccount,
   removeBucket,
   resetLedger,
+  saveLedgerAccounts,
+  saveLedgerTransactions,
   simulateLedgerRefresh,
 } from "./finance.mjs";
 import { parseGroups } from "./account-groups.mjs";
@@ -352,6 +354,27 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };
+      });
+    },
+    async financeLedgerTransactions(items, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const result = saveLedgerTransactions(raw.transactions, items, raw.accounts, viewOf(raw).categories, now);
+        if (!result.ok) return { status: 400, body: { fields: result.fields } };
+        if (result.counts.added || result.counts.updated) {
+          raw.transactions = result.rows;
+          await writeFinanceBundle(db, raw);
+        }
+        return { status: 200, body: result.counts };
+      });
+    },
+    async financeLedgerBalances(items, now = Date.now()) {
+      return inTx(async (db) => {
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const result = saveLedgerAccounts(raw.accounts, items, now);
+        raw.accounts = result.accounts;
+        await writeFinanceBundle(db, raw);
+        return { status: 200, body: result.counts };
       });
     },
     async financeImportTransaction(body) {

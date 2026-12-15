@@ -38,7 +38,10 @@ export const INGEST_ENTITIES = {
   roles: { role: "role-finder" },
 };
 
-export const INGEST_ROLES = Object.values(INGEST_ENTITIES).map((spec) => spec.role);
+// Roles that write only through the connector (/api/mcp) and have no ingest entity.
+export const CONNECTOR_ROLES = ["finance-writer"];
+
+export const INGEST_ROLES = [...Object.values(INGEST_ENTITIES).map((spec) => spec.role), ...CONNECTOR_ROLES];
 
 export { hashesEqual, principalRole, tokenDigest } from "./bot-auth.mjs";
 

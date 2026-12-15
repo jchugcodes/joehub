@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleMcp } from "./mcp.mjs";
+import { store } from "./store.mjs";
 
 // Shared by /api/mcp (token in the Authorization header) and /api/mcp/<token> (token in the path).
 // Nothing here logs the request URL or headers, so the token is never written out by the app.
@@ -7,7 +8,7 @@ export async function mcpPost(request: Request, pathToken = ""): Promise<Respons
   const rawBody = await request.text();
   let result: { status: number; body: unknown; retryAfter?: number };
   try {
-    result = await handleMcp({ rawBody, headers: request.headers, pathToken, env: process.env, now: Date.now() });
+    result = await handleMcp({ rawBody, headers: request.headers, pathToken, env: process.env, now: Date.now(), financeStore: store });
   } catch {
     result = { status: 503, body: { jsonrpc: "2.0", id: null, error: { code: -32603, message: "unavailable" } } };
   }
