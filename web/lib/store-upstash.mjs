@@ -8,7 +8,7 @@ import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./incom
 import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
 import { createEntry, journalSnapshot } from "./journal.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
-import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
+import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, saveLedgerAccounts, saveLedgerTransactions, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { performCheck as performGroceryCheck, performClear as performGroceryClear, performCreate as performGroceryCreate, performDelete as performGroceryDelete, performPatch as performGroceryPatch, SAMPLE_GROCERY } from "./grocery.mjs";
@@ -1156,6 +1156,30 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       const result = deleteSetAside((await readJson(k("joehub:finance:set-asides"))) || [], id);
       if (result.status === 200) await command(["SET", k("joehub:finance:set-asides"), JSON.stringify(result.setAsides)]);
       return { status: result.status, body: result.body };
+    },
+    async financeLedgerTransactions(items, now = Date.now()) {
+      const state = await this.financeBundle();
+      const result = saveLedgerTransactions(state.transactions, items, state.manualAccounts, state.categories, now);
+      if (!result.ok) return { status: 400, body: { fields: result.fields } };
+      await writeRows(state.transactions, result.rows);
+      const before = new Map(state.transactions.map((row) => [row.id, row]));
+      for (const row of result.rows) {
+        const prior = before.get(row.id) || null;
+        if (row.sourceId && (!prior || prior.sourceId !== row.sourceId)) await syncSource("joehub:finance:txn:bysource:", prior, row);
+      }
+      return { status: 200, body: result.counts };
+    },
+    async financeLedgerBalances(items, now = Date.now()) {
+      await ensureFinance();
+      const existing = await listManualAccounts();
+      const result = saveLedgerAccounts(existing, items, now);
+      const previous = new Map(existing.map((account) => [account.id, JSON.stringify(account)]));
+      for (const account of result.accounts) {
+        if (previous.get(account.id) === JSON.stringify(account)) continue;
+        await command(["SET", k(`joehub:finance:account:${account.id}`), JSON.stringify(account)]);
+        if (!previous.has(account.id)) await command(["ZADD", k("joehub:finance:accounts:index"), String(account.createdAt), account.id]);
+      }
+      return { status: 200, body: result.counts };
     },
     async financeImportTransaction(body) {
       await ensureFinance();

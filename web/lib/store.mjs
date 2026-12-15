@@ -82,6 +82,8 @@ const FINANCE_METHODS = [
   "financePatchSetAside",
   "financeDeleteSetAside",
   "financeImportTransaction",
+  "financeLedgerTransactions",
+  "financeLedgerBalances",
   "financeCreateGoal",
   "financePatchGoal",
   "financeDeleteGoal",

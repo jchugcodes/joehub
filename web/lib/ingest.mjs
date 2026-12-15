@@ -41,7 +41,10 @@ export const INGEST_ENTITIES = {
 // NR: the records role reads and writes the bot tables at /api/records/<table> (web/lib/records.mjs), not through ingest.
 export const RECORDS_ROLE = "records";
 
-export const INGEST_ROLES = [...Object.values(INGEST_ENTITIES).map((spec) => spec.role), RECORDS_ROLE];
+// Roles that write only through the connector (/api/mcp) and have no ingest entity.
+export const CONNECTOR_ROLES = ["finance-writer"];
+
+export const INGEST_ROLES = [...Object.values(INGEST_ENTITIES).map((spec) => spec.role), ...CONNECTOR_ROLES, RECORDS_ROLE];
 
 export { hashesEqual, principalRole, tokenDigest } from "./bot-auth.mjs";
 

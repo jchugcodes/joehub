@@ -2433,6 +2433,149 @@ export function resetLedger(rows, id) {
   return { status: 200, body: presentTransaction(next), rows: copy };
 }
 
+// MB: Ledger's Plaid feed through the connector. Ids are derived, so no lookup table is needed:
+// Plaid account_id X is the account acct-plaid-X, and Plaid transaction_id Y is the row fin-plaid-Y with sourceId plaid:Y.
+export function ledgerAccountId(plaidId) {
+  return `acct-plaid-${plaidId}`;
+}
+
+export function ledgerSourceId(plaidId) {
+  return `plaid:${plaidId}`;
+}
+
+/** The category slug a Ledger category names, or null when it names none (or one Joe removed). */
+export function ledgerCategory(categories, value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const found = resolveIn(categories, value.trim());
+  if (!found || removedSlugSet(categories).has(found.slug)) return null;
+  return found.slug;
+}
+
+function ledgerFigures(row) {
+  const latest = row.ledger && row.ledger.latest ? row.ledger.latest : null;
+  const shown = latest || row;
+  return JSON.stringify([shown.payee, shown.amountCents, shown.type, shown.date, shown.category ?? null, row.accountId || null, row.pending === true]);
+}
+
+/**
+ * Upserts Ledger rows by Plaid id. `items` are already checked: { plaidId, replaces, payee, date, cents (whole cents,
+ * above zero), moneyIn, category (Ledger's text or null), accountId (acct-plaid-...), pending }.
+ * Money out is an expense (negative cents). Money in is a refund when its category is one of Joe's, else income. A new id is imported (it may link to a bill payment). A known Ledger row
+ * keeps its first values and takes the new ones as ledger.latest, so Joe's correction still wins (FD). Manual rows are
+ * never changed. Returns { ok: false, fields } and changes nothing when an account is not known yet.
+ */
+export function saveLedgerTransactions(rows, items, accounts, categories, now = Date.now()) {
+  const masks = new Map(accounts.map((account) => [account.id, typeof account.mask === "string" ? account.mask : ""]));
+  const fields = [];
+  items.forEach((item, index) => {
+    if (!masks.has(item.accountId)) fields.push(`transactions[${index}].accountId`);
+  });
+  if (fields.length) return { ok: false, fields, rows };
+  const importedAt = new Date(now).toISOString();
+  let list = rows.slice();
+  const counts = { added: 0, updated: 0, unchanged: 0 };
+  for (const item of items) {
+    const sourceId = ledgerSourceId(item.plaidId);
+    const slug = ledgerCategory(categories, item.category);
+    // A transfer (between Joe's own accounts, or a card or loan payment) is never spending or income.
+    const type = item.transfer ? "transfer" : item.moneyIn ? (slug ? "refund" : "income") : "expense";
+    const amountCents = item.moneyIn ? item.cents : -item.cents;
+    const figures = { payee: item.payee, amountCents, type, date: item.date, category: type === "income" || type === "transfer" ? null : slug };
+    let index = list.findIndex((row) => row.sourceId === sourceId);
+    // A posted transaction that replaces a pending one takes over the pending row, whether Ledger added it or it was
+    // linked to a bill payment Joe recorded.
+    if (index < 0 && item.replaces) {
+      index = list.findIndex((row) => row.sourceId === ledgerSourceId(item.replaces) && (row.source === "ledger" || row.source === "bill"));
+    }
+    // A late resend of a pending id that a posted transaction already replaced: the row is still there under its first id.
+    if (index < 0 && list.some((row) => row.id === `fin-plaid-${item.plaidId}` && row.source === "ledger")) {
+      counts.unchanged += 1;
+      continue;
+    }
+    if (index < 0) {
+      const accountMask = masks.get(item.accountId) || undefined;
+      const result = importLedgerTransaction(list, { id: `fin-plaid-${item.plaidId}`, sourceId, ...figures, accountId: item.accountId, accountMask, createdAt: now, importedAt });
+      if (result.linked) {
+        counts.updated += 1;
+        list = result.rows;
+        continue;
+      }
+      const added = { ...result.transaction, ledger: { original: { ...figures, importedAt } } };
+      if (item.pending) added.pending = true;
+      list = result.rows.map((row) => (row === result.transaction ? added : row));
+      counts.added += 1;
+      continue;
+    }
+    const current = list[index];
+    if (current.source === "ledger") {
+      const next = { ...current, sourceId, accountId: item.accountId };
+      if (item.pending) next.pending = true;
+      else delete next.pending;
+      next.ledger = { ...(current.ledger || {}), latest: { ...figures, importedAt } };
+      if (ledgerFigures(next) === ledgerFigures(current) && current.sourceId === sourceId) {
+        counts.unchanged += 1;
+        continue;
+      }
+      next.updatedAt = now;
+      list[index] = next;
+      counts.updated += 1;
+    } else if (current.source === "bill") {
+      // A bill payment Joe recorded keeps its figures. Ledger's view of it is kept alongside, as on import.
+      const seen = current.ledger || {};
+      if (seen.payee === item.payee && seen.amountCents === amountCents && seen.date === item.date && current.sourceId === sourceId) {
+        counts.unchanged += 1;
+        continue;
+      }
+      list[index] = { ...current, sourceId, ledger: { ...seen, payee: item.payee, amountCents, date: item.date, sourceId, importedAt }, updatedAt: now };
+      counts.updated += 1;
+    } else {
+      counts.unchanged += 1;
+    }
+  }
+  return { ok: true, rows: list, counts };
+}
+
+/**
+ * Upserts Ledger accounts by Plaid account id. `items` are already checked: { plaidId, name, type, institution, mask,
+ * balanceCents, balanceAsOf }. Manual accounts are never changed, and debt terms live apart from the account, so a
+ * refresh never overwrites them. Same figures with a newer as-of time count as unchanged but still refresh the time.
+ */
+export function saveLedgerAccounts(accounts, items, now = Date.now()) {
+  const list = accounts.slice();
+  const counts = { added: 0, updated: 0, unchanged: 0 };
+  for (const item of items) {
+    const id = ledgerAccountId(item.plaidId);
+    const figures = { name: item.name, type: item.type, balanceCents: item.balanceCents };
+    if (item.institution) figures.institution = item.institution;
+    if (item.mask) figures.mask = item.mask;
+    const index = list.findIndex((account) => account.id === id);
+    if (index < 0) {
+      list.push({ id, source: "ledger", hiddenFromNetWorth: false, closed: false, createdAt: now, updatedAt: now, ...figures, balanceAsOf: item.balanceAsOf });
+      counts.added += 1;
+      continue;
+    }
+    const current = list[index];
+    if (current.source !== "ledger") {
+      counts.unchanged += 1;
+      continue;
+    }
+    // An older reading than the one already shown never rolls the balance back.
+    if (Number.isInteger(current.balanceAsOf) && Number.isInteger(item.balanceAsOf) && item.balanceAsOf < current.balanceAsOf) {
+      counts.unchanged += 1;
+      continue;
+    }
+    const same = Object.keys(figures).every((key) => current[key] === figures[key]);
+    if (same && current.balanceAsOf === item.balanceAsOf) {
+      counts.unchanged += 1;
+      continue;
+    }
+    list[index] = { ...current, ...figures, balanceAsOf: item.balanceAsOf, updatedAt: now };
+    if (same) counts.unchanged += 1;
+    else counts.updated += 1;
+  }
+  return { accounts: list, counts };
+}
+
 export function publicTransactions(txns) {
   return txns.map((row) => {
     const shown = effective(row);
@@ -2673,6 +2816,17 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     const result = deleteBill(bills, id);
     if (result.status === 200) bills = result.bills;
     return { status: result.status, body: result.body };
+  };
+  store.financeLedgerTransactions = async (items, now = Date.now()) => {
+    const result = saveLedgerTransactions(rows, items, manualAccounts, categoryRows, now);
+    if (!result.ok) return { status: 400, body: { fields: result.fields } };
+    rows = result.rows;
+    return { status: 200, body: result.counts };
+  };
+  store.financeLedgerBalances = async (items, now = Date.now()) => {
+    const result = saveLedgerAccounts(manualAccounts, items, now);
+    manualAccounts = result.accounts;
+    return { status: 200, body: result.counts };
   };
   store.financeImportTransaction = async (body) => {
     const result = importLedgerTransaction(rows, body);
