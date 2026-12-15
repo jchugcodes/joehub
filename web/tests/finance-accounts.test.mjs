@@ -168,8 +168,13 @@ test("account API requires a session and validates create, update, and delete", 
   assert.equal(hidden.body.name, "Everyday checking");
   const shown = await handleFinancePatchAccount("acct-checking", headers, env, store, limiter, NOW, "direct", requestJson({ hiddenFromNetWorth: false }));
   assert.equal(shown.status, 200);
+  // A Ledger account can be deleted now; one with transactions first asks where they go.
   const blocked = await handleFinanceDeleteAccount("acct-checking", headers, env, store, limiter, NOW, "direct");
-  assert.equal(blocked.status, 403);
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.field, "moveTo");
+  assert.ok(blocked.body.transactions > 0);
+  const self = await handleFinanceDeleteAccount("acct-checking", headers, env, store, limiter, NOW, "direct", "http://127.0.0.1/api/finance/accounts/acct-checking?moveTo=acct-checking");
+  assert.equal(self.status, 400);
   const masked = await handleFinanceCreateAccount(
     sessionHeaders(store, { "idempotency-key": "acct-mask" }),
     env,

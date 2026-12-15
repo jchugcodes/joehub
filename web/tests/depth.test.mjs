@@ -121,7 +121,7 @@ test("the shared components carry the levels, so screens get depth without their
     assert.equal((text.match(/scrim scrim-enter fixed inset-0 z-50/g) || []).length, count, `${file} scrims`);
     assert.equal((text.match(/dialog-enter /g) || []).length, count, `${file} dialogs settle in`);
   }
-  assert.match(read("components/FinanceAccounts.tsx"), /<ConfirmDialog title="Delete this account\?"/);
+  assert.match(read("components/FinanceAccounts.tsx"), /<ConfirmDialog\s+title="Delete this account\?"/);
   // Transactions' hand-rolled Reset confirm moved into the transaction's panel, on the shared ConfirmDialog (FO).
   assert.match(read("components/FinanceTransactions.tsx"), /<ConfirmDialog\s+title="Reset to Ledger\?"/);
   assert.doesNotMatch(read("components/Sheet.tsx"), /bg-black\/\d+/);
