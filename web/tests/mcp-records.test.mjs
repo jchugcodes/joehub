@@ -69,7 +69,7 @@ test("Cato adds and changes open loops, and the rows read back under his name", 
   }
 });
 
-test("each role reaches only its own tables, and Scout has no table tools", async () => {
+test("each role reaches only its own tables; Ledger and Scout can leave open loops", async () => {
   const ctx = await setup();
   try {
     const ledgerOther = await call(ctx, "ledger", "list_records", { table: "ideas" });
@@ -79,6 +79,12 @@ test("each role reaches only its own tables, and Scout has no table tools", asyn
     assert.equal(ledgerOwn.isError, undefined);
     const scout = await call(ctx, "scout", "list_records", { table: "ideas" });
     assert.match(scout.content[0].text, /not allowed/);
+    const scoutLoop = await call(ctx, "scout", "save_records", { table: "open_loops", upsert: [{ item: "Answer the sample recruiter", type: "Answer", bot: "Scout" }] });
+    assert.equal(payload(scoutLoop).added, 1);
+    const ledgerLoop = await call(ctx, "ledger", "save_records", { table: "open_loops", upsert: [{ item: "Check the sample card balance", type: "Do", bot: "Ledger" }] });
+    assert.equal(payload(ledgerLoop).added, 1);
+    const scoutBudget = await call(ctx, "scout", "save_records", { table: "budget_limits", upsert: [{ category: "Sample fun" }] });
+    assert.match(scoutBudget.content[0].text, /not allowed/);
     const sella = await call(ctx, "sella", "save_records", { table: "sell_items", upsert: [{ item: "Sample lamp", asking_cents: 4_000, floor_cents: 3_000 }] });
     assert.equal(payload(sella).added, 1);
   } finally {
