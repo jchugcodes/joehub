@@ -19,7 +19,7 @@ Last updated: Dec 14, 2026
 ## Up next
 
 Dec 14 (Joe's order): 1) Notion jobs import (#139, done); 2) JoeHub connector so the Grok bots write and read through the hub (backlog "Bot connector"): MA Cato tasks and MB Ledger finance merged Dec 15 (#140, #142); MC Scout and Archer, MD reads, ME Cato grocery and journal in review in one PR; 3) next: bot guide v2 handed to the bots (MF). Bots stop Notion work now; Notion stays a frozen archive. Connector journal writes need `JOEHUB_BACKEND_JOURNAL=sqlite`, tasks need `JOEHUB_BACKEND_TASKS=sqlite`.
-Notion retirement (Dec 14): NR bot tables merged (#141: five tables, `records` role, `/api/records/<table>`; migration 012 still to run on Turso). DV data viewer in Settings in review (Settings → Data at `/more/settings/data`, Joe's session only, secret columns hidden). Then the Notion import with `web/scripts/notion-import.mjs` (Finance comparison first, read-only).
+Notion retirement: done Dec 15. NR bot tables (#141) and the DV data viewer (#144, Settings → Data) are merged; migration 012 ran on Turso and `notion-import.mjs records --write` filled them (31 open loops, 7 sell items, 22 dream items, 1 idea, 28 budget categories). The read-only Finance comparison found 36 Nov 11–Dec 12 transactions and the Squarespace bill missing from the hub; Joe chose to let Ledger backfill them through the connector. Hub balances (Dec 2) are newer than Notion's. Known bug: the comparison's 'newer balance' check compares a date string with a timestamp.
 
 Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
 
