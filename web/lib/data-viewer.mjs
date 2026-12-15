@@ -1,5 +1,5 @@
 import { requireTasks } from "./api.mjs";
-import { openClient } from "./ingest.mjs";
+import { openBotClient as openClient } from "./bot-auth.mjs";
 import { sortTables } from "./data-display.mjs";
 
 // DV: a read-only look at every libSQL table, for Joe's session only. Bot tokens never reach it.
