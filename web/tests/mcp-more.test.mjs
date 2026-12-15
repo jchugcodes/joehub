@@ -19,10 +19,11 @@ const ALL_SQLITE = {
 };
 
 const EXPECTED = {
-  "task-writer": ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry"],
-  "finance-writer": ["save_transactions", "save_balances", "get_balances", "list_transactions"],
+  "task-writer": ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry", "list_records", "save_records"],
+  "finance-writer": ["save_transactions", "save_balances", "get_balances", "list_transactions", "list_records", "save_records"],
   "role-finder": ["post_roles"],
   "investments-feed": ["save_investments", "get_balances"],
+  records: ["list_records", "save_records"],
 };
 
 async function setup(env = ALL_SQLITE) {
@@ -33,6 +34,7 @@ async function setup(env = ALL_SQLITE) {
     "finance-writer": await mintRoleToken(client, "finance-writer", "Ledger", new Date(NOW)),
     "role-finder": await mintRoleToken(client, "role-finder", "Scout", new Date(NOW)),
     "investments-feed": await mintRoleToken(client, "investments-feed", "Archer", new Date(NOW)),
+    records: await mintRoleToken(client, "records", "Sella", new Date(NOW)),
   };
   const store = createRuntime(env, { sqliteClient: client }).store;
   return { client, tokens, store, env };

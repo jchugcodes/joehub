@@ -116,9 +116,9 @@ test("a missing, bad or revoked token gets 401; the path token works and is neve
 test("tools/list shows only the caller's role tools and other tools are not allowed", async () => {
   const ctx = await setup();
   try {
-    assert.deepEqual(MCP_ROLE_TOOLS["task-writer"], ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry"]);
+    assert.deepEqual(MCP_ROLE_TOOLS["task-writer"], ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry", "list_records", "save_records"]);
     const cato = await rpc(ctx, "tools/list", {}, { token: ctx.cato });
-    assert.deepEqual(cato.body.result.tools.map((tool) => tool.name), ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry"]);
+    assert.deepEqual(cato.body.result.tools.map((tool) => tool.name), ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry", "list_records", "save_records"]);
     const add = cato.body.result.tools.find((tool) => tool.name === "add_task");
     assert.deepEqual(add.inputSchema.required, ["title", "sourceId"]);
     const scout = await rpc(ctx, "tools/list", {}, { token: ctx.scout });
