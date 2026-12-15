@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@libsql/client";
-import { installMemoryFinance } from "../lib/finance.mjs";
+import { installMemoryFinance, saveLedgerTransactions } from "../lib/finance.mjs";
 import { dollarsToCents, handleMcp, MCP_ROLE_TOOLS, SAVE_TRANSACTIONS_CAP } from "../lib/mcp.mjs";
 import { createRuntime } from "../lib/store.mjs";
 import { createUpstashStore } from "../lib/store-upstash.mjs";
@@ -99,7 +99,7 @@ test("save_balances adds Ledger accounts, updates them by Plaid id, and leaves m
     assert.equal(card.type, "credit card");
     assert.equal(card.balanceCents, 21_040);
 
-    const again = await call(ctx, "save_balances", { accounts: [{ ...CHECKING, balanceCents: 100_000, asOf: "2026-12-10T14:00:00Z" }, { ...CARD, asOf: new Date(NOW).toISOString() }] }, { now: LATER });
+    const again = await call(ctx, "save_balances", { accounts: [{ ...CHECKING, balanceCents: 100_000, asOf: "2026-12-10T15:30:00Z" }, { ...CARD, asOf: new Date(NOW).toISOString() }] }, { now: LATER });
     assert.deepEqual(payload(again), { added: 0, updated: 1, unchanged: 1 });
     const accounts = (await ctx.store.financeBundle()).manualAccounts;
     assert.equal(accounts.filter((account) => account.id === "acct-plaid-plaidAcctChk001").length, 1, "no second account");
@@ -363,4 +363,75 @@ test("upstash store: Ledger upserts", async () => {
   } finally {
     fake.stop();
   }
+});
+
+test("libsql store: Ledger upserts", async () => {
+  const ctx = await setup();
+  try {
+    await storeJourney(ctx.store);
+  } finally {
+    ctx.client.close();
+  }
+});
+
+test("a card payment or transfer is saved as a transfer, never spending", async () => {
+  const ctx = await setup();
+  try {
+    await call(ctx, "save_balances", { accounts: [CHECKING] });
+    await call(ctx, "save_transactions", {
+      transactions: [txn("plaidTxnXfer1", { amount: 300, transfer: true }), txn("plaidTxnXfer2", { amount: 150, category: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT" })],
+    });
+    for (const id of ["plaidTxnXfer1", "plaidTxnXfer2"]) {
+      const saved = await row(ctx.store, id);
+      assert.equal(saved.type, "transfer");
+      assert.equal(saved.category, null);
+    }
+    assert.equal((await row(ctx.store, "plaidTxnXfer1")).amountCents, -30_000);
+  } finally {
+    ctx.client.close();
+  }
+});
+
+test("a late resend of a replaced pending id adds nothing", async () => {
+  const ctx = await setup();
+  try {
+    await call(ctx, "save_balances", { accounts: [CHECKING] });
+    await call(ctx, "save_transactions", { transactions: [txn("plaidTxnPend2", { pending: true })] });
+    await call(ctx, "save_transactions", { transactions: [txn("plaidTxnPost2", { replaces: "plaidTxnPend2" })] }, { now: LATER });
+    const before = (await rows(ctx.store)).length;
+    const late = await call(ctx, "save_transactions", { transactions: [txn("plaidTxnPend2", { pending: true })] }, { now: LATER });
+    assert.deepEqual(payload(late), { added: 0, updated: 0, unchanged: 1 });
+    assert.equal((await rows(ctx.store)).length, before);
+  } finally {
+    ctx.client.close();
+  }
+});
+
+test("an older balance reading never rolls a newer one back", async () => {
+  const ctx = await setup();
+  try {
+    await call(ctx, "save_balances", { accounts: [{ ...CHECKING, balance: 500, asOf: "2026-12-10T15:00:00Z" }] });
+    const old = await call(ctx, "save_balances", { accounts: [{ ...CHECKING, balance: 400, asOf: "2026-12-09T15:00:00Z" }] }, { now: LATER });
+    assert.deepEqual(payload(old), { added: 0, updated: 0, unchanged: 1 });
+    const account = (await ctx.store.financeBundle()).manualAccounts.find((item) => item.id === `acct-plaid-${CHECKING.id}`);
+    assert.equal(account.balanceCents, 50_000);
+  } finally {
+    ctx.client.close();
+  }
+});
+
+test("a pending charge linked to a bill payment is replaced in place when it posts, never counted twice", () => {
+  const accounts = [{ id: "acct-plaid-plaidAcctChk001", mask: "0042", source: "ledger" }];
+  const bill = { id: "fin-bill-1", payee: "Sample Power", date: "2026-12-08", category: null, type: "expense", amountCents: -5000, source: "bill", accountMask: "0042", createdAt: NOW, updatedAt: NOW };
+  const base = { replaces: "", payee: "Sample Power", date: "2026-12-08", cents: 5000, moneyIn: false, category: null, accountId: accounts[0].id, transfer: false };
+  const pending = saveLedgerTransactions([bill], [{ ...base, plaidId: "plaidTxnBillP", pending: true }], accounts, [], NOW);
+  assert.equal(pending.rows.length, 1);
+  assert.equal(pending.rows[0].sourceId, "plaid:plaidTxnBillP");
+  const posted = saveLedgerTransactions(pending.rows, [{ ...base, plaidId: "plaidTxnBillY", replaces: "plaidTxnBillP", pending: false }], accounts, [], LATER);
+  assert.equal(posted.rows.length, 1);
+  assert.equal(posted.rows[0].id, "fin-bill-1");
+  assert.equal(posted.rows[0].sourceId, "plaid:plaidTxnBillY");
+  assert.equal(posted.rows[0].amountCents, -5000);
+  const again = saveLedgerTransactions(posted.rows, [{ ...base, plaidId: "plaidTxnBillY", replaces: "plaidTxnBillP", pending: false }], accounts, [], LATER);
+  assert.deepEqual(again.counts, { added: 0, updated: 0, unchanged: 1 });
 });

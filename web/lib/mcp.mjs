@@ -111,6 +111,7 @@ const TOOLS = {
               merchant: { type: "string", description: "Optional merchant name. Shown instead of name when given." },
               category: { type: "string", description: "Optional. Used when it matches one of Joe's categories." },
               replaces: { type: "string", description: "Optional pending_transaction_id: the pending transaction this posted one replaces." },
+              transfer: { type: "boolean", description: "True for money moving between Joe's own accounts or paying a card or loan. Plaid categories starting TRANSFER or LOAN_PAYMENTS count as transfers too. Transfers never count as spending or income." },
             },
             required: ["id", "accountId", "date", "name", "amount"],
             additionalProperties: false,
@@ -278,13 +279,16 @@ function cleanText(value, max) {
   return value.trim().replace(/\s+/g, " ").slice(0, max);
 }
 
+// Plaid's own categories for money moving between Joe's accounts or paying down a card or loan.
+const TRANSFER_CATEGORY = /^(transfer|loan[ _]payments|credit[ _]card[ _]payment)/i;
+
 function readTransaction(raw, at, fields) {
   const bad = (key) => fields.push(`${at}.${key}`);
   if (!isPlainObject(raw)) {
     fields.push(at);
     return null;
   }
-  const allowed = ["id", "accountId", "date", "name", "amount", "pending", "merchant", "category", "replaces"];
+  const allowed = ["id", "accountId", "date", "name", "amount", "pending", "merchant", "category", "replaces", "transfer"];
   for (const key of Object.keys(raw)) if (!allowed.includes(key)) bad(key);
   if (typeof raw.id !== "string" || !PLAID_ID.test(raw.id)) bad("id");
   if (typeof raw.accountId !== "string" || !PLAID_ID.test(raw.accountId)) bad("accountId");
@@ -296,6 +300,7 @@ function readTransaction(raw, at, fields) {
   if (raw.pending != null && typeof raw.pending !== "boolean") bad("pending");
   if (raw.merchant != null && typeof raw.merchant !== "string") bad("merchant");
   if (raw.category != null && typeof raw.category !== "string") bad("category");
+  if (raw.transfer != null && typeof raw.transfer !== "boolean") bad("transfer");
   if (raw.replaces != null && raw.replaces !== "" && (typeof raw.replaces !== "string" || !PLAID_ID.test(raw.replaces))) bad("replaces");
   return {
     plaidId: raw.id,
@@ -307,6 +312,7 @@ function readTransaction(raw, at, fields) {
     category: typeof raw.category === "string" ? raw.category : null,
     accountId: ledgerAccountId(raw.accountId),
     pending: raw.pending === true,
+    transfer: raw.transfer === true || (typeof raw.category === "string" && TRANSFER_CATEGORY.test(raw.category.trim())),
   };
 }
 

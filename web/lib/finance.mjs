@@ -2477,12 +2477,21 @@ export function saveLedgerTransactions(rows, items, accounts, categories, now = 
   for (const item of items) {
     const sourceId = ledgerSourceId(item.plaidId);
     const slug = ledgerCategory(categories, item.category);
-    const type = item.moneyIn ? (slug ? "refund" : "income") : "expense";
+    // A transfer (between Joe's own accounts, or a card or loan payment) is never spending or income.
+    const type = item.transfer ? "transfer" : item.moneyIn ? (slug ? "refund" : "income") : "expense";
     const amountCents = item.moneyIn ? item.cents : -item.cents;
-    const figures = { payee: item.payee, amountCents, type, date: item.date, category: type === "income" ? null : slug };
+    const figures = { payee: item.payee, amountCents, type, date: item.date, category: type === "income" || type === "transfer" ? null : slug };
     let index = list.findIndex((row) => row.sourceId === sourceId);
-    // A posted transaction that replaces a pending one takes over the pending row.
-    if (index < 0 && item.replaces) index = list.findIndex((row) => row.sourceId === ledgerSourceId(item.replaces) && row.source === "ledger");
+    // A posted transaction that replaces a pending one takes over the pending row, whether Ledger added it or it was
+    // linked to a bill payment Joe recorded.
+    if (index < 0 && item.replaces) {
+      index = list.findIndex((row) => row.sourceId === ledgerSourceId(item.replaces) && (row.source === "ledger" || row.source === "bill"));
+    }
+    // A late resend of a pending id that a posted transaction already replaced: the row is still there under its first id.
+    if (index < 0 && list.some((row) => row.id === `fin-plaid-${item.plaidId}` && row.source === "ledger")) {
+      counts.unchanged += 1;
+      continue;
+    }
     if (index < 0) {
       const accountMask = masks.get(item.accountId) || undefined;
       const result = importLedgerTransaction(list, { id: `fin-plaid-${item.plaidId}`, sourceId, ...figures, accountId: item.accountId, accountMask, createdAt: now, importedAt });
@@ -2513,11 +2522,11 @@ export function saveLedgerTransactions(rows, items, accounts, categories, now = 
     } else if (current.source === "bill") {
       // A bill payment Joe recorded keeps its figures. Ledger's view of it is kept alongside, as on import.
       const seen = current.ledger || {};
-      if (seen.payee === item.payee && seen.amountCents === amountCents && seen.date === item.date) {
+      if (seen.payee === item.payee && seen.amountCents === amountCents && seen.date === item.date && current.sourceId === sourceId) {
         counts.unchanged += 1;
         continue;
       }
-      list[index] = { ...current, ledger: { ...seen, payee: item.payee, amountCents, date: item.date, sourceId, importedAt }, updatedAt: now };
+      list[index] = { ...current, sourceId, ledger: { ...seen, payee: item.payee, amountCents, date: item.date, sourceId, importedAt }, updatedAt: now };
       counts.updated += 1;
     } else {
       counts.unchanged += 1;
@@ -2547,6 +2556,11 @@ export function saveLedgerAccounts(accounts, items, now = Date.now()) {
     }
     const current = list[index];
     if (current.source !== "ledger") {
+      counts.unchanged += 1;
+      continue;
+    }
+    // An older reading than the one already shown never rolls the balance back.
+    if (Number.isInteger(current.balanceAsOf) && Number.isInteger(item.balanceAsOf) && item.balanceAsOf < current.balanceAsOf) {
       counts.unchanged += 1;
       continue;
     }

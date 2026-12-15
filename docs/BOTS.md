@@ -59,7 +59,7 @@ It speaks MCP over streamable HTTP in the stateless form: one JSON-RPC message p
 | Role | Tools |
 | --- | --- |
 | `task-writer` | `add_task` (title and sourceId required; notes, dueDate as YYYY-MM-DD, priority High/Medium/Low, status To do/Doing/Blocked, project as a list name). The same sourceId again updates that task instead of adding a second. `update_task` changes a task found by its sourceId; Done is left for Joe. `list_tasks` lists up to 100 open tasks, optionally `due_by` a date. |
-| `finance-writer` | `save_balances` saves up to 100 accounts from Plaid: `id` (Plaid account_id), `name`, `type` (checking, savings, credit card, loan, student, brokerage, retirement, investment, or a Plaid type; others save as other), optional `institution`, `mask` (last 4 digits), `balance` in dollars or `balanceCents`, `asOf`. Cards and loans send the amount owed as a positive number. `save_transactions` saves up to 200 transactions: `id` (Plaid transaction_id), `accountId` (Plaid account_id), `date` YYYY-MM-DD, `name`, `amount` in dollars with Plaid's sign (positive is money out), optional `pending`, `merchant`, `category`, and `replaces` (the pending_transaction_id a posted transaction replaces). Save the accounts first. Both answer with `{added, updated, unchanged}`. |
+| `finance-writer` | `save_balances` saves up to 100 accounts from Plaid: `id` (Plaid account_id), `name`, `type` (checking, savings, credit card, loan, student, brokerage, retirement, investment, or a Plaid type; others save as other), optional `institution`, `mask` (last 4 digits), `balance` in dollars or `balanceCents`, `asOf`. Cards and loans send the amount owed as a positive number. `save_transactions` saves up to 200 transactions: `id` (Plaid transaction_id), `accountId` (Plaid account_id), `date` YYYY-MM-DD, `name`, `amount` in dollars with Plaid's sign (positive is money out), optional `pending`, `merchant`, `category`, `replaces` (the pending_transaction_id a posted transaction replaces), and `transfer` (true for moves between Joe's accounts and card or loan payments; Plaid categories starting TRANSFER or LOAN_PAYMENTS count too). Save the accounts first. Both answer with `{added, updated, unchanged}`. |
 
 Task tools need `JOEHUB_BACKEND_TASKS=sqlite`; until then they answer "tasks not on the hub database yet". Finance tools write wherever Finance lives (Upstash, or libSQL with `JOEHUB_BACKEND_FINANCE=sqlite`). Every write is logged in `bot_activity` under the token's display name. New roles and tools are added in one table, `MCP_ROLE_TOOLS` in `web/lib/mcp.mjs`.
 
@@ -68,7 +68,9 @@ How Ledger's data lands in Finance:
 - Plaid account `X` is the account `acct-plaid-X`; Plaid transaction `Y` is the row `fin-plaid-Y` with sourceId `plaid:Y`. Sending the same id again updates that row or account, never a second one.
 - Amounts become whole cents. Money out is an expense. Money in is a refund when its category matches one of Joe's categories, otherwise income. A category that matches none is left empty for Joe to pick.
 - Ledger's first values stay on the row and each later save goes to `ledger.latest`, which shows until Joe corrects the row. Once he does, his values show and Ledger's keep landing in `ledger.latest` (FD). Manual rows and accounts are never changed, and debt terms Joe typed stay over Ledger's figures.
-- A posted transaction sent with `replaces` takes over its pending row instead of adding a new one.
+- A posted transaction sent with `replaces` takes over its pending row instead of adding a new one, including a pending row already linked to a bill payment Joe recorded.
+- Transfers are saved as transfers, so they never count as spending or income.
+- A balance with an older `asOf` than the one already saved is ignored.
 - The daily balance history picks up Ledger's balances the same way it picks up any balance: the next Overview read of the day writes that day's row.
 
 To try it by hand (fictional token and task):
