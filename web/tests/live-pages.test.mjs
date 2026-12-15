@@ -95,6 +95,7 @@ test("production gate list is the live pages plus appearance settings", async ()
     "/jobs",
     "/jobs/one",
     "/more/settings",
+    "/more/settings/data",
   ];
   const gated = [
     "/",
