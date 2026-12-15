@@ -199,6 +199,28 @@ async function writeRows(client, table, spec, parsed, who, now) {
   });
 }
 
+/** Rows of one table, in its own order. Used by the connector's list_records. */
+export async function readRecords(client, table) {
+  const spec = tableSpec(table);
+  if (!spec) return { status: 404, body: { detail: "no such table" } };
+  const result = await client.execute(`SELECT * FROM ${table} ORDER BY ${spec.order}`);
+  return { status: 200, body: { rows: result.rows.map((row) => ({ ...row })) } };
+}
+
+/** Checks and saves a { upsert, delete } body for one table, in one transaction. Used by the connector's save_records. */
+export async function saveRecords(client, table, body, who, now) {
+  const spec = tableSpec(table);
+  if (!spec) return { status: 404, body: { detail: "no such table" } };
+  const parsed = parseRecordsBody(spec, body);
+  if (!parsed.ok) return { status: 400, body: parsed.detail ? { fields: parsed.fields, detail: parsed.detail } : { fields: parsed.fields } };
+  try {
+    return await writeRows(client, table, spec, parsed, who, now);
+  } catch (error) {
+    if (isConstraint(error)) return { status: 409, body: { detail: "That would break a rule on the table (for example a repeated category)." } };
+    throw error;
+  }
+}
+
 function readBody(rawBody) {
   if (typeof rawBody !== "string" || Buffer.byteLength(rawBody, "utf8") > RECORDS_BODY_LIMIT) return null;
   try {

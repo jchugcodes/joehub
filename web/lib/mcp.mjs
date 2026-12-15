@@ -7,6 +7,7 @@ import { MAX_ENTRY_CHARS } from "./journal.mjs";
 import { isCalendarDate } from "./tasks.mjs";
 import { readSourceId } from "./source-id.mjs";
 import { createSqliteStore } from "./store-sqlite.mjs";
+import { RECORD_TABLES, readRecords, saveRecords } from "./records.mjs";
 import { ACCOUNT_TYPES, effective, ledgerAccountId } from "./finance.mjs";
 
 // MA: the JoeHub connector. A minimal MCP server over streamable HTTP in its stateless form: each POST carries one
@@ -44,11 +45,24 @@ const SOURCE_ID = {
 
 // The one table to grow: each role names the tools it may see and call. A principal has one role.
 export const MCP_ROLE_TOOLS = {
-  "task-writer": ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry"],
-  "finance-writer": ["save_transactions", "save_balances", "get_balances", "list_transactions"],
+  "task-writer": ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry", "list_records", "save_records"],
+  "finance-writer": ["save_transactions", "save_balances", "get_balances", "list_transactions", "list_records", "save_records"],
   "role-finder": ["post_roles"],
   "investments-feed": ["save_investments", "get_balances"],
+  records: ["list_records", "save_records"],
 };
+
+// NR bot tables (web/lib/records.mjs) each role may read and write through list_records and save_records.
+// Cato, as chief of staff, has every table; Ledger has the budget limits; a records token has every table.
+export const MCP_ROLE_TABLES = {
+  "task-writer": ["open_loops", "sell_items", "dream_items", "ideas", "budget_limits"],
+  "finance-writer": ["budget_limits"],
+  records: Object.keys(RECORD_TABLES),
+};
+
+export function tablesForRole(role) {
+  return (MCP_ROLE_TABLES[role] || []).filter((table) => RECORD_TABLES[table]);
+}
 
 // Plaid account types and subtypes, mapped onto the app's account types. Anything else is saved as "other".
 const PLAID_ACCOUNT_TYPES = {
@@ -328,6 +342,32 @@ const TOOLS = {
     description: "Check an item off the grocery list, by the id list_grocery gives.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
     run: checkGroceryItem,
+  },
+  list_records: {
+    area: "records",
+    description: "List the rows of one of Joe's tables (open loops, things to sell, dream list, ideas, budget limits). Only the tables your role may use are accepted.",
+    inputSchema: {
+      type: "object",
+      properties: { table: { type: "string", enum: Object.keys(RECORD_TABLES) } },
+      required: ["table"],
+      additionalProperties: false,
+    },
+    run: listRecords,
+  },
+  save_records: {
+    area: "records",
+    description:
+      "Add or change rows in one of Joe's tables, up to 100 at a time, all saved together or not at all. Send rows in upsert: a row with the id of an existing row changes only the fields you send; a row without an id is added. Money columns ending in _cents are whole cents. Dates are YYYY-MM-DD. Rows can't be deleted here; set a status instead.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        table: { type: "string", enum: Object.keys(RECORD_TABLES) },
+        upsert: { type: "array", items: { type: "object" }, description: "Rows to add or change. Columns per table: " + Object.entries(RECORD_TABLES).map(([name, spec]) => `${name} (${Object.keys(spec.columns).join(", ")}; ${spec.required} required to add)`).join("; ") },
+      },
+      required: ["table", "upsert"],
+      additionalProperties: false,
+    },
+    run: saveRecordRows,
   },
   add_journal_entry: {
     area: "journal",
@@ -735,6 +775,40 @@ async function addJournalEntry(ctx, args) {
   return toolText(`Saved the check-in for ${saved.body.day}.`, { id: saved.body.id, day: saved.body.day });
 }
 
+function recordsTable(ctx, args) {
+  const table = typeof args.table === "string" ? args.table : "";
+  if (!RECORD_TABLES[table]) return { error: fieldsError(["table"]) };
+  if (!tablesForRole(ctx.principal.role).includes(table)) return { error: toolError("not allowed") };
+  return { table };
+}
+
+async function listRecords(ctx, args) {
+  const extra = extraFields(args, ["table"]);
+  if (extra.length) return fieldsError(extra);
+  const picked = recordsTable(ctx, args);
+  if (picked.error) return picked.error;
+  const result = await readRecords(ctx.client, picked.table);
+  if (result.status !== 200) return toolError(UNAVAILABLE);
+  const rows = result.body.rows;
+  return toolText(rows.length === 1 ? `1 row in ${picked.table}.` : `${rows.length} rows in ${picked.table}.`, { count: rows.length, rows });
+}
+
+async function saveRecordRows(ctx, args) {
+  const extra = extraFields(args, ["table", "upsert"]);
+  if (extra.length) return fieldsError(extra);
+  const picked = recordsTable(ctx, args);
+  if (picked.error) return picked.error;
+  if (!Array.isArray(args.upsert) || !args.upsert.length) return fieldsError(["upsert"]);
+  const result = await saveRecords(ctx.client, picked.table, { upsert: args.upsert }, ctx.principal.displayName, ctx.now);
+  if (result.status === 400) return toolError(result.body.detail || `Check these fields: ${result.body.fields.join(", ")}.`, { fields: result.body.fields });
+  if (result.status === 409) return toolError(result.body.detail);
+  if (result.status !== 200) return toolError(UNAVAILABLE);
+  const added = result.body.saved.filter((row) => row.created).length;
+  const changed = result.body.saved.length - added;
+  await recordBotActivity(ctx.client, ctx.principal.displayName, "mcp:save_records", `${picked.table} added ${added}, changed ${changed}`, ctx.now);
+  return toolText(`Saved to ${picked.table}: ${added} added, ${changed} changed.`, { added, changed, ids: result.body.saved.map((row) => row.id) });
+}
+
 // Tasks and journal are on the hub database or not at all; the other areas go through the app's own store.
 const DATABASE_AREAS = { tasks: "tasks not on the hub database yet", journal: "journal not on the hub database yet" };
 
@@ -753,6 +827,8 @@ async function callTool(ctx, params) {
     }
     if (areas[tool.area] !== "sqlite") return toolError(DATABASE_AREAS[tool.area]);
     ctx.store = createSqliteStore({ client: ctx.client, env: ctx.env });
+  } else if (tool.area === "records") {
+    // The bot tables live only in the hub database, which the connector already has open.
   } else if (tool.area === "finance") {
     // Finance writes go through the app's own store, Upstash or libSQL per JOEHUB_BACKEND_FINANCE.
     if (!ctx.appStore || typeof ctx.appStore.financeLedgerTransactions !== "function") return toolError("Finance isn't available right now.");
