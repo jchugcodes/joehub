@@ -1,7 +1,7 @@
 /**
  * LB: free-form journal entries Joe writes by hand. One small document per entry, the same on every store:
  * { id, text, createdAt, day, author }. day is the America/Detroit calendar date it was written; author is
- * always "Joe". Nothing is invented. The sample nightly check-ins never count toward a streak; Joe's
+ * "Joe", or the bot's display name for a check-in a bot saved through the connector (ME). Nothing is invented. The sample nightly check-ins never count toward a streak; Joe's
  * streak (LC, journal-streaks.mjs) is consecutive Detroit days with at least one of these saved entries.
  *
  * The functions take the saved list and return the next one, like jobs.mjs, so memory, Upstash and libSQL
@@ -25,7 +25,7 @@ export function journalSnapshot(entries) {
   return { entries: newestFirst(Array.isArray(entries) ? entries : []) };
 }
 
-export function createEntry(entries, body, now = Date.now()) {
+export function createEntry(entries, body, now = Date.now(), author = "Joe") {
   const list = Array.isArray(entries) ? entries : [];
   const source = body && typeof body === "object" && !Array.isArray(body) ? body : {};
   if (typeof source.text !== "string") return { status: 400, body: NO_TEXT, entries: list };
@@ -38,7 +38,7 @@ export function createEntry(entries, body, now = Date.now()) {
     text,
     createdAt: now,
     day: detroitCalendarDate(now),
-    author: "Joe",
+    author: typeof author === "string" && author.trim() ? author.trim().slice(0, 80) : "Joe",
   };
   return { status: 201, body: entry, entry, entries: [...list, entry] };
 }

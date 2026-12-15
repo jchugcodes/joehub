@@ -638,8 +638,8 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
       const rows = (await run("SELECT body FROM journal_docs")).rows;
       return journalSnapshot(rows.map((row) => parse(String(row.body))));
     },
-    async createJournalEntry(raw, now = Date.now()) {
-      const result = createEntry([], raw, now);
+    async createJournalEntry(raw, now = Date.now(), author = "Joe") {
+      const result = createEntry([], raw, now, author);
       if (result.status === 201) {
         await run("INSERT INTO journal_docs (web_id, body, created_at) VALUES (?, ?, ?)", [result.entry.id, JSON.stringify(result.entry), result.entry.createdAt]);
       }

@@ -183,10 +183,14 @@ async function saveInvestments(input) {
   } catch {
     return { status: 400, body: { fields: ["body"] } };
   }
-  const result = parseInvestmentsPayload(parsed);
-  if (!result.ok) return { status: 400, body: { fields: result.fields } };
   // Loaded only here, so the tasks path never touches the app store.
-  const store = input.store || (await import("./store.mjs")).store;
+  return writeInvestments(input.store || (await import("./store.mjs")).store, parsed);
+}
+
+/** Archer's snapshot, checked and saved whole. Shared by POST /api/ingest/investments and the connector's save_investments. */
+export async function writeInvestments(store, body) {
+  const result = parseInvestmentsPayload(body);
+  if (!result.ok) return { status: 400, body: { fields: result.fields } };
   if (!store || typeof store.financeSaveInvestments !== "function") return { status: 503, body: { detail: "unavailable" } };
   const saved = await store.financeSaveInvestments(result.snapshot);
   if (!saved || saved.status !== 200) return { status: 503, body: { detail: "unavailable" } };
@@ -203,11 +207,16 @@ async function saveRoles(input, principal) {
   } catch {
     return { status: 400, body: { fields: ["body"] } };
   }
-  const result = parseFoundRoles(parsed);
-  if (!result.ok) return { status: 400, body: { fields: result.fields } };
   const store = input.store || (await import("./store.mjs")).store;
+  return writeFoundRoles(store, parsed, principal, typeof input.now === "number" ? input.now : Date.now());
+}
+
+/** Scout's found roles; a listing already in the hub is a duplicate. Shared by POST /api/ingest/roles and the connector's post_roles. */
+export async function writeFoundRoles(store, body, principal, now) {
+  const result = parseFoundRoles(body);
+  if (!result.ok) return { status: 400, body: { fields: result.fields } };
   if (!store || typeof store.ingestRoles !== "function") return { status: 503, body: { detail: "unavailable" } };
-  const saved = await store.ingestRoles(result.roles, { role: principal.role, name: principal.displayName }, typeof input.now === "number" ? input.now : Date.now());
+  const saved = await store.ingestRoles(result.roles, { role: principal.role, name: principal.displayName }, now);
   if (!saved || saved.status !== 200) return { status: 503, body: { detail: "unavailable" } };
   return { status: 200, body: saved.body };
 }
