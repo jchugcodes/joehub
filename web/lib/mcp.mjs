@@ -634,6 +634,7 @@ async function listTransactions(ctx, args) {
     accountId: row.accountId || null,
     pending: row.pending === true,
     corrected: row.corrected,
+    excluded: row.excluded === true,
   }));
   const more = rows.length > shown.length ? ` Showing the newest ${shown.length}.` : "";
   return toolText(`${rows.length} transactions from ${from} to ${today}.${more}`, { count: rows.length, from, to: today, transactions: shown });
@@ -689,6 +690,8 @@ async function listGrocery(ctx, args) {
 
 async function addGroceryItem(ctx, args) {
   // The grocery create checks the fields; this only adds the bot's duplicate rule on top.
+  const extra = extraFields(args, ["name", "quantity", "section", "notes", "sourceId"]);
+  if (extra.length) return fieldsError(extra);
   const items = await allGrocery(ctx.appStore);
   const sourceId = typeof args.sourceId === "string" ? args.sourceId.trim() : "";
   const known = sourceId && items.some((item) => item.sourceId === sourceId);
@@ -696,9 +699,15 @@ async function addGroceryItem(ctx, args) {
     const same = unchecked(items).find((item) => groceryName(item.name) === groceryName(args.name));
     if (same) return toolError(`"${same.name}" is already on the grocery list.`, { item: compactGrocery(same) });
   }
-  const saved = await ctx.appStore.createGrocery(args, "", ctx.now, "");
+  let saved = await ctx.appStore.createGrocery(args, "", ctx.now, "");
   if (saved && saved.status === 400) return fieldsError([saved.body && saved.body.field ? saved.body.field : "body"]);
   if (!saved || (saved.status !== 201 && saved.status !== 200)) return toolError(UNAVAILABLE);
+  // Re-adding an item that was checked off (same sourceId) puts it back on the list.
+  if (saved.status === 200 && saved.body && saved.body.checked) {
+    const back = await ctx.appStore.uncheckGrocery(saved.body.id, ctx.now);
+    if (!back || back.status !== 200) return toolError(UNAVAILABLE);
+    saved = { status: 200, body: back.body };
+  }
   const updated = saved.status === 200;
   await recordBotActivity(ctx.client, ctx.principal.displayName, updated ? "mcp:update_grocery_item" : "mcp:add_grocery_item", `grocery:${saved.body.id}`, ctx.now);
   const sentence = updated ? `Updated "${saved.body.name}" on the grocery list (same sourceId).` : `Added "${saved.body.name}" to the grocery list.`;

@@ -196,6 +196,11 @@ test("Cato's add_grocery_item and list_grocery round-trip, with duplicate and so
     const missing = await call(ctx, "task-writer", "check_grocery_item", { id: "no-such-item" });
     assert.equal(missing.isError, true);
 
+    await call(ctx, "task-writer", "check_grocery_item", { id: sourced.item.id });
+    const back = await call(ctx, "task-writer", "add_grocery_item", { name: "Sample tea", sourceId: "cato:tea" });
+    assert.equal(payload(back).item.id, sourced.item.id);
+    assert.ok(payload(await call(ctx, "task-writer", "list_grocery", {})).items.some((row) => row.id === sourced.item.id), "re-adding a checked item by sourceId puts it back");
+
     const log = (await activity(ctx.client)).map((row) => row.slice(0, 2));
     assert.deepEqual(log, [
       ["Cato", "mcp:add_grocery_item"],
@@ -203,6 +208,8 @@ test("Cato's add_grocery_item and list_grocery round-trip, with duplicate and so
       ["Cato", "mcp:update_grocery_item"],
       ["Cato", "mcp:check_grocery_item"],
       ["Cato", "mcp:add_grocery_item"],
+      ["Cato", "mcp:check_grocery_item"],
+      ["Cato", "mcp:update_grocery_item"],
     ]);
     assert.ok((await activity(ctx.client)).every((row) => !row[2].includes("crackers") && !row[2].includes("tea")));
   } finally {
@@ -293,6 +300,7 @@ test("list_transactions shows corrected values inside the day window, newest fir
       accountId: "acct-plaid-plaidAcctChk001",
       pending: false,
       corrected: true,
+      excluded: false,
     });
     const today = month.transactions.find((row) => row.id === "fin-plaid-plaidTxnToday1");
     assert.equal(today.pending, true);
