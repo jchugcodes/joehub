@@ -125,7 +125,9 @@ export function ConfirmDialog({
   confirmLabel = "Delete",
   confirmClassName,
   confirmDisabled = false,
+  children,
 }: {
+  children?: ReactNode;
   title: string;
   detail?: string;
   error?: string;
@@ -154,6 +156,7 @@ export function ConfirmDialog({
             {detail}
           </p>
         ) : null}
+        {children}
         {error ? <p className="mt-2 text-center text-meta font-medium text-warn">{error}</p> : null}
         <div className="mt-4 flex gap-2">
           <button

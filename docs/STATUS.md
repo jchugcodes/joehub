@@ -29,6 +29,7 @@ Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as do
 
 ## Open issues and feedback
 
+- Dec 15, bug (Joe): accounts couldn't be deleted. Ledger accounts had no Delete and the server refused them, and any account with transactions was refused with a vague error. Fix (in review): any account can be deleted; one with transactions asks which account takes them (and its bills and income). A deleted Ledger account goes on a gone list (`gone-accounts` blob on Turso) so Ledger's next pull doesn't add it back, and its new transactions land on the account that took the rows. Not handled: the same purchase imported once under each copy stays as two rows.
 - Dec 8, bug (Joe): no way to enter a rate, minimum or due date on debts. Fixed in PR #117.
 - From JG: jobs made before JG have no history, so the page says "History starts here" until the first stage change or event. Deleting a message keeps its history line; deleting a contact keeps their messages without a name. On Upstash a job's writes are one whole-list SET, so two writes at the same instant can lose one (one user).
 - From JC: jobs live in their own `jobs_docs` table, not the old Notion-shaped `applications` table; Scout's writes will need mapping to it.

@@ -286,6 +286,8 @@ export async function writeFinanceBundle(db, bundle) {
     ...(Array.isArray(bundle.income) ? { income: bundle.income } : {}),
     // Debt terms Joe entered by hand (rate, minimum, due date by account id): the same.
     ...(bundle.debtTerms && typeof bundle.debtTerms === "object" && !Array.isArray(bundle.debtTerms) ? { "debt-terms": bundle.debtTerms } : {}),
+    // Ledger accounts Joe deleted (id -> the account that took their rows), so Ledger's next pull skips them.
+    ...(bundle.goneAccounts && typeof bundle.goneAccounts === "object" && !Array.isArray(bundle.goneAccounts) ? { "gone-accounts": bundle.goneAccounts } : {}),
     // AC/SD set-asides: the same.
     ...(Array.isArray(bundle.setAsides) ? { "set-asides": bundle.setAsides } : {}),
     // Investments (Archer's snapshot): one JSON object, written only if the Upstash key existed.
@@ -349,6 +351,7 @@ export async function loadFinanceRaw(db, { allowSeed = false, env = {} } = {}) {
     income: await readBlob(db, "income"),
     setAsides: await readBlob(db, "set-asides"),
     debtTerms: await readBlob(db, "debt-terms"),
+    goneAccounts: await readBlob(db, "gone-accounts"),
     accounts: await readDocs(db, "account", "ASC"),
     bills: await readDocs(db, "bill", "ASC"),
   };
