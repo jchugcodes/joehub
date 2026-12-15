@@ -76,6 +76,9 @@ To keep the same display name and only replace the token (a new service taking o
 
 ## Connector (MCP)
 
+**One token for every bot (Grok).** Grok's custom connector is shared by all of Joe's bots, so they share one token: `node scripts/ingest-token.mjs --role bots --name Bots`. In Grok's form, one header row: Key `Authorization`, Value `Bearer <token>`. `tools/list` then shows every bot's tools, each with a required `bot` argument (Cato, Ledger, Scout, Archer, Sella or Bustler). A call runs with that bot's own role and name, so lanes and "Found by …" still work, but which bot is calling is the bot's own word. `SHARED_BOTS` in `web/lib/mcp.mjs` maps each name to its role. Per-bot tokens below still work for anything that can hold its own token.
+
+
 Bots that live in a Grok chat can't send web requests themselves, so the hub also serves a connector: a small remote MCP server at `/api/mcp`. Add it in Grok as a custom connector, the same way Notion was added. It uses the same role tokens as the endpoints above, the same 60-requests-a-minute limit per token, and a missing, wrong or revoked token answers 401.
 
 - **URL:** `https://<hub-host>/api/mcp`, with the header `Authorization: Bearer <token>`. This is the preferred setup.

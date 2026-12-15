@@ -42,7 +42,7 @@ export const INGEST_ENTITIES = {
 export const RECORDS_ROLE = "records";
 
 // Roles that write only through the connector (/api/mcp) and have no ingest entity.
-export const CONNECTOR_ROLES = ["finance-writer"];
+export const CONNECTOR_ROLES = ["finance-writer", "bots"];
 
 export const INGEST_ROLES = [...Object.values(INGEST_ENTITIES).map((spec) => spec.role), ...CONNECTOR_ROLES, RECORDS_ROLE];
 
