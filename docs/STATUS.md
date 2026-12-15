@@ -18,6 +18,8 @@ Last updated: Dec 14, 2026
 
 ## Up next
 
+Dec 14 (Joe's order): 1) Notion jobs import (own thread); 2) JoeHub connector so the Grok bots write and read through the hub (MA Cato tasks, MB Ledger finance, MC Scout and Archer, MD reads, ME Cato grocery and journal; backlog "Bot connector"); 3) bot guide v2 handed to the bots (MF). Bots stop Notion work now; Notion stays a frozen archive until the import.
+
 Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
 
 Batch 10 approved Dec 9: 1) Jobs live in production (#122, Dec 9); 2) in review: roles not bot names (BR, docs/BOTS.md) and the Scout inbox (JB, closes JE): found roles post to POST /api/ingest/roles with a role-finder token and Joe decides in Jobs, Inbox (needs the Turso database before Scout can write); 3) in review: the Journal composer that saves (LB, branch `claude/journal-composer`; still hidden; own table `journal_docs` from migration 011, flag `JOEHUB_BACKEND_JOURNAL`, and journal-export/transform/import/verify scripts for the cutover; Jobs live #122 and the Scout inbox #123 are done). The Turso cutover still needs Joe to create the database.

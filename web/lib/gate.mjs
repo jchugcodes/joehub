@@ -46,6 +46,8 @@ export async function decide(request, env, now) {
   if (pathname === "/api/health") return { type: "next" };
   // Ingest authenticates with a bearer token. Skip the session cookie and the Upstash session read.
   if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) return { type: "next" };
+  // The connector (MA) authenticates with the same role tokens.
+  if (pathname === "/api/mcp" || pathname.startsWith("/api/mcp/")) return { type: "next" };
   if (productionNav(env) && pathname !== SIGNIN_PATH && !pathname.startsWith("/api/") && isGatedPath(pathname)) {
     return { type: "redirect", location: TASKS_PATH };
   }
