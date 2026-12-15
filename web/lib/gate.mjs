@@ -48,6 +48,10 @@ export async function decide(request, env, now) {
   if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) return { type: "next" };
   // The connector (MA) authenticates with the same role tokens.
   if (pathname === "/api/mcp" || pathname.startsWith("/api/mcp/")) return { type: "next" };
+  // NR: a bot reads and writes the bot tables with a bearer token, checked by the route. Without one, the session applies.
+  if (pathname.startsWith("/api/records/") && /^Bearer\s+\S/i.test(String(request.headers.get("authorization") || "").trim())) {
+    return { type: "next" };
+  }
   if (productionNav(env) && pathname !== SIGNIN_PATH && !pathname.startsWith("/api/") && isGatedPath(pathname)) {
     return { type: "redirect", location: TASKS_PATH };
   }
