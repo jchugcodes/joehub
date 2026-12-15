@@ -67,9 +67,9 @@ async function row(store, plaidId) {
 test("the finance-writer role sees only its tools and Cato can't call them", async () => {
   const ctx = await setup();
   try {
-    assert.deepEqual(MCP_ROLE_TOOLS["finance-writer"], ["save_transactions", "save_balances"]);
+    assert.deepEqual(MCP_ROLE_TOOLS["finance-writer"], ["save_transactions", "save_balances", "get_balances", "list_transactions"]);
     const listed = await rpc(ctx, "tools/list", {});
-    assert.deepEqual(listed.body.result.tools.map((tool) => tool.name), ["save_transactions", "save_balances"]);
+    assert.deepEqual(listed.body.result.tools.map((tool) => tool.name), ["save_transactions", "save_balances", "get_balances", "list_transactions"]);
     const cato = await call(ctx, "save_transactions", { transactions: [txn("t-cato")] }, { token: ctx.cato });
     assert.equal(cato.isError, true);
     assert.equal(cato.content[0].text, "not allowed");

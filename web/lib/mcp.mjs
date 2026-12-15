@@ -1,10 +1,13 @@
 import { readAreaBackends } from "./backend.mjs";
 import { bearerToken, findPrincipal, hitRate, openBotClient, recordBotActivity } from "./bot-auth.mjs";
-import { taskIngestFields } from "./ingest.mjs";
+import { taskIngestFields, writeFoundRoles, writeInvestments } from "./ingest.mjs";
+import { MAX_FOUND_PER_POST } from "./jobs.mjs";
+import { detroitCalendarDate } from "./detroit-date.mjs";
+import { MAX_ENTRY_CHARS } from "./journal.mjs";
 import { isCalendarDate } from "./tasks.mjs";
 import { readSourceId } from "./source-id.mjs";
 import { createSqliteStore } from "./store-sqlite.mjs";
-import { ACCOUNT_TYPES, ledgerAccountId } from "./finance.mjs";
+import { ACCOUNT_TYPES, effective, ledgerAccountId } from "./finance.mjs";
 
 // MA: the JoeHub connector. A minimal MCP server over streamable HTTP in its stateless form: each POST carries one
 // JSON-RPC 2.0 message and gets one application/json reply. No sessions, no SSE, no SDK.
@@ -16,6 +19,10 @@ export const MCP_BODY_LIMIT = 128 * 1024;
 export const LIST_TASKS_CAP = 100;
 export const SAVE_TRANSACTIONS_CAP = 200;
 export const SAVE_BALANCES_CAP = 100;
+export const LIST_GROCERY_CAP = 200;
+export const LIST_TRANSACTIONS_CAP = 300;
+export const TRANSACTION_DAYS_DEFAULT = 30;
+export const TRANSACTION_DAYS_MAX = 90;
 const MAX_CENTS = 100_000_000;
 const PLAID_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -35,10 +42,12 @@ const SOURCE_ID = {
   description: "Your own stable id for this task. Sending the same sourceId again updates that task instead of adding a second one.",
 };
 
-// The one table to grow for MB to ME: each role names the tools it may see and call.
+// The one table to grow: each role names the tools it may see and call. A principal has one role.
 export const MCP_ROLE_TOOLS = {
-  "task-writer": ["add_task", "update_task", "list_tasks"],
-  "finance-writer": ["save_transactions", "save_balances"],
+  "task-writer": ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry"],
+  "finance-writer": ["save_transactions", "save_balances", "get_balances", "list_transactions"],
+  "role-finder": ["post_roles"],
+  "investments-feed": ["save_investments", "get_balances"],
 };
 
 // Plaid account types and subtypes, mapped onto the app's account types. Anything else is saved as "other".
@@ -155,6 +164,176 @@ const TOOLS = {
       additionalProperties: false,
     },
     run: saveBalances,
+  },
+  get_balances: {
+    area: "app",
+    needs: "financeAccounts",
+    description: "Read Joe's open accounts and their balances, as the Accounts screen shows them. Closed accounts are left out.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: getBalances,
+  },
+  list_transactions: {
+    area: "app",
+    needs: "financeBundle",
+    description:
+      `List transactions from the last ${TRANSACTION_DAYS_DEFAULT} days (or \`days\`, up to ${TRANSACTION_DAYS_MAX}), newest first, up to ${LIST_TRANSACTIONS_CAP}. ` +
+      "Values are the ones Joe sees, his corrections included; corrected is true where he changed a row.",
+    inputSchema: {
+      type: "object",
+      properties: { days: { type: "integer", minimum: 1, maximum: TRANSACTION_DAYS_MAX, description: `Optional, default ${TRANSACTION_DAYS_DEFAULT}. Counts today.` } },
+      additionalProperties: false,
+    },
+    run: listTransactions,
+  },
+  post_roles: {
+    area: "app",
+    needs: "ingestRoles",
+    description:
+      `Post up to ${MAX_FOUND_PER_POST} job roles you found to the Jobs inbox. A listing link is required; a listing already in the hub is skipped ` +
+      "and counted as a duplicate. Answers with {added, duplicates}.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roles: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_FOUND_PER_POST,
+          items: {
+            type: "object",
+            properties: {
+              company: { type: "string" },
+              title: { type: "string" },
+              link: { type: "string", description: "The listing's web link, http or https." },
+              location: { type: "string" },
+              pay: { type: "string" },
+              arrangement: { type: "string", enum: ["remote", "hybrid", "onsite"] },
+              fit: { type: "string", enum: ["strong", "good", "weak"] },
+              description: { type: "string" },
+              notes: { type: "string" },
+            },
+            required: ["company", "title", "link"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["roles"],
+      additionalProperties: false,
+    },
+    run: postRoles,
+  },
+  save_investments: {
+    area: "app",
+    needs: "financeSaveInvestments",
+    description:
+      "Save the whole investments snapshot. It replaces the one already saved, so always send everything. Money is whole cents; " +
+      "dates are YYYY-MM-DD and times ISO 8601. Send plan as null when there is none.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        asOf: { type: "string" },
+        positions: {
+          type: "array",
+          maxItems: 200,
+          items: {
+            type: "object",
+            properties: {
+              accountId: { type: "string" },
+              accountName: { type: "string" },
+              name: { type: "string" },
+              symbol: { type: "string" },
+              valueCents: { type: "integer" },
+              costCents: { type: "integer" },
+              asOf: { type: "string" },
+            },
+            required: ["accountId", "name", "valueCents", "asOf"],
+            additionalProperties: false,
+          },
+        },
+        history: {
+          type: "array",
+          maxItems: 600,
+          items: {
+            type: "object",
+            properties: { date: { type: "string" }, valueCents: { type: ["integer", "null"] }, contributedCents: { type: ["integer", "null"] } },
+            required: ["date", "valueCents", "contributedCents"],
+            additionalProperties: false,
+          },
+        },
+        dividends: {
+          type: "array",
+          maxItems: 1000,
+          items: {
+            type: "object",
+            properties: { date: { type: "string" }, name: { type: "string" }, amountCents: { type: "integer" } },
+            required: ["date", "name", "amountCents"],
+            additionalProperties: false,
+          },
+        },
+        plan: {
+          type: ["object", "null"],
+          properties: {
+            name: { type: "string" },
+            summary: { type: "string" },
+            updatedAt: { type: "string" },
+            targets: {
+              type: "array",
+              maxItems: 20,
+              items: {
+                type: "object",
+                properties: { label: { type: "string" }, targetPct: { type: "number" }, currentPct: { type: "number" } },
+                required: ["label", "targetPct"],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ["name", "updatedAt", "targets"],
+          additionalProperties: false,
+        },
+      },
+      required: ["asOf", "positions", "history", "dividends", "plan"],
+      additionalProperties: false,
+    },
+    run: saveInvestments,
+  },
+  list_grocery: {
+    area: "app",
+    needs: "listGrocery",
+    description: `List the grocery items not yet checked off, up to ${LIST_GROCERY_CAP}.`,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: listGrocery,
+  },
+  add_grocery_item: {
+    area: "app",
+    needs: "createGrocery",
+    description:
+      "Add an item to Joe's grocery list. With a sourceId you've used before, that item is updated instead. " +
+      "Without one, an item already on the list (not checked off) under the same name is refused.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Up to 200 characters." },
+        quantity: { type: "string", description: "Optional, for example 2 or 1 bag." },
+        section: { type: "string", description: "Optional store section, for example Produce." },
+        notes: { type: "string", description: "Optional." },
+        sourceId: { type: "string", description: "Optional: your own stable id for this item." },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    run: addGroceryItem,
+  },
+  check_grocery_item: {
+    area: "app",
+    needs: "checkGrocery",
+    description: "Check an item off the grocery list, by the id list_grocery gives.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+    run: checkGroceryItem,
+  },
+  add_journal_entry: {
+    area: "journal",
+    description: `Save a check-in entry to Joe's journal, up to ${MAX_ENTRY_CHARS} characters. It is saved under your name.`,
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+    run: addJournalEntry,
   },
 };
 
@@ -401,29 +580,191 @@ async function saveBalances(ctx, args) {
   return toolText(countsSentence(counts, "accounts"), counts);
 }
 
+const UNAVAILABLE = "The hub couldn't do that right now. Try again shortly.";
+
+function extraFields(args, allowed) {
+  return Object.keys(args).filter((key) => !allowed.includes(key)).sort();
+}
+
+// Reads hand back only what a bot needs, and nothing here logs what they return.
+async function getBalances(ctx, args) {
+  const extra = extraFields(args, []);
+  if (extra.length) return fieldsError(extra);
+  const snapshot = await ctx.appStore.financeAccounts(ctx.now);
+  const accounts = (snapshot && Array.isArray(snapshot.accounts) ? snapshot.accounts : []).map((account) => {
+    const out = {
+      id: account.id,
+      name: account.name,
+      type: account.type,
+      balanceCents: account.balanceCents,
+      balanceAsOf: account.balanceAsOf || null,
+      source: account.source,
+    };
+    if (account.group === "Hidden") out.hiddenFromNetWorth = true;
+    return out;
+  });
+  return toolText(accounts.length === 1 ? "1 open account." : `${accounts.length} open accounts.`, { count: accounts.length, accounts });
+}
+
+function daysBefore(ymd, days) {
+  const date = new Date(`${ymd}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+async function listTransactions(ctx, args) {
+  const extra = extraFields(args, ["days"]);
+  if (extra.length) return fieldsError(extra);
+  const days = args.days == null ? TRANSACTION_DAYS_DEFAULT : args.days;
+  if (!Number.isInteger(days) || days < 1 || days > TRANSACTION_DAYS_MAX) return fieldsError(["days"]);
+  const today = detroitCalendarDate(ctx.now);
+  const from = daysBefore(today, days - 1);
+  const bundle = await ctx.appStore.financeBundle();
+  const rows = (bundle && Array.isArray(bundle.transactions) ? bundle.transactions : [])
+    .map(effective)
+    .filter((row) => typeof row.date === "string" && row.date >= from && row.date <= today)
+    .sort((left, right) => (left.date < right.date ? 1 : left.date > right.date ? -1 : (right.createdAt || 0) - (left.createdAt || 0)));
+  const shown = rows.slice(0, LIST_TRANSACTIONS_CAP).map((row) => ({
+    id: row.id,
+    date: row.date,
+    payee: row.payee,
+    amountCents: row.amountCents,
+    type: row.type,
+    category: row.category ?? null,
+    accountId: row.accountId || null,
+    pending: row.pending === true,
+    corrected: row.corrected,
+    excluded: row.excluded === true,
+  }));
+  const more = rows.length > shown.length ? ` Showing the newest ${shown.length}.` : "";
+  return toolText(`${rows.length} transactions from ${from} to ${today}.${more}`, { count: rows.length, from, to: today, transactions: shown });
+}
+
+async function postRoles(ctx, args) {
+  const saved = await writeFoundRoles(ctx.appStore, args, ctx.principal, ctx.now);
+  if (saved.status === 400) return fieldsError(saved.body.fields);
+  if (saved.status !== 200) return toolError(UNAVAILABLE);
+  const { added, duplicates } = saved.body;
+  await recordBotActivity(ctx.client, ctx.principal.displayName, "mcp:post_roles", `jobs:roles added ${added}, duplicates ${duplicates}`, ctx.now);
+  return toolText(`Posted roles: ${added} added, ${duplicates} already in the hub.`, { added, duplicates });
+}
+
+async function saveInvestments(ctx, args) {
+  const saved = await writeInvestments(ctx.appStore, args);
+  if (saved.status === 400) return fieldsError(saved.body.fields);
+  if (saved.status !== 200) return toolError(UNAVAILABLE);
+  const counts = `positions ${args.positions.length}, history ${args.history.length}, dividends ${args.dividends.length}`;
+  await recordBotActivity(ctx.client, ctx.principal.displayName, "mcp:save_investments", `finance:investments ${counts}`, ctx.now);
+  return toolText(`Saved the investments snapshot as of ${saved.body.asOf}. It replaced the previous one.`, saved.body);
+}
+
+function compactGrocery(item) {
+  const out = { id: item.id, name: item.name };
+  if (item.quantity) out.quantity = item.quantity;
+  if (item.section) out.section = item.section;
+  if (item.sourceId) out.sourceId = item.sourceId;
+  return out;
+}
+
+function groceryName(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+async function allGrocery(store) {
+  const items = await store.listGrocery();
+  return (Array.isArray(items) ? items : []).filter(Boolean);
+}
+
+function unchecked(items) {
+  return items.filter((item) => !item.checked).sort((left, right) => (left.createdAt || 0) - (right.createdAt || 0));
+}
+
+async function listGrocery(ctx, args) {
+  const extra = extraFields(args, []);
+  if (extra.length) return fieldsError(extra);
+  const open = unchecked(await allGrocery(ctx.appStore));
+  const shown = open.slice(0, LIST_GROCERY_CAP).map(compactGrocery);
+  const more = open.length > shown.length ? ` Showing the first ${shown.length}.` : "";
+  return toolText(open.length === 1 ? "1 item on the grocery list." : `${open.length} items on the grocery list.${more}`, { count: open.length, items: shown });
+}
+
+async function addGroceryItem(ctx, args) {
+  // The grocery create checks the fields; this only adds the bot's duplicate rule on top.
+  const extra = extraFields(args, ["name", "quantity", "section", "notes", "sourceId"]);
+  if (extra.length) return fieldsError(extra);
+  const items = await allGrocery(ctx.appStore);
+  const sourceId = typeof args.sourceId === "string" ? args.sourceId.trim() : "";
+  const known = sourceId && items.some((item) => item.sourceId === sourceId);
+  if (!known && typeof args.name === "string") {
+    const same = unchecked(items).find((item) => groceryName(item.name) === groceryName(args.name));
+    if (same) return toolError(`"${same.name}" is already on the grocery list.`, { item: compactGrocery(same) });
+  }
+  let saved = await ctx.appStore.createGrocery(args, "", ctx.now, "");
+  if (saved && saved.status === 400) return fieldsError([saved.body && saved.body.field ? saved.body.field : "body"]);
+  if (!saved || (saved.status !== 201 && saved.status !== 200)) return toolError(UNAVAILABLE);
+  // Re-adding an item that was checked off (same sourceId) puts it back on the list.
+  if (saved.status === 200 && saved.body && saved.body.checked) {
+    const back = await ctx.appStore.uncheckGrocery(saved.body.id, ctx.now);
+    if (!back || back.status !== 200) return toolError(UNAVAILABLE);
+    saved = { status: 200, body: back.body };
+  }
+  const updated = saved.status === 200;
+  await recordBotActivity(ctx.client, ctx.principal.displayName, updated ? "mcp:update_grocery_item" : "mcp:add_grocery_item", `grocery:${saved.body.id}`, ctx.now);
+  const sentence = updated ? `Updated "${saved.body.name}" on the grocery list (same sourceId).` : `Added "${saved.body.name}" to the grocery list.`;
+  return toolText(sentence, { item: compactGrocery(saved.body), updated });
+}
+
+async function checkGroceryItem(ctx, args) {
+  const extra = extraFields(args, ["id"]);
+  if (extra.length) return fieldsError(extra);
+  if (typeof args.id !== "string" || !args.id.trim()) return fieldsError(["id"]);
+  const saved = await ctx.appStore.checkGrocery(args.id.trim(), ctx.now);
+  if (saved && saved.status === 404) return toolError("No grocery item has that id. Use list_grocery to see the ids.", { fields: ["id"] });
+  if (!saved || saved.status !== 200) return toolError(UNAVAILABLE);
+  await recordBotActivity(ctx.client, ctx.principal.displayName, "mcp:check_grocery_item", `grocery:${saved.body.id}`, ctx.now);
+  return toolText(`Checked off "${saved.body.name}".`, { item: compactGrocery(saved.body) });
+}
+
+async function addJournalEntry(ctx, args) {
+  const extra = extraFields(args, ["text"]);
+  if (extra.length) return fieldsError(extra);
+  const saved = await ctx.store.createJournalEntry({ text: args.text }, ctx.now, ctx.principal.displayName);
+  if (saved && saved.status === 400) return toolError(saved.body.detail, { fields: ["text"] });
+  if (!saved || saved.status !== 201) return toolError(UNAVAILABLE);
+  await recordBotActivity(ctx.client, ctx.principal.displayName, "mcp:add_journal_entry", `journal:${saved.body.id}`, ctx.now);
+  return toolText(`Saved the check-in for ${saved.body.day}.`, { id: saved.body.id, day: saved.body.day });
+}
+
+// Tasks and journal are on the hub database or not at all; the other areas go through the app's own store.
+const DATABASE_AREAS = { tasks: "tasks not on the hub database yet", journal: "journal not on the hub database yet" };
+
 async function callTool(ctx, params) {
   const name = params && typeof params.name === "string" ? params.name : "";
   if (!toolsForRole(ctx.principal.role).includes(name)) return toolError("not allowed");
   const tool = TOOLS[name];
   const args = params.arguments == null ? {} : params.arguments;
   if (!isPlainObject(args)) return fieldsError(["arguments"]);
-  if (tool.area === "tasks") {
+  if (DATABASE_AREAS[tool.area]) {
     let areas;
     try {
       areas = readAreaBackends(ctx.env);
     } catch {
       areas = {};
     }
-    if (areas.tasks !== "sqlite") return toolError("tasks not on the hub database yet");
-  }
-  if (tool.area === "finance") {
+    if (areas[tool.area] !== "sqlite") return toolError(DATABASE_AREAS[tool.area]);
+    ctx.store = createSqliteStore({ client: ctx.client, env: ctx.env });
+  } else if (tool.area === "finance") {
     // Finance writes go through the app's own store, Upstash or libSQL per JOEHUB_BACKEND_FINANCE.
-    if (!ctx.financeStore || typeof ctx.financeStore.financeLedgerTransactions !== "function") return toolError("Finance isn't available right now.");
-  } else ctx.store = createSqliteStore({ client: ctx.client, env: ctx.env });
+    if (!ctx.appStore || typeof ctx.appStore.financeLedgerTransactions !== "function") return toolError("Finance isn't available right now.");
+    ctx.financeStore = ctx.appStore;
+  } else if (!ctx.appStore || typeof ctx.appStore[tool.needs] !== "function") {
+    // Grocery, jobs, investments and finance reads: whichever backend each area is on, through the app's store.
+    return toolError("That part of the hub isn't available right now.");
+  }
   try {
     return await tool.run(ctx, args);
   } catch {
-    return toolError("The hub couldn't do that right now. Try again shortly.");
+    return toolError(UNAVAILABLE);
   }
 }
 
@@ -462,7 +803,8 @@ function validId(id) {
 /**
  * One connector request. Returns { status, body } where body is a JSON-RPC message, or null for 202.
  * `pathToken` is the /api/mcp/<token> fallback; the Authorization header wins when both are present.
- * `financeStore` is the app's store (lib/store.mjs), so finance tools write wherever Finance lives.
+ * `appStore` is the app's store (lib/store.mjs), so finance, grocery, jobs and investments tools use wherever each area lives.
+ * `financeStore` is the older name for it and still accepted.
  */
 export async function handleMcp(input = {}) {
   const env = input.env || process.env;
@@ -494,7 +836,7 @@ export async function handleMcp(input = {}) {
       return { status: 202, body: null };
     }
     if (!validId(message.id)) return { status: 400, body: rpcError(null, -32600, "Invalid Request") };
-    const ctx = { client, env, now, principal, financeStore: input.financeStore || null };
+    const ctx = { client, env, now, principal, appStore: input.appStore || input.financeStore || null };
     return { status: 200, body: await dispatch(ctx, message) };
   } finally {
     if (opened) opened.close();

@@ -8,7 +8,7 @@ export async function mcpPost(request: Request, pathToken = ""): Promise<Respons
   const rawBody = await request.text();
   let result: { status: number; body: unknown; retryAfter?: number };
   try {
-    result = await handleMcp({ rawBody, headers: request.headers, pathToken, env: process.env, now: Date.now(), financeStore: store });
+    result = await handleMcp({ rawBody, headers: request.headers, pathToken, env: process.env, now: Date.now(), appStore: store });
   } catch {
     result = { status: 503, body: { jsonrpc: "2.0", id: null, error: { code: -32603, message: "unavailable" } } };
   }

@@ -104,7 +104,7 @@ test("a missing, bad or revoked token gets 401; the path token works and is neve
     assert.doesNotMatch(JSON.stringify(badPath.body), /jht_/);
     const viaPath = await rpc(ctx, "tools/list", {}, { pathToken: ctx.cato });
     assert.equal(viaPath.status, 200);
-    assert.equal(viaPath.body.result.tools.length, 3);
+    assert.equal(viaPath.body.result.tools.length, MCP_ROLE_TOOLS["task-writer"].length);
     await revokeIngestToken(ctx.client, "Cato", new Date(NOW));
     const revoked = await rpc(ctx, "tools/list", {}, { token: ctx.cato });
     assert.equal(revoked.status, 401);
@@ -116,13 +116,13 @@ test("a missing, bad or revoked token gets 401; the path token works and is neve
 test("tools/list shows only the caller's role tools and other tools are not allowed", async () => {
   const ctx = await setup();
   try {
-    assert.deepEqual(MCP_ROLE_TOOLS["task-writer"], ["add_task", "update_task", "list_tasks"]);
+    assert.deepEqual(MCP_ROLE_TOOLS["task-writer"], ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry"]);
     const cato = await rpc(ctx, "tools/list", {}, { token: ctx.cato });
-    assert.deepEqual(cato.body.result.tools.map((tool) => tool.name), ["add_task", "update_task", "list_tasks"]);
+    assert.deepEqual(cato.body.result.tools.map((tool) => tool.name), ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry"]);
     const add = cato.body.result.tools.find((tool) => tool.name === "add_task");
     assert.deepEqual(add.inputSchema.required, ["title", "sourceId"]);
     const scout = await rpc(ctx, "tools/list", {}, { token: ctx.scout });
-    assert.deepEqual(scout.body.result.tools, []);
+    assert.deepEqual(scout.body.result.tools.map((tool) => tool.name), ["post_roles"]);
     const refused = await call(ctx, ctx.scout, "add_task", { title: "Sample", sourceId: "scout:1" });
     assert.equal(refused.isError, true);
     assert.equal(refused.content[0].text, "not allowed");
@@ -272,7 +272,7 @@ test("task tools need Tasks on the hub database", async () => {
     assert.equal(off.isError, true);
     assert.equal(off.content[0].text, "tasks not on the hub database yet");
     const listed = await rpc(ctx, "tools/list", {}, { token: ctx.cato, env: { VERCEL_ENV: "production" } });
-    assert.equal(listed.body.result.tools.length, 3);
+    assert.equal(listed.body.result.tools.length, MCP_ROLE_TOOLS["task-writer"].length);
   } finally {
     ctx.client.close();
   }
