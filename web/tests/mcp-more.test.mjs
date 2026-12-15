@@ -80,7 +80,8 @@ function investments(extra = {}) {
 test("each role sees exactly its tools and calling another role's tool is not allowed", async () => {
   const ctx = await setup();
   try {
-    assert.deepEqual(MCP_ROLE_TOOLS, EXPECTED);
+    // mail is Posty's lane on the shared connector only; no token is minted for it, so it is checked in mcp-shared.
+    assert.deepEqual(MCP_ROLE_TOOLS, { ...EXPECTED, mail: ["list_records", "save_records"] });
     for (const [name, tools] of Object.entries(EXPECTED)) {
       const listed = await rpc(ctx, name, "tools/list", {});
       assert.deepEqual(listed.body.result.tools.map((tool) => tool.name), tools, name);
