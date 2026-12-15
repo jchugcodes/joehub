@@ -381,6 +381,50 @@ export function toolsForRole(role) {
   return (MCP_ROLE_TOOLS[role] || []).filter((name) => TOOLS[name]);
 }
 
+// Grok gives every bot the same connector, so the bots can share one token with the "bots" role. Each call then names
+// its bot in a `bot` argument, and the call runs with that bot's own role and name, as if it had its own token.
+export const SHARED_ROLE = "bots";
+export const SHARED_BOTS = {
+  Cato: "task-writer",
+  Ledger: "finance-writer",
+  Scout: "role-finder",
+  Archer: "investments-feed",
+  Sella: "records",
+  Bustler: "records",
+};
+
+function botsForTool(name) {
+  return Object.keys(SHARED_BOTS).filter((bot) => toolsForRole(SHARED_BOTS[bot]).includes(name));
+}
+
+function sharedTools() {
+  const names = [];
+  for (const role of new Set(Object.values(SHARED_BOTS))) for (const name of toolsForRole(role)) if (!names.includes(name)) names.push(name);
+  return names.map((name) => {
+    const bots = botsForTool(name);
+    const schema = TOOLS[name].inputSchema;
+    return {
+      name,
+      description: `${TOOLS[name].description} Set bot to your own name (${bots.join(", ")}).`,
+      inputSchema: {
+        ...schema,
+        properties: { bot: { type: "string", enum: bots, description: "Which bot is calling." }, ...schema.properties },
+        required: ["bot", ...(schema.required || [])],
+      },
+    };
+  });
+}
+
+// For the shared token: the bot named in the call, with its own role and name. Null when the name isn't one we know.
+function sharedCaller(principal, args) {
+  const bot = isPlainObject(args) && typeof args.bot === "string" ? args.bot.trim() : "";
+  const match = Object.keys(SHARED_BOTS).find((name) => name.toLowerCase() === bot.toLowerCase());
+  if (!match) return null;
+  const rest = { ...args };
+  delete rest.bot;
+  return { principal: { ...principal, role: SHARED_BOTS[match], displayName: match }, args: rest };
+}
+
 function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result };
 }
@@ -814,9 +858,16 @@ const DATABASE_AREAS = { tasks: "tasks not on the hub database yet", journal: "j
 
 async function callTool(ctx, params) {
   const name = params && typeof params.name === "string" ? params.name : "";
+  let args = params && params.arguments != null ? params.arguments : {};
+  if (ctx.principal.role === SHARED_ROLE) {
+    if (!TOOLS[name]) return toolError("not allowed");
+    const caller = sharedCaller(ctx.principal, args);
+    if (!caller) return toolError(`Set bot to your own name: ${botsForTool(name).join(", ")}.`, { fields: ["bot"] });
+    ctx.principal = caller.principal;
+    args = caller.args;
+  }
   if (!toolsForRole(ctx.principal.role).includes(name)) return toolError("not allowed");
   const tool = TOOLS[name];
-  const args = params.arguments == null ? {} : params.arguments;
   if (!isPlainObject(args)) return fieldsError(["arguments"]);
   if (DATABASE_AREAS[tool.area]) {
     let areas;
@@ -861,6 +912,7 @@ async function dispatch(ctx, message) {
   }
   if (method === "ping") return rpcResult(id, {});
   if (method === "tools/list") {
+    if (ctx.principal.role === SHARED_ROLE) return rpcResult(id, { tools: sharedTools() });
     const tools = toolsForRole(ctx.principal.role).map((name) => ({
       name,
       description: TOOLS[name].description,
