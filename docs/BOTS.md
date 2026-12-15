@@ -11,8 +11,9 @@ Tokens are checked against the libSQL (Turso) database, so none of this works un
 | `task-writer` | `POST /api/ingest/tasks` | New tasks. Needs an `Idempotency-Key` header. Requires `JOEHUB_BACKEND_TASKS=sqlite`. |
 | `investments-feed` | `POST /api/ingest/investments` | The whole investments snapshot, replaced each time. |
 | `role-finder` | `POST /api/ingest/roles` | Found job roles for the Jobs inbox: `{ "roles": [ { company, title, link, location?, pay?, arrangement?, fit?, description?, notes? } ] }`, up to 50 per post. A listing link is required. A listing already in the hub is skipped and counted as a duplicate. |
+| `records` | `GET` and `POST /api/records/<table>` | Reads and writes the bot tables moved off Notion: `open_loops`, `sell_items`, `dream_items`, `ideas`, `budget_limits`. See "Bot tables" below. |
 
-A token can write only its own role's endpoint. Any other endpoint answers 403. A missing, wrong or revoked token answers 401.
+A token can write only its own role's endpoint (the `records` role can also read its tables). Any other endpoint answers 403. A missing, wrong or revoked token answers 401.
 
 Today: Cato holds `task-writer`, Archer holds `investments-feed`, Scout is the `role-finder`. Tokens made before roles existed (Cato and Archer) still work: the hub maps those two names to their roles, so nothing is reissued or migrated.
 
@@ -27,7 +28,33 @@ JOEHUB_LIBSQL_URL=libsql://<database>.turso.io JOEHUB_LIBSQL_AUTH_TOKEN=<databas
 
 The script prints the bot token once (it starts with `jht_`). Only its hash is stored, so a lost token can't be read back, only replaced. Run the same command again with the same name to rotate it.
 
-`--role` is one of `task-writer`, `investments-feed`, `role-finder`, `finance-writer`. `finance-writer` (Ledger) has no endpoint above; it writes only through the connector below. `--name` is the display name: 1 to 40 letters, numbers, spaces, dashes or underscores, starting with a letter.
+`--role` is one of `task-writer`, `investments-feed`, `role-finder`, `finance-writer`, `records`. `finance-writer` (Ledger) has no endpoint above; it writes only through the connector below. `records` reads and writes the bot tables below. `--name` is the display name: 1 to 40 letters, numbers, spaces, dashes or underscores, starting with a letter.
+
+## Bot tables
+
+Five tables that used to live in Notion. They have no screen of their own; a read-only data viewer in Settings comes next. One role, `records`, reads and writes all five. Give each bot its own token under its own name (for example `--role records --name Ledger`), so each row's `updated_by` says who last changed it. Joe's signed-in session can use the same endpoints and is recorded as "Joe". A token holds one role, so a bot that already has another role (Scout is the `role-finder`) needs a second token under a second name, such as `--name "Scout Records"`; making a `records` token under the name Scout would move Scout's token off `role-finder`.
+
+| Table | Required | Other columns |
+| --- | --- | --- |
+| `open_loops` | `item` | `status`, `type` (Do, Answer, Decide), `bot`, `priority`, `due` (date), `notes` |
+| `sell_items` | `item` | `category`, `status`, `platform`, `asking_cents`, `floor_cents`, `listing_link`, `sold_date` (date), `sold_cents`, `notes` |
+| `dream_items` | `item` | `group_name`, `status`, `est_cost_cents`, `est_range` (free text such as "$2K–$4K pp"), `notes` |
+| `ideas` | `idea` | `category`, `status`, `summary`, `open_questions`, `verdict`, `added` (date) |
+| `budget_limits` | `category` (unique) | `group_name`, `parent` (another row's category), `monthly_limit_cents`, `yearly_limit_cents`, `weekly_cap_cents`, `notes` |
+
+Every row also has `id`, `created_at` and `updated_at` (epoch milliseconds) and `updated_by`. Money is whole cents (an integer, 0 or more). Dates are `YYYY-MM-DD`. Other fields are free text (up to 500 characters; notes-like fields up to 20,000).
+
+- `GET /api/records/<table>` answers `{ "rows": [ { ... }, ... ] }` with every row.
+- `POST /api/records/<table>` takes `{ "upsert": [ { ... } ], "delete": [ "id", ... ] }`. Either key may be left out; up to 100 items in all. An upsert with an `id` that exists changes only the fields sent (`null` or `""` clears one, except the required field). Without an `id`, or with a new one, it adds a row and needs the required field. Everything in one post is saved together or not at all. It answers `{ "saved": [ { "id", "created" } ], "deleted": [ ids that existed ] }`.
+- A bad field answers 400 with `{ "fields": ["upsert[0].due", ...] }` (names only, never values). Unknown fields are refused. A repeated `budget_limits` category answers 409. An unknown table answers 404.
+
+```
+curl -X POST https://<hub-host>/api/records/open_loops \
+  -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  -d '{"upsert":[{"item":"Pick a paint color","type":"Decide","bot":"Cela","due":"2026-12-20"}]}'
+```
+
+The tables come from migration `012_bot_tables.sql`. Run `node scripts/libsql-migrate.mjs` against Turso before the endpoints work in production.
 
 ## Switch a bot or service
 
