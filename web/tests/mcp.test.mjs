@@ -122,7 +122,7 @@ test("tools/list shows only the caller's role tools and other tools are not allo
     const add = cato.body.result.tools.find((tool) => tool.name === "add_task");
     assert.deepEqual(add.inputSchema.required, ["title", "sourceId"]);
     const scout = await rpc(ctx, "tools/list", {}, { token: ctx.scout });
-    assert.deepEqual(scout.body.result.tools.map((tool) => tool.name), ["post_roles"]);
+    assert.deepEqual(scout.body.result.tools.map((tool) => tool.name), ["post_roles", "list_records", "save_records"]);
     const refused = await call(ctx, ctx.scout, "add_task", { title: "Sample", sourceId: "scout:1" });
     assert.equal(refused.isError, true);
     assert.equal(refused.content[0].text, "not allowed");

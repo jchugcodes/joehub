@@ -47,16 +47,18 @@ const SOURCE_ID = {
 export const MCP_ROLE_TOOLS = {
   "task-writer": ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry", "list_records", "save_records"],
   "finance-writer": ["save_transactions", "save_balances", "get_balances", "list_transactions", "list_records", "save_records"],
-  "role-finder": ["post_roles"],
+  "role-finder": ["post_roles", "list_records", "save_records"],
   "investments-feed": ["save_investments", "get_balances"],
   records: ["list_records", "save_records"],
 };
 
 // NR bot tables (web/lib/records.mjs) each role may read and write through list_records and save_records.
 // Cato, as chief of staff, has every table; Ledger has the budget limits; a records token has every table.
+// Ledger and Scout also have open loops, so a routine can leave Joe something for Cato's brief instead of a message.
 export const MCP_ROLE_TABLES = {
   "task-writer": ["open_loops", "sell_items", "dream_items", "ideas", "budget_limits"],
-  "finance-writer": ["budget_limits"],
+  "finance-writer": ["budget_limits", "open_loops"],
+  "role-finder": ["open_loops"],
   records: Object.keys(RECORD_TABLES),
 };
 
@@ -390,6 +392,7 @@ export const SHARED_BOTS = {
   Scout: "role-finder",
   Archer: "investments-feed",
   Sella: "records",
+  Cela: "records",
   Bustler: "records",
 };
 

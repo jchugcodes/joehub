@@ -21,7 +21,7 @@ const ALL_SQLITE = {
 const EXPECTED = {
   "task-writer": ["add_task", "update_task", "list_tasks", "list_grocery", "add_grocery_item", "check_grocery_item", "add_journal_entry", "list_records", "save_records"],
   "finance-writer": ["save_transactions", "save_balances", "get_balances", "list_transactions", "list_records", "save_records"],
-  "role-finder": ["post_roles"],
+  "role-finder": ["post_roles", "list_records", "save_records"],
   "investments-feed": ["save_investments", "get_balances"],
   records: ["list_records", "save_records"],
 };
