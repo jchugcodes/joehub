@@ -4,14 +4,20 @@ import { taskIngestFields } from "./ingest.mjs";
 import { isCalendarDate } from "./tasks.mjs";
 import { readSourceId } from "./source-id.mjs";
 import { createSqliteStore } from "./store-sqlite.mjs";
+import { ACCOUNT_TYPES, ledgerAccountId } from "./finance.mjs";
 
 // MA: the JoeHub connector. A minimal MCP server over streamable HTTP in its stateless form: each POST carries one
 // JSON-RPC 2.0 message and gets one application/json reply. No sessions, no SSE, no SDK.
 // Bots authenticate with their role token (the same tokens as /api/ingest).
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-export const MCP_BODY_LIMIT = 64 * 1024;
+// 128 KB fits a full batch of 200 Plaid transactions.
+export const MCP_BODY_LIMIT = 128 * 1024;
 export const LIST_TASKS_CAP = 100;
+export const SAVE_TRANSACTIONS_CAP = 200;
+export const SAVE_BALANCES_CAP = 100;
+const MAX_CENTS = 100_000_000;
+const PLAID_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const TASK_EDIT_FIELDS = ["title", "notes", "dueDate", "priority", "status", "project"];
 
@@ -32,6 +38,21 @@ const SOURCE_ID = {
 // The one table to grow for MB to ME: each role names the tools it may see and call.
 export const MCP_ROLE_TOOLS = {
   "task-writer": ["add_task", "update_task", "list_tasks"],
+  "finance-writer": ["save_transactions", "save_balances"],
+};
+
+// Plaid account types and subtypes, mapped onto the app's account types. Anything else is saved as "other".
+const PLAID_ACCOUNT_TYPES = {
+  depository: "checking",
+  "money market": "savings",
+  cd: "savings",
+  credit: "credit card",
+  "credit card": "credit card",
+  investment: "investment",
+  "401k": "retirement",
+  ira: "retirement",
+  roth: "retirement",
+  mortgage: "loan",
 };
 
 const TOOLS = {
@@ -66,6 +87,73 @@ const TOOLS = {
       additionalProperties: false,
     },
     run: listTasks,
+  },
+  save_transactions: {
+    area: "finance",
+    description:
+      `Save up to ${SAVE_TRANSACTIONS_CAP} bank transactions from Plaid. Saving the same id again updates that transaction instead of adding a second one, ` +
+      "and Joe's own corrections still show. Save the accounts with save_balances first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        transactions: {
+          type: "array",
+          maxItems: SAVE_TRANSACTIONS_CAP,
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "Plaid transaction_id." },
+              accountId: { type: "string", description: "Plaid account_id, as sent to save_balances." },
+              date: { type: "string", description: "YYYY-MM-DD." },
+              name: { type: "string" },
+              amount: { type: "number", description: "Dollars with Plaid's sign: positive is money out, negative is money in. Not zero." },
+              pending: { type: "boolean" },
+              merchant: { type: "string", description: "Optional merchant name. Shown instead of name when given." },
+              category: { type: "string", description: "Optional. Used when it matches one of Joe's categories." },
+              replaces: { type: "string", description: "Optional pending_transaction_id: the pending transaction this posted one replaces." },
+            },
+            required: ["id", "accountId", "date", "name", "amount"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["transactions"],
+      additionalProperties: false,
+    },
+    run: saveTransactions,
+  },
+  save_balances: {
+    area: "finance",
+    description:
+      `Save up to ${SAVE_BALANCES_CAP} accounts and their current balances from Plaid. Saving the same id again updates that account. ` +
+      "Cards and loans take the amount owed as a positive number.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accounts: {
+          type: "array",
+          maxItems: SAVE_BALANCES_CAP,
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "Plaid account_id." },
+              name: { type: "string" },
+              type: { type: "string", description: "checking, savings, credit card, loan, student, brokerage, retirement, investment, or a Plaid type. Others save as other." },
+              institution: { type: "string" },
+              mask: { type: "string", description: "Last 4 digits only." },
+              balance: { type: "number", description: "Current balance in dollars. Or send balanceCents." },
+              balanceCents: { type: "integer" },
+              asOf: { type: "string", description: "Optional time of the balance, ISO 8601. Defaults to now." },
+            },
+            required: ["id", "name", "type"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["accounts"],
+      additionalProperties: false,
+    },
+    run: saveBalances,
   },
 };
 
@@ -178,6 +266,135 @@ async function listTasks(ctx, args) {
   return toolText(sentence, { count: open.length, tasks: shown });
 }
 
+/** Dollars to whole cents, half away from zero. 12.345 is 1235 cents; float noise like 1234.4999999 is ignored. */
+export function dollarsToCents(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const cents = Math.round(Number((Math.abs(value) * 100).toFixed(6)));
+  return value < 0 ? -cents : cents;
+}
+
+function cleanText(value, max) {
+  if (typeof value !== "string") return "";
+  return value.trim().replace(/\s+/g, " ").slice(0, max);
+}
+
+function readTransaction(raw, at, fields) {
+  const bad = (key) => fields.push(`${at}.${key}`);
+  if (!isPlainObject(raw)) {
+    fields.push(at);
+    return null;
+  }
+  const allowed = ["id", "accountId", "date", "name", "amount", "pending", "merchant", "category", "replaces"];
+  for (const key of Object.keys(raw)) if (!allowed.includes(key)) bad(key);
+  if (typeof raw.id !== "string" || !PLAID_ID.test(raw.id)) bad("id");
+  if (typeof raw.accountId !== "string" || !PLAID_ID.test(raw.accountId)) bad("accountId");
+  if (typeof raw.date !== "string" || !isCalendarDate(raw.date)) bad("date");
+  const name = cleanText(raw.name, 80);
+  if (!name) bad("name");
+  const cents = dollarsToCents(raw.amount);
+  if (cents == null || cents === 0 || Math.abs(cents) > MAX_CENTS) bad("amount");
+  if (raw.pending != null && typeof raw.pending !== "boolean") bad("pending");
+  if (raw.merchant != null && typeof raw.merchant !== "string") bad("merchant");
+  if (raw.category != null && typeof raw.category !== "string") bad("category");
+  if (raw.replaces != null && raw.replaces !== "" && (typeof raw.replaces !== "string" || !PLAID_ID.test(raw.replaces))) bad("replaces");
+  return {
+    plaidId: raw.id,
+    replaces: typeof raw.replaces === "string" ? raw.replaces : "",
+    payee: cleanText(raw.merchant, 80) || name,
+    date: raw.date,
+    cents: Math.abs(cents || 0),
+    moneyIn: cents < 0,
+    category: typeof raw.category === "string" ? raw.category : null,
+    accountId: ledgerAccountId(raw.accountId),
+    pending: raw.pending === true,
+  };
+}
+
+function accountType(value) {
+  const type = cleanText(value, 40).toLowerCase().replace(/_/g, " ");
+  if (ACCOUNT_TYPES.includes(type) && type !== "owed") return type;
+  return PLAID_ACCOUNT_TYPES[type] || "other";
+}
+
+function readBalance(raw, at, fields, now) {
+  const bad = (key) => fields.push(`${at}.${key}`);
+  if (!isPlainObject(raw)) {
+    fields.push(at);
+    return null;
+  }
+  const allowed = ["id", "name", "type", "institution", "mask", "balance", "balanceCents", "asOf"];
+  for (const key of Object.keys(raw)) if (!allowed.includes(key)) bad(key);
+  if (typeof raw.id !== "string" || !PLAID_ID.test(raw.id)) bad("id");
+  const name = cleanText(raw.name, 80);
+  if (!name) bad("name");
+  if (typeof raw.type !== "string" || !raw.type.trim()) bad("type");
+  if (raw.institution != null && (typeof raw.institution !== "string" || raw.institution.trim().length > 80)) bad("institution");
+  if (raw.mask != null && raw.mask !== "" && (typeof raw.mask !== "string" || !/^\d{4}$/.test(raw.mask))) bad("mask");
+  let balanceCents = null;
+  if (raw.balanceCents != null) {
+    if (Number.isInteger(raw.balanceCents)) balanceCents = raw.balanceCents;
+    else bad("balanceCents");
+  } else if (raw.balance != null) {
+    balanceCents = dollarsToCents(raw.balance);
+    if (balanceCents == null) bad("balance");
+  } else bad("balance");
+  if (balanceCents != null && Math.abs(balanceCents) > MAX_CENTS) bad(raw.balanceCents != null ? "balanceCents" : "balance");
+  let balanceAsOf = now;
+  if (raw.asOf != null && raw.asOf !== "") {
+    const parsed = typeof raw.asOf === "string" ? Date.parse(raw.asOf) : NaN;
+    if (Number.isFinite(parsed)) balanceAsOf = parsed;
+    else bad("asOf");
+  }
+  return {
+    plaidId: raw.id,
+    name,
+    type: accountType(raw.type),
+    institution: typeof raw.institution === "string" ? cleanText(raw.institution, 80) : "",
+    mask: typeof raw.mask === "string" ? raw.mask : "",
+    balanceCents: balanceCents || 0,
+    balanceAsOf,
+  };
+}
+
+function readBatch(args, key, cap, read, now) {
+  const extra = Object.keys(args).filter((name) => name !== key);
+  if (extra.length) return { error: fieldsError(extra.sort()) };
+  const list = args[key];
+  if (!Array.isArray(list) || !list.length) return { error: fieldsError([key]) };
+  if (list.length > cap) return { error: toolError(`Send at most ${cap} ${key} per call.`, { fields: [key], max: cap }) };
+  const fields = [];
+  const items = list.map((raw, index) => read(raw, `${key}[${index}]`, fields, now));
+  if (fields.length) return { error: fieldsError(fields) };
+  return { items };
+}
+
+function countsSentence(counts, noun) {
+  return `Saved ${noun}: ${counts.added} added, ${counts.updated} updated, ${counts.unchanged} unchanged.`;
+}
+
+async function saveTransactions(ctx, args) {
+  const batch = readBatch(args, "transactions", SAVE_TRANSACTIONS_CAP, readTransaction, ctx.now);
+  if (batch.error) return batch.error;
+  const saved = await ctx.financeStore.financeLedgerTransactions(batch.items, ctx.now);
+  if (saved && saved.status === 400) {
+    return toolError("These transactions name accounts the hub doesn't have yet. Save them with save_balances first.", { fields: saved.body.fields });
+  }
+  if (!saved || saved.status !== 200) return toolError("The hub couldn't save that right now. Try again shortly.");
+  const counts = saved.body;
+  await recordBotActivity(ctx.client, ctx.principal.displayName, "mcp:save_transactions", `finance:transactions added ${counts.added}, updated ${counts.updated}, unchanged ${counts.unchanged}`, ctx.now);
+  return toolText(countsSentence(counts, "transactions"), counts);
+}
+
+async function saveBalances(ctx, args) {
+  const batch = readBatch(args, "accounts", SAVE_BALANCES_CAP, readBalance, ctx.now);
+  if (batch.error) return batch.error;
+  const saved = await ctx.financeStore.financeLedgerBalances(batch.items, ctx.now);
+  if (!saved || saved.status !== 200) return toolError("The hub couldn't save that right now. Try again shortly.");
+  const counts = saved.body;
+  await recordBotActivity(ctx.client, ctx.principal.displayName, "mcp:save_balances", `finance:accounts added ${counts.added}, updated ${counts.updated}, unchanged ${counts.unchanged}`, ctx.now);
+  return toolText(countsSentence(counts, "accounts"), counts);
+}
+
 async function callTool(ctx, params) {
   const name = params && typeof params.name === "string" ? params.name : "";
   if (!toolsForRole(ctx.principal.role).includes(name)) return toolError("not allowed");
@@ -193,7 +410,10 @@ async function callTool(ctx, params) {
     }
     if (areas.tasks !== "sqlite") return toolError("tasks not on the hub database yet");
   }
-  ctx.store = createSqliteStore({ client: ctx.client, env: ctx.env });
+  if (tool.area === "finance") {
+    // Finance writes go through the app's own store, Upstash or libSQL per JOEHUB_BACKEND_FINANCE.
+    if (!ctx.financeStore || typeof ctx.financeStore.financeLedgerTransactions !== "function") return toolError("Finance isn't available right now.");
+  } else ctx.store = createSqliteStore({ client: ctx.client, env: ctx.env });
   try {
     return await tool.run(ctx, args);
   } catch {
@@ -236,6 +456,7 @@ function validId(id) {
 /**
  * One connector request. Returns { status, body } where body is a JSON-RPC message, or null for 202.
  * `pathToken` is the /api/mcp/<token> fallback; the Authorization header wins when both are present.
+ * `financeStore` is the app's store (lib/store.mjs), so finance tools write wherever Finance lives.
  */
 export async function handleMcp(input = {}) {
   const env = input.env || process.env;
@@ -267,7 +488,7 @@ export async function handleMcp(input = {}) {
       return { status: 202, body: null };
     }
     if (!validId(message.id)) return { status: 400, body: rpcError(null, -32600, "Invalid Request") };
-    const ctx = { client, env, now, principal };
+    const ctx = { client, env, now, principal, financeStore: input.financeStore || null };
     return { status: 200, body: await dispatch(ctx, message) };
   } finally {
     if (opened) opened.close();
