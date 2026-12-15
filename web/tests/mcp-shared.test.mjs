@@ -87,3 +87,18 @@ test("a call runs as the named bot, in that bot's lane only", async () => {
     ctx.client.close();
   }
 });
+
+test("Posty can leave an open loop and reach nothing else", async () => {
+  const ctx = await setup();
+  try {
+    const loop = await call(ctx, "save_records", { bot: "Posty", table: "open_loops", upsert: [{ item: "Reply to the sample landlord email", type: "Answer", bot: "Posty" }] });
+    assert.equal(loop.isError, undefined);
+    assert.equal(payload(loop).added, 1);
+    const ideas = await call(ctx, "list_records", { bot: "Posty", table: "ideas" });
+    assert.equal(ideas.content[0].text, "not allowed");
+    const task = await call(ctx, "add_task", { bot: "Posty", title: "Nope", sourceId: "posty:nope" });
+    assert.equal(task.content[0].text, "not allowed");
+  } finally {
+    ctx.client.close();
+  }
+});

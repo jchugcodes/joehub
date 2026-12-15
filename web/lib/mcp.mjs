@@ -50,6 +50,8 @@ export const MCP_ROLE_TOOLS = {
   "role-finder": ["post_roles", "list_records", "save_records"],
   "investments-feed": ["save_investments", "get_balances"],
   records: ["list_records", "save_records"],
+  // Posty, on the shared connector only: leaves mail that needs Joe as an open loop for Cato's brief.
+  mail: ["list_records", "save_records"],
 };
 
 // NR bot tables (web/lib/records.mjs) each role may read and write through list_records and save_records.
@@ -59,6 +61,7 @@ export const MCP_ROLE_TABLES = {
   "task-writer": ["open_loops", "sell_items", "dream_items", "ideas", "budget_limits"],
   "finance-writer": ["budget_limits", "open_loops"],
   "role-finder": ["open_loops"],
+  mail: ["open_loops"],
   records: Object.keys(RECORD_TABLES),
 };
 
@@ -394,6 +397,7 @@ export const SHARED_BOTS = {
   Sella: "records",
   Cela: "records",
   Bustler: "records",
+  Posty: "mail",
 };
 
 function botsForTool(name) {
