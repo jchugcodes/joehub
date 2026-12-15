@@ -8,7 +8,7 @@ import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./incom
 import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
 import { createEntry, journalSnapshot } from "./journal.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
-import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, resetLedger, rollUpAccounts, saveLedgerAccounts, saveLedgerTransactions, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
+import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, moveAccountRefs, forgetAccount, skipGoneBalances, routeGoneTransactions, resetLedger, rollUpAccounts, saveLedgerAccounts, saveLedgerTransactions, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { performCheck as performGroceryCheck, performClear as performGroceryClear, performCreate as performGroceryCreate, performDelete as performGroceryDelete, performPatch as performGroceryPatch, SAMPLE_GROCERY } from "./grocery.mjs";
@@ -980,20 +980,28 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       await command(["SET", k("joehub:finance:debt-terms"), JSON.stringify(result.terms)]);
       return { status: 200, body: presentAccount(result.account, now) };
     },
-    async financeDeleteAccount(id) {
+    async financeDeleteAccount(id, moveTo = "", now = Date.now()) {
       await ensureFinance();
       const account = accountIdOk(id) ? await readJson(k(`joehub:finance:account:${id}`)) : null;
+      const target = moveTo && moveTo !== id && accountIdOk(moveTo) ? await readJson(k(`joehub:finance:account:${moveTo}`)) : null;
       const rows = await this.financeRows();
-      const result = removeAccount(account ? [account] : [], id, rows);
+      const result = removeAccount([account, target].filter(Boolean), id, rows, moveTo);
       if (result.status !== 200) return { status: result.status, body: result.body };
+      const bills = await listBills();
+      const income = (await readJson(k("joehub:finance:income"))) || null;
+      const moved = moveAccountRefs({ rows, bills, income: income || [] }, id, result.target, now);
+      if (moved.rows !== rows) await writeRows(rows, moved.rows);
+      if (income && moved.income !== income) await command(["SET", k("joehub:finance:income"), JSON.stringify(moved.income)]);
       await command(["DEL", k(`joehub:finance:account:${id}`)]);
       await command(["ZREM", k("joehub:finance:accounts:index"), id]);
       const savedTerms = await readJson(k("joehub:finance:debt-terms"));
       const droppedTerms = dropTerms(savedTerms, id);
       if (droppedTerms !== savedTerms) await command(["SET", k("joehub:finance:debt-terms"), JSON.stringify(droppedTerms)]);
-      const bills = await listBills();
-      const unlinked = unlinkOwed(bills, id);
+      const unlinked = unlinkOwed(moved.bills, id);
       if (unlinked !== bills) await writeBills(bills, unlinked);
+      const savedGone = await readJson(k("joehub:finance:accounts:gone"));
+      const gone = forgetAccount(savedGone, id, result.target, result.ledger);
+      if (gone !== savedGone) await command(["SET", k("joehub:finance:accounts:gone"), JSON.stringify(gone)]);
       return { status: result.status, body: result.body };
     },
     async financeBills(now = Date.now()) {
@@ -1159,7 +1167,8 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     },
     async financeLedgerTransactions(items, now = Date.now()) {
       const state = await this.financeBundle();
-      const result = saveLedgerTransactions(state.transactions, items, state.manualAccounts, state.categories, now);
+      const routed = routeGoneTransactions(items, await readJson(k("joehub:finance:accounts:gone")));
+      const result = saveLedgerTransactions(state.transactions, routed, state.manualAccounts, state.categories, now);
       if (!result.ok) return { status: 400, body: { fields: result.fields } };
       await writeRows(state.transactions, result.rows);
       const before = new Map(state.transactions.map((row) => [row.id, row]));
@@ -1172,7 +1181,7 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     async financeLedgerBalances(items, now = Date.now()) {
       await ensureFinance();
       const existing = await listManualAccounts();
-      const result = saveLedgerAccounts(existing, items, now);
+      const result = saveLedgerAccounts(existing, skipGoneBalances(items, await readJson(k("joehub:finance:accounts:gone"))), now);
       const previous = new Map(existing.map((account) => [account.id, JSON.stringify(account)]));
       for (const account of result.accounts) {
         if (previous.get(account.id) === JSON.stringify(account)) continue;

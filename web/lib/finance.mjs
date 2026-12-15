@@ -2398,13 +2398,82 @@ export function patchAccount(accounts, id, body, now = Date.now()) {
   return { status: 200, body: presentAccount(next, now), accounts: copy, account: next };
 }
 
-export function removeAccount(accounts, id, rows = []) {
+/**
+ * Deletes an account, Joe's or Ledger's (a Plaid re-link can leave two copies of one account). One that still has
+ * transactions needs `moveTo`, another account that takes them. `accounts` must hold the account and the moveTo account.
+ * The result carries `ledger` (the account came from Ledger, so its id goes on the gone list) and `target`.
+ */
+export function removeAccount(accounts, id, rows = [], moveTo = "") {
   if (!ACCOUNT_ID.test(String(id || ""))) return { status: 404, body: { detail: "That account is not here." }, accounts };
   const current = accounts.find((account) => account.id === id);
   if (!current) return { status: 404, body: { detail: "That account is not here." }, accounts };
-  if (current.source === "ledger") return { status: 403, body: { detail: "This account is updated by Ledger." }, accounts };
-  if (rows.some((row) => row.accountId === id)) return { status: 409, body: { detail: "This account still has transactions." }, accounts };
-  return { status: 200, body: { deleted: true, id }, accounts: accounts.filter((account) => account.id !== id) };
+  const count = rows.filter((row) => row.accountId === id).length;
+  const wanted = String(moveTo || "");
+  const target = wanted && wanted !== id && ACCOUNT_ID.test(wanted) ? accounts.find((account) => account.id === wanted) : null;
+  if (wanted && !target) return { status: 400, body: { detail: "Choose another account to move them to.", field: "moveTo" }, accounts };
+  if (count && !target) {
+    const noun = count === 1 ? "1 transaction" : `${count} transactions`;
+    return { status: 409, body: { detail: `This account still has ${noun}. Choose an account to move them to.`, field: "moveTo", transactions: count }, accounts };
+  }
+  return {
+    status: 200,
+    body: { deleted: true, id, moved: target ? count : 0, ...(target ? { moveTo: target.id } : {}) },
+    accounts: accounts.filter((account) => account.id !== id),
+    ledger: current.source === "ledger",
+    target: target ? target.id : "",
+  };
+}
+
+/** Points transactions, bills and income from one account at another. Returns new lists (the same list when untouched). */
+export function moveAccountRefs({ rows = [], bills = [], income = [] }, from, to, now = Date.now()) {
+  if (!to) return { rows, bills, income };
+  const move = (list) => (list.some((item) => item && item.accountId === from) ? list.map((item) => (item && item.accountId === from ? { ...item, accountId: to, updatedAt: now } : item)) : list);
+  return { rows: move(rows), bills: move(bills), income: Array.isArray(income) ? move(income) : income };
+}
+
+/**
+ * The gone list: Ledger account ids Joe deleted, each mapped to the account that took its transactions ("" for none).
+ * Ledger keeps sending a Plaid account until the link is removed, so the next pull must not add it back.
+ */
+export function readGone(stored) {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return {};
+  const gone = {};
+  for (const [key, value] of Object.entries(stored)) if (ACCOUNT_ID.test(key)) gone[key] = typeof value === "string" ? value : "";
+  return gone;
+}
+
+/** Adds a deleted account to the gone list. Entries that pointed at it follow it to its new home. */
+export function forgetAccount(stored, id, to = "", isLedger = false) {
+  const gone = readGone(stored);
+  let changed = false;
+  for (const key of Object.keys(gone)) {
+    if (gone[key] === id) {
+      gone[key] = to;
+      changed = true;
+    }
+  }
+  if (isLedger) {
+    gone[id] = to;
+    changed = true;
+  }
+  return changed ? gone : stored;
+}
+
+/** Ledger balances minus accounts Joe deleted. */
+export function skipGoneBalances(items, stored) {
+  const gone = readGone(stored);
+  return items.filter((item) => !Object.prototype.hasOwnProperty.call(gone, ledgerAccountId(item.plaidId)));
+}
+
+/** Ledger transactions for a deleted account go to the account that took its rows, or are dropped when there is none. */
+export function routeGoneTransactions(items, stored) {
+  const gone = readGone(stored);
+  const out = [];
+  for (const item of items) {
+    if (!Object.prototype.hasOwnProperty.call(gone, item.accountId)) out.push(item);
+    else if (gone[item.accountId]) out.push({ ...item, accountId: gone[item.accountId] });
+  }
+  return out;
 }
 
 export function simulateLedgerRefresh(rows, now = Date.now()) {
@@ -2620,6 +2689,8 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   // FG-2 recurring income for the forecast: a small list, empty until Joe adds one.
   let income = [];
   let incomeSeq = 0;
+  // Ledger accounts Joe deleted, so Ledger's next pull doesn't add them back.
+  let goneAccounts = {};
   store.financeIncome = async (now = Date.now()) => incomeSnapshot(income, manualAccounts, now);
   // Investments (VA-VD) is Archer's: until he saves one, the memory store only has the fictional preview seed.
   let investments = null;
@@ -2770,12 +2841,17 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     debtTerms = result.terms;
     return { status: 200, body: presentAccount(result.account, now) };
   };
-  store.financeDeleteAccount = async (id) => {
-    const result = removeAccount(manualAccounts, id, rows);
+  store.financeRows = async () => structuredClone(rows);
+  store.financeDeleteAccount = async (id, moveTo = "", now = Date.now()) => {
+    const result = removeAccount(manualAccounts, id, rows, moveTo);
     if (result.status === 200) {
       manualAccounts = result.accounts;
       debtTerms = dropTerms(debtTerms, id);
-      bills = unlinkOwed(bills, id);
+      const moved = moveAccountRefs({ rows, bills, income }, id, result.target, now);
+      rows = moved.rows;
+      income = moved.income;
+      bills = unlinkOwed(moved.bills, id);
+      goneAccounts = forgetAccount(goneAccounts, id, result.target, result.ledger);
     }
     return { status: result.status, body: result.body };
   };
@@ -2818,13 +2894,13 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     return { status: result.status, body: result.body };
   };
   store.financeLedgerTransactions = async (items, now = Date.now()) => {
-    const result = saveLedgerTransactions(rows, items, manualAccounts, categoryRows, now);
+    const result = saveLedgerTransactions(rows, routeGoneTransactions(items, goneAccounts), manualAccounts, categoryRows, now);
     if (!result.ok) return { status: 400, body: { fields: result.fields } };
     rows = result.rows;
     return { status: 200, body: result.counts };
   };
   store.financeLedgerBalances = async (items, now = Date.now()) => {
-    const result = saveLedgerAccounts(manualAccounts, items, now);
+    const result = saveLedgerAccounts(manualAccounts, skipGoneBalances(items, goneAccounts), now);
     manualAccounts = result.accounts;
     return { status: 200, body: result.counts };
   };

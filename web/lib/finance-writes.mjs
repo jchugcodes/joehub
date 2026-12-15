@@ -19,6 +19,10 @@ import {
   presentTransaction,
   publicCategories,
   removeAccount,
+  moveAccountRefs,
+  forgetAccount,
+  skipGoneBalances,
+  routeGoneTransactions,
   removeBucket,
   resetLedger,
   saveLedgerAccounts,
@@ -223,15 +227,18 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         return { status: 200, body: { accountGroups: parsed.groups } };
       });
     },
-    async financeDeleteAccount(id) {
+    async financeDeleteAccount(id, moveTo = "", now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
-        const account = raw.accounts.find((item) => item.id === id) || null;
-        const result = removeAccount(account ? [account] : [], id, raw.transactions);
+        const result = removeAccount(raw.accounts, id, raw.transactions, moveTo);
         if (result.status === 200) {
-          raw.accounts = raw.accounts.filter((item) => item.id !== id);
-          raw.bills = unlinkOwed(raw.bills, id);
+          const moved = moveAccountRefs({ rows: raw.transactions, bills: raw.bills, income: Array.isArray(raw.income) ? raw.income : [] }, id, result.target, now);
+          raw.accounts = result.accounts;
+          raw.transactions = moved.rows;
+          if (Array.isArray(raw.income)) raw.income = moved.income;
+          raw.bills = unlinkOwed(moved.bills, id);
           raw.debtTerms = dropTerms(raw.debtTerms, id);
+          raw.goneAccounts = forgetAccount(raw.goneAccounts, id, result.target, result.ledger);
           await writeFinanceBundle(db, raw);
         }
         return { status: result.status, body: result.body };
@@ -359,7 +366,7 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
     async financeLedgerTransactions(items, now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
-        const result = saveLedgerTransactions(raw.transactions, items, raw.accounts, viewOf(raw).categories, now);
+        const result = saveLedgerTransactions(raw.transactions, routeGoneTransactions(items, raw.goneAccounts), raw.accounts, viewOf(raw).categories, now);
         if (!result.ok) return { status: 400, body: { fields: result.fields } };
         if (result.counts.added || result.counts.updated) {
           raw.transactions = result.rows;
@@ -371,7 +378,7 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
     async financeLedgerBalances(items, now = Date.now()) {
       return inTx(async (db) => {
         const raw = await loadFinanceRaw(db, { allowSeed, env });
-        const result = saveLedgerAccounts(raw.accounts, items, now);
+        const result = saveLedgerAccounts(raw.accounts, skipGoneBalances(items, raw.goneAccounts), now);
         raw.accounts = result.accounts;
         await writeFinanceBundle(db, raw);
         return { status: 200, body: result.counts };

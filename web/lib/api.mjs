@@ -510,13 +510,15 @@ export async function handleFinancePatchDebtTerms(id, headers, env, store, limit
   }
 }
 
-export async function handleFinanceDeleteAccount(id, headers, env, store, limiter, now, ip) {
+export async function handleFinanceDeleteAccount(id, headers, env, store, limiter, now, ip, url = "") {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;
   if (gate.result) return gate.result;
   try {
     if (!store || typeof store.financeDeleteAccount !== "function") return { status: 503, body: { detail: "unavailable" } };
-    return await store.financeDeleteAccount(id);
+    // ?moveTo=<account id>: the account that takes this one's transactions, bills and income.
+    const moveTo = url ? new URL(url, "http://localhost").searchParams.get("moveTo") || "" : "";
+    return await store.financeDeleteAccount(id, moveTo, now);
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
     return { status: 503, body: { detail: "unavailable" } };

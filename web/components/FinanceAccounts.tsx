@@ -23,6 +23,7 @@ type Account = {
   source: "ledger" | "manual";
   balanceCents: number;
   institution?: string;
+  mask?: string;
   hiddenFromNetWorth: boolean;
   groupHidden?: boolean;
   closed?: boolean;
@@ -118,6 +119,20 @@ function rateBpsFromInput(value: string) {
   return bps <= 10_000 ? bps : null;
 }
 
+/** A picker label that tells two copies of one account apart. */
+function accountLabel(account: Account) {
+  const bits = [account.mask ? `··${account.mask}` : "", account.source === "ledger" ? "Ledger" : "Manual"].filter(Boolean);
+  return `${account.name} (${bits.join(", ")})`;
+}
+
+/** The likeliest home for a duplicate's transactions: another open account of the same type, same last four first. */
+function moveGuess(from: Account, accounts: Account[]) {
+  const others = accounts.filter((account) => account.id !== from.id && !account.closed && account.type === from.type);
+  const sameMask = from.mask ? others.filter((account) => account.mask === from.mask) : [];
+  const pick = sameMask.length === 1 ? sameMask[0] : others.length === 1 ? others[0] : null;
+  return pick ? pick.id : "";
+}
+
 function sourceLine(account: Account) {
   const source = account.source === "ledger" ? "Ledger" : "Manual";
   return account.institution ? `${account.institution} · ${source}` : source;
@@ -173,6 +188,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const [hideError, setHideError] = useState("");
   const [mode, setMode] = useState<"" | "add" | "edit" | "terms">("");
   const [confirming, setConfirming] = useState(false);
+  // Deleting an account that still has transactions: how many, and the account that takes them.
+  const [moveCount, setMoveCount] = useState(0);
+  const [moveTo, setMoveTo] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
@@ -653,12 +673,34 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     await load();
   }
 
+  function startDelete() {
+    if (panelOffline) return;
+    setMoveCount(0);
+    setMoveTo("");
+    setDeleteError("");
+    setConfirming(true);
+  }
+
   async function remove() {
-    if (!selected || selected.source !== "manual" || blocked || overlayHold === "offline") return;
-    const response = await fetch(`/api/finance/accounts/${selected.id}`, { method: "DELETE" });
-    if (!response.ok) {
-      setConfirming(false);
-      setNotice("Couldn’t delete that account.");
+    if (!selected || blocked || overlayHold === "offline" || deleting) return;
+    if (moveCount && !moveTo) {
+      setDeleteError("Choose an account.");
+      return;
+    }
+    setDeleting(true);
+    const query = moveCount && moveTo ? `?moveTo=${encodeURIComponent(moveTo)}` : "";
+    const response = await fetch(`/api/finance/accounts/${encodeURIComponent(selected.id)}${query}`, { method: "DELETE" }).catch(() => null);
+    setDeleting(false);
+    if (!response || !response.ok) {
+      const failed = response ? ((await response.json().catch(() => null)) as { detail?: string; field?: string; transactions?: number } | null) : null;
+      if (response?.status === 409 && failed?.field === "moveTo") {
+        // It still has transactions: ask where they go, guessing the copy Ledger just added.
+        setMoveCount(failed.transactions || 1);
+        setMoveTo(moveGuess(selected, accounts));
+        setDeleteError("");
+        return;
+      }
+      setDeleteError(failed?.detail || "Couldn’t delete that account.");
       return;
     }
     setConfirming(false);
@@ -957,7 +999,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
     <div className="px-5 py-4">
       {form}
       {mode === "edit" ? (
-        <button type="button" disabled={panelOffline} onClick={() => { if (!panelOffline) setConfirming(true); }} className="mt-2 flex min-h-11 items-center text-body font-medium" style={{ color: "var(--ink)", opacity: panelOffline ? 0.4 : 1 }}>
+        <button type="button" data-delete-account="true" disabled={panelOffline} onClick={startDelete} className="mt-2 flex min-h-11 items-center text-body font-medium" style={{ color: "var(--ink)", opacity: panelOffline ? 0.4 : 1 }}>
           Delete
         </button>
       ) : null}
@@ -1049,6 +1091,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           ))}
         </ul>
       )}
+      {selected.source === "ledger" ? (
+        <button type="button" data-delete-account="true" disabled={panelOffline} onClick={startDelete} className="mt-4 flex min-h-11 items-center text-body font-medium" style={{ color: "var(--ink)", opacity: panelOffline ? 0.4 : 1 }}>
+          Delete account
+        </button>
+      ) : null}
       {offlineBanner}
     </div>
   ) : (
@@ -1380,7 +1427,45 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           {groupOpen && activeGroup ? (
             <ConfirmDialog title="Delete this group?" detail="Its accounts stay. They just aren’t grouped." onCancel={() => setConfirming(false)} onConfirm={() => void removeGroup()} />
           ) : (
-            <ConfirmDialog title="Delete this account?" onCancel={() => setConfirming(false)} onConfirm={() => void remove()} />
+            <ConfirmDialog
+              title="Delete this account?"
+              detail={
+                moveCount
+                  ? `${moveCount === 1 ? "Its 1 transaction moves" : `Its ${moveCount} transactions move`} to the account you pick, with any bills or income paid from it.`
+                  : selected?.source === "ledger"
+                    ? "Ledger won’t add it back."
+                    : undefined
+              }
+              error={deleteError}
+              confirmLabel={moveCount ? "Move and delete" : "Delete"}
+              confirmDisabled={deleting || (moveCount > 0 && !moveTo)}
+              onCancel={() => setConfirming(false)}
+              onConfirm={() => void remove()}
+            >
+              {moveCount && selected ? (
+                <label className="mt-3 block">
+                  <span className="mb-1.5 block text-meta text-muted">Move to</span>
+                  <select
+                    data-move-to="true"
+                    value={moveTo}
+                    onChange={(event) => {
+                      setMoveTo(event.target.value);
+                      setDeleteError("");
+                    }}
+                    className="h-11 w-full rounded-xl border border-line bg-surface px-3 text-body text-ink outline-none focus:border-2 focus:border-ink"
+                  >
+                    <option value="">Choose an account</option>
+                    {accounts
+                      .filter((account) => account.id !== selected.id && !account.closed)
+                      .map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {accountLabel(account)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              ) : null}
+            </ConfirmDialog>
           )}
         </div>
       ) : null}
