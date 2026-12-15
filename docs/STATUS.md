@@ -1,13 +1,13 @@
 # joehub status
 
-Last updated: Dec 11, 2026
+Last updated: Dec 14, 2026
 
 ## Where things stand
 
 - Live in production: Tasks, Grocery, Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending), and Jobs (turned on Dec 9, starts empty; Joe adds his own roles). Investments is built but hidden.
 - Hidden: Journal. The Debts page is retired; debts live on Accounts.
-- Storage: Tasks and Lists run on Turso since Dec 14 (S6: 36 tasks and 8 lists copied, verify PASS, `JOEHUB_BACKEND_TASKS=sqlite` in production). Everything else is still on Upstash. Rollback for Tasks: unset the flag and redeploy (Upstash was never written, but Turso edits since Dec 14 would need copying back).
-- Cutover scripts can't load native libsql on Windows on ARM; they ran through libsql's HTTP client. Next cutovers: S8 Grocery, S12 Finance, then Jobs and Journal.
+- Storage (Dec 14): Tasks, Grocery and Finance run on Turso (`JOEHUB_BACKEND_TASKS`, `_GROCERY`, `_FINANCE` = `sqlite` in production). Each copy passed verify: 36 tasks and 8 lists; 8 grocery items; 207 transactions, 34 accounts, 16 bills, 10 goals and 12 balance days. Upstash Finance was a week behind at the copy because the bot hadn't pulled; its next pull goes to Turso, since every Finance write (including the bot import and investments ingest) follows the flag. Jobs and Journal are still on Upstash. Rollback for an area: unset its flag and redeploy (Upstash was never written, but Turso edits since the flip would need copying back).
+- Cutover scripts can't load native libsql on Windows on ARM; they run on Joe's laptop through libsql's HTTP client. Next cutovers: Jobs, then Journal.
 
 ## Just shipped (Dec 7–8)
 
@@ -18,6 +18,7 @@ Last updated: Dec 11, 2026
 
 ## Up next
 
+Dec 14 (Joe's order): 1) Notion jobs import (own thread); 2) JoeHub connector so the Grok bots write and read through the hub (MA Cato tasks, MB Ledger finance, MC Scout and Archer, MD reads, ME Cato grocery and journal; backlog "Bot connector"); 3) bot guide v2 handed to the bots (MF). Bots stop Notion work now; Notion stays a frozen archive until the import.
 Notion retirement (Dec 14): NR bot tables (in review: five tables, `records` role, `/api/records/<table>`; needs migration 012 run on Turso), then DV data viewer in Settings, then the Notion import (Finance diff first).
 
 Batch 9 done Dec 8 (Jobs, still hidden): JE detail page (#120); JG dated history and JH recruiter contacts and messages (#121). Still open in JE: interested, pass or save, and ask Scout (with JB and the Scout write path).
@@ -46,7 +47,7 @@ Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as do
 - From TG (#91) review, small: "Created …" hides while the list picker is open. Flaky-looking: the 44px sheet check (now allows 0.5px rounding) and the headline swipe test (timed out once on #91, passes locally).
 - From FM (#90) review: on Upstash the 'day before the range' lookup only reaches 31 days back, so after 6+ weeks away a 1W card can show "History starts" despite older history; the YTD/All MGET grows one key a day; the line runs straight across unrecorded months. Possible flaky browser test: "task overlay shows the detail, marks done, and pushes edit" failed once on #90 with no Tasks changes.
 - From AE: the Turso cutover must also copy the Upstash `joehub:finance:account-groups` key if it exists (the export, transform and verify scripts already carry it as `accountGroups`).
-- From FM: the Turso cutover must copy the Upstash `joehub:finance:balance:*` days (and `balance-first`) into `finance_blobs`, or the balance history restarts.
+- From FM: done in #138. The Finance cutover now copies the `joehub:finance:balance:*` days into `finance_blobs`.
 
 - Nov 29, bug: the iPhone shortcut signs Joe out after a few days, and signing back in shows "authentication required" with no way forward. Fixed in PR #85, merged and live Nov 30. Watch for whether the shortcut stays signed in.
 - Nov 29, new story (now FO): Finance holds the right information but shows too much at once. Joe wants it to feel like Muji: quiet, intentional, and obvious once you use it. The direction is in `docs/FINANCE_DESIGN.md`.
@@ -60,7 +61,7 @@ Backlog refined Dec 9 (Joe's OK): dropped DA–DF; FJ folded into Spending as do
 
 ## Waiting on Joe
 
-- OK for the next cutover (S8 Grocery). Turso exists (created Dec 11).
+- OK for the next cutover (Jobs).
 - Decide when Debts and Journal go live.
 - Re-add the iPhone home-screen shortcut to get the new icon, and leave "Open as Web App" off if iOS offers it.
 - Whether the home-screen shortcut should open as its own app (standalone). It stays a browser shortcut for now, because standalone on iOS has its own cookies and changes the Google sign-in redirect.

@@ -1,15 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { requireTasks } from "./api.mjs";
 import { isCalendarDate } from "./tasks.mjs";
-import {
-  INGEST_RATE_LIMIT,
-  INGEST_RATE_WINDOW_MS,
-  RECORDS_ROLE,
-  authenticate,
-  bearer,
-  hitRate,
-  openClient,
-} from "./ingest.mjs";
+import { findPrincipal, bearerToken, hitRate, openBotClient } from "./bot-auth.mjs";
+import { INGEST_RATE_LIMIT, INGEST_RATE_WINDOW_MS, RECORDS_ROLE } from "./ingest.mjs";
 
 // NR: tables moved off Notion for the bots. Bots with a "records" token, and Joe's session, read and write them here.
 // Each column is free text ("text", or "long" for notes-like fields), a YYYY-MM-DD "date", or whole "cents" (>= 0).
@@ -227,14 +220,14 @@ export async function handleRecords(input = {}) {
   const env = input.env || process.env;
   const headers = input.headers instanceof Headers ? input.headers : new Headers(input.headers || {});
   const now = typeof input.now === "number" ? input.now : Date.now();
-  const opened = input.client ? null : await openClient(env);
+  const opened = input.client ? null : await openBotClient(env);
   const client = input.client || opened;
   if (!client) return { status: 503, body: { detail: "unavailable" } };
   try {
     let who;
     if (headers.has("authorization")) {
-      if (!bearer(headers)) return { status: 401, body: { detail: "authentication required" } };
-      const principal = await authenticate(client, headers);
+      if (!bearerToken(headers)) return { status: 401, body: { detail: "authentication required" } };
+      const principal = await findPrincipal(client, bearerToken(headers));
       if (!principal) return { status: 401, body: { detail: "authentication required" } };
       const limit = Number.isInteger(input.limit) ? input.limit : INGEST_RATE_LIMIT;
       const windowMs = Number.isInteger(input.windowMs) ? input.windowMs : INGEST_RATE_WINDOW_MS;

@@ -74,6 +74,36 @@ Example: the role-finder moves from Scout to a new service called "Finder 2".
 
 To keep the same display name and only replace the token (a new service taking over the name), skip steps 1 and 4 and run the make-a-token command with the existing name. That rotates the token in one step.
 
+## Connector (MCP)
+
+Bots that live in a Grok chat can't send web requests themselves, so the hub also serves a connector: a small remote MCP server at `/api/mcp`. Add it in Grok as a custom connector, the same way Notion was added. It uses the same role tokens as the endpoints above, the same 60-requests-a-minute limit per token, and a missing, wrong or revoked token answers 401.
+
+- **URL:** `https://<hub-host>/api/mcp`, with the header `Authorization: Bearer <token>`. This is the preferred setup.
+- **URL only:** if the connector screen has no header field, use `https://<hub-host>/api/mcp/<token>`. The token is then part of the URL, so it shows in Vercel's request logs and in the bot's connector settings. Rotate it if either is shared.
+
+It speaks MCP over streamable HTTP in the stateless form: one JSON-RPC message per POST, a plain JSON reply, no sessions. `tools/list` shows only the tools the token's role allows. Calling any other tool answers "not allowed".
+
+| Role | Tools |
+| --- | --- |
+| `task-writer` | `add_task` (title and sourceId required; notes, dueDate as YYYY-MM-DD, priority High/Medium/Low, status To do/Doing/Blocked, project as a list name). The same sourceId again updates that task instead of adding a second. `update_task` changes a task found by its sourceId; Done is left for Joe. `list_tasks` lists up to 100 open tasks, optionally `due_by` a date. |
+
+Task tools need `JOEHUB_BACKEND_TASKS=sqlite`; until then they answer "tasks not on the hub database yet". Every write is logged in `bot_activity` under the token's display name. New roles and tools are added in one table, `MCP_ROLE_TOOLS` in `web/lib/mcp.mjs`.
+
+To try it by hand (fictional token and task):
+
+```
+curl -s https://<hub-host>/api/mcp -H "Authorization: Bearer jht_example" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+
+curl -s https://<hub-host>/api/mcp -H "Authorization: Bearer jht_example" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+
+curl -s https://<hub-host>/api/mcp -H "Authorization: Bearer jht_example" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_task","arguments":{"title":"Pick up the sample parcel","dueDate":"2026-12-20","sourceId":"cato:parcel-1"}}}'
+```
+
+The last one answers with a result whose text starts "Added the task" (or "Updated the task" when the sourceId is already in the hub).
+
 ## Notes
 
 - `--principal ledger|scout|cato|archer` still works and makes the older kind of token. Prefer `--role`.

@@ -112,6 +112,19 @@ Proposed next (updated Dec 7)
 | Later    | Other epics                    | GF live bot updates; Jobs and Journal (fixture-only; a demo-controls PR wiring or removing Jobs pipeline controls and the Journal composer is queued before they go live)                                                                                                                                                                                                                                                                                        |
 
 Proposed by Cato. Work resumed Nov 25. Joe picks the order.
+Bot connector (added Dec 14, 2026; order waits on Joe's OK)
+
+Joe's bots are Grok chats with custom instructions. They reach data only through connectors (today Notion), so they can't send the ingest API's web requests or hold a secret. Joe decided Dec 14: build a JoeHub connector (a remote MCP server inside the app) that each bot adds in Grok the way it adds Notion. The bots never get a raw Turso key: a Turso key can't be limited to one area, and finance and jobs are stored as structured records that a hand-written SQL write could break. Notion is retired for the bots and kept as a frozen archive until the Notion jobs import is done. Flows: Bank → Plaid → Ledger → connector → Turso → JoeHub; Joe asks Cato → Cato → connector → Turso → JoeHub.
+
+| ID  | Story                                   | Key acceptance (proposed) |
+| --- | --------------------------------------- | ------------------------- |
+| MA  | Connector with Cato's tasks             | `/api/mcp` serves MCP over streamable HTTPS. Each bot authenticates with its own role token (the BR tokens; a header, with a fallback if Grok's custom connector only takes a URL). A bot lists only the tools its role allows, and calling any other answers not allowed. Cato can add a task, update a task he added (by his own id), and list open tasks. A change shows in Tasks after a reload. A missing or revoked token is refused. Every write records the bot's display name |
+| MB  | Ledger writes finance                   | New role finance-writer. Ledger can save transactions and account balances from Plaid. Saving again with the same Plaid id updates the row instead of adding a second. Joe's corrections and manual entries are never overwritten (FD). Money is whole cents and dates are America/Detroit days. Works on whichever store Finance is on |
+| MC  | Scout and Archer on the connector       | Scout's post-roles and Archer's save-investments tools do what the ingest endpoints do today, with the same duplicate and replace rules |
+| MD  | Bots can read their lane                | Read tools return only the caller's area and only the answer, not whole tables: Cato today's and overdue tasks plus the grocery list, Ledger balances and recent transactions, Archer balances |
+| ME  | Cato writes grocery and journal         | Cato can add grocery items and save a check-in entry. Journal entries save while Journal stays hidden |
+| MF  | Bot guide v2                            | The guide sheet Joe pastes into each bot explains the connector, each bot's tools, and the Notion freeze. Fictional examples only |
+
 Cross-cutting stories
 XA and XB apply to every shipped workflow and are accepted. XC is a proposed technical acceptance. XD (shimmer loading) and XE (slide-in overlays) were added Nov 11 as app-wide patterns; they apply to every shipped workflow going forward.
 XA · Works equally on phone and computer

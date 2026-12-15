@@ -1,14 +1,22 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { createClient } from "@libsql/client";
+import { randomUUID } from "node:crypto";
 import { readAreaBackends } from "./backend.mjs";
-import { readLibsqlConfig } from "./libsql-config.mjs";
+import {
+  BOT_RATE_LIMIT,
+  BOT_RATE_WINDOW_MS,
+  bearerToken,
+  findPrincipal,
+  hashesEqual,
+  hitRate,
+  openBotClient,
+  recordBotActivity,
+  tokenDigest,
+} from "./bot-auth.mjs";
 import { parseInvestmentsPayload } from "./investments.mjs";
 import { parseFoundRoles } from "./jobs.mjs";
 import { isCalendarDate } from "./tasks.mjs";
 import { readSourceId } from "./source-id.mjs";
 import { createSqliteStore } from "./store-sqlite.mjs";
 
-const DUMMY_HASH = "0".repeat(64);
 const TASK_FIELDS = new Set(["title", "notes", "dueDate", "priority", "status", "project", "sourceId"]);
 const PRIORITIES = new Set(["High", "Medium", "Low"]);
 const CREATE_STATUSES = new Set(["To do", "Doing", "Blocked"]);
@@ -17,8 +25,8 @@ const ENTITY_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 
 export const INGEST_BODY_LIMIT = 16 * 1024;
 export const INVESTMENTS_BODY_LIMIT = 128 * 1024;
-export const INGEST_RATE_LIMIT = 60;
-export const INGEST_RATE_WINDOW_MS = 60 * 1000;
+export const INGEST_RATE_LIMIT = BOT_RATE_LIMIT;
+export const INGEST_RATE_WINDOW_MS = BOT_RATE_WINDOW_MS;
 
 // BR: write access is by role, not bot name. A token is made for a role and carries a display name; the hub shows that name.
 // Each entity names the one role that may write it. Tasks is not a box table, so table_registry does not name it.
@@ -35,28 +43,7 @@ export const RECORDS_ROLE = "records";
 
 export const INGEST_ROLES = [...Object.values(INGEST_ENTITIES).map((spec) => spec.role), RECORDS_ROLE];
 
-// Tokens made before roles existed have no role stored. Their principal maps to one here, so no data changes and no
-// token is reissued. A stored role (including "" for a revoked principal) always wins over this map.
-const LEGACY_ROLES = { Cato: "task-writer", Archer: "investments-feed" };
-
-export function principalRole(row) {
-  if (row.role != null) return String(row.role);
-  return LEGACY_ROLES[String(row.name)] || "";
-}
-
-export function tokenDigest(token) {
-  return createHash("sha256").update(String(token), "utf8").digest("hex");
-}
-
-export function hashesEqual(left, right) {
-  const a = Buffer.from(String(left), "utf8");
-  const b = Buffer.from(String(right), "utf8");
-  if (a.length !== b.length) {
-    timingSafeEqual(Buffer.from(DUMMY_HASH), Buffer.from(DUMMY_HASH));
-    return false;
-  }
-  return timingSafeEqual(a, b);
-}
+export { hashesEqual, principalRole, tokenDigest } from "./bot-auth.mjs";
 
 export function withIngestHeaders(response, result) {
   if (result && Number.isInteger(result.retryAfter) && result.retryAfter > 0) {
@@ -96,18 +83,6 @@ export function taskIngestFields(body) {
   return [...new Set(fields)].sort();
 }
 
-function utcStamp(now) {
-  return new Date(now).toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-export function bearer(headers) {
-  const trimmed = String(headers.get("authorization") || "").trim();
-  if (!/^Bearer\s+\S+$/i.test(trimmed)) return "";
-  const token = trimmed.slice(trimmed.indexOf(" ") + 1).trim();
-  if (!token || token.length > 500) return "";
-  return token;
-}
-
 function idempotencyKey(headers) {
   const value = headers.get("idempotency-key");
   if (value == null) return "";
@@ -122,64 +97,8 @@ function allowed(entity, principal) {
   return Boolean(spec) && Boolean(principal.role) && principal.role === spec.role;
 }
 
-function retryAfterSeconds(now, windowMs) {
-  const remain = windowMs - (now % windowMs);
-  return Math.max(1, Math.ceil(remain / 1000));
-}
-
-export async function openClient(env) {
-  const { url, authToken } = readLibsqlConfig(env);
-  if (!url) return null;
-  try {
-    return createClient({ url, ...(authToken ? { authToken } : {}) });
-  } catch {
-    return null;
-  }
-}
-
-export async function authenticate(client, headers) {
-  const presented = bearer(headers);
-  if (!presented) return null;
-  const digest = tokenDigest(presented);
-  const found = await client.execute({
-    sql: `SELECT p.id, p.name, p.kind, p.owner_name, p.token_sha256, r.role, r.display_name
-          FROM principals p LEFT JOIN principal_roles r ON r.principal_id = p.id
-          WHERE p.token_sha256 = ?`,
-    args: [digest],
-  });
-  const row = found.rows[0];
-  const stored = row ? String(row.token_sha256) : DUMMY_HASH;
-  const matches = hashesEqual(digest, stored);
-  if (!row || !matches) return null;
-  return {
-    id: String(row.id),
-    name: String(row.name),
-    kind: String(row.kind),
-    ownerName: row.owner_name == null ? "" : String(row.owner_name),
-    role: principalRole(row),
-    displayName: row.display_name ? String(row.display_name) : String(row.name),
-  };
-}
-
-export async function hitRate(client, principalId, now, limit, windowMs) {
-  const windowStart = now - (now % windowMs);
-  const result = await client.execute({
-    sql: `INSERT INTO ingest_rate (principal_id, window_start, hits)
-          VALUES (?, ?, 1)
-          ON CONFLICT(principal_id, window_start) DO UPDATE SET hits = hits + 1
-          RETURNING hits`,
-    args: [principalId, windowStart],
-  });
-  let hits = Number(result.rows[0] && result.rows[0].hits);
-  if (!Number.isInteger(hits)) {
-    const again = await client.execute({
-      sql: "SELECT hits FROM ingest_rate WHERE principal_id = ? AND window_start = ?",
-      args: [principalId, windowStart],
-    });
-    hits = Number(again.rows[0] && again.rows[0].hits);
-  }
-  if (hits > limit) return { limited: true, retryAfter: retryAfterSeconds(now, windowMs) };
-  return { limited: false };
+async function authenticate(client, headers) {
+  return findPrincipal(client, bearerToken(headers));
 }
 
 async function releaseClaim(client, principalId, entity, key) {
@@ -233,20 +152,7 @@ async function remember(client, principal, entity, key, created, now) {
     throw new Error("unavailable");
   }
   const taskId = created.body && created.body.id ? String(created.body.id) : "";
-  await client.execute({
-    sql: `INSERT INTO bot_activity (
-            id, notion_id, migrated_on, last_modified_by, last_modified_at,
-            bot_name, action, occurred_at, detail
-          ) VALUES (?, NULL, NULL, ?, ?, ?, 'ingest', ?, ?)`,
-    args: [
-      globalThis.crypto.randomUUID(),
-      principal.name,
-      utcStamp(now),
-      principal.name,
-      utcStamp(now),
-      taskId ? `${entity}:${taskId}` : entity,
-    ],
-  });
+  await recordBotActivity(client, principal.name, "ingest", taskId ? `${entity}:${taskId}` : entity, now);
 }
 
 function parsePayload(rawBody) {
@@ -357,7 +263,7 @@ export async function handleIngest(input = {}) {
     return { status: 503, body: { detail: "unavailable" } };
   }
   if (input.entity === "tasks" && areas.tasks !== "sqlite") return { status: 503, body: { detail: "ingest not enabled" } };
-  const opened = input.client ? null : await openClient(env);
+  const opened = input.client ? null : await openBotClient(env);
   const client = input.client || opened;
   if (!client) return { status: 503, body: { detail: "unavailable" } };
   try {

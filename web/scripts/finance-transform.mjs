@@ -48,13 +48,14 @@ export function transformFinanceSnapshot(snapshot) {
       ...(Array.isArray(snapshot.setAsides) ? { setAsides: snapshot.setAsides } : {}),
       ...(snapshot.debtTerms && typeof snapshot.debtTerms === "object" && !Array.isArray(snapshot.debtTerms) ? { debtTerms: snapshot.debtTerms } : {}),
       ...(snapshot.investments && typeof snapshot.investments === "object" && !Array.isArray(snapshot.investments) ? { investments: snapshot.investments } : {}),
+      ...(Array.isArray(snapshot.balances) ? { balances: snapshot.balances } : {}),
     },
   };
 }
 
 export function formatTransformReport(rows) {
   const bundle = rows.bundle;
-  return `transactions ${bundle.transactions.length}\naccounts ${bundle.accounts.length}\nbills ${bundle.bills.length}\ngoals ${bundle.goals.length}\n`;
+  return `transactions ${bundle.transactions.length}\naccounts ${bundle.accounts.length}\nbills ${bundle.bills.length}\ngoals ${bundle.goals.length}\n${Array.isArray(bundle.balances) ? `balance days ${bundle.balances.length}\n` : ""}`;
 }
 
 export async function runTransform(argv, io = {}) {
