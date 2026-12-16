@@ -18,6 +18,8 @@ import { ManageLists, Swatch, TaskListMenu, listAccent, type TaskList } from "..
 import { detroitCalendarDate } from "../../lib/detroit-date.mjs";
 import { nextPaletteColor, resolveTaskList } from "../../lib/list-display.mjs";
 import { Wordmark } from "../../components/Brand";
+import { SwipeRow, UndoNote } from "../../components/SwipeRow";
+import { useSwipeDelete } from "../../lib/use-swipe-delete";
 
 const CACHE_KEY = "joehub.tasks.unfinished";
 
@@ -178,7 +180,7 @@ export default function TasksPage() {
   const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(search, useOverlayHolds());
   const [mode, setMode] = useState<"loading" | "ready" | "error">("loading");
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [allTasks, setTasks] = useState<Task[]>([]);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [offline, setOffline] = useState(false);
   const [link, setLink] = useState<"live" | "offline" | "reconnecting" | "back">("live");
@@ -214,6 +216,26 @@ export default function TasksPage() {
   const actingRef = useRef(false);
   const idemRef = useRef("");
   const loadGen = useRef(0);
+  // TJ: a swipe-deleted task is hidden at once and its DELETE waits for the Undo window. Every list below reads `tasks`, which never includes it.
+  const swipe = useSwipeDelete({
+    failMessage: "Couldn't delete this task. It is still here.",
+    send: async (id) => {
+      // Discard any read already in flight, so it can't bring the task back.
+      loadGen.current += 1;
+      try {
+        const response = await fetch(`/api/tasks/${id}`, { method: "DELETE", keepalive: true });
+        return response.ok || response.status === 404;
+      } catch {
+        return false;
+      }
+    },
+    onDeleted: (id) => {
+      setTasks((current) => current.filter((task) => task.id !== id));
+      const snap = readCache();
+      if (snap) writeCache(snap.tasks.filter((task) => task.id !== id), Date.now());
+    },
+  });
+  const tasks = useMemo(() => (swipe.hidden.length ? allTasks.filter((task) => !swipe.hidden.includes(task.id)) : allTasks), [allTasks, swipe.hidden]);
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const queryRef = useRef("");
@@ -805,8 +827,13 @@ export default function TasksPage() {
     const created = createdLabel(task.createdAt);
     const selected = overlayOn && wide && task.id === selectedId;
     return (
-      <li
+      <SwipeRow
         key={task.id}
+        disabled={offline || mode !== "ready"}
+        onDelete={() => {
+          if (selectedId === task.id) setSelectedId("");
+          swipe.begin(task.id);
+        }}
         aria-current={selected ? "true" : undefined}
         data-selected={selected ? "true" : undefined}
         className="card flex min-w-0 items-start gap-1 p-2"
@@ -855,7 +882,7 @@ export default function TasksPage() {
             </button>
           ) : null}
         </div>
-      </li>
+      </SwipeRow>
     );
   }
 
@@ -1454,6 +1481,7 @@ export default function TasksPage() {
           </div>
         </div>
       ) : null}
+      <UndoNote swipe={swipe} noun="Task" wide={wide} />
     </div>
   );
 }
