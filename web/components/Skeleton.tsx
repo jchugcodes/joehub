@@ -61,15 +61,23 @@ export function OverviewSkeleton() {
         <Line size="body" className="mt-2">
           <TextLine height={13} width={140} />
         </Line>
-        <Block height={104} radius={12} className="mt-2 block" />
-        <div className="mt-2 flex h-11 items-center justify-center gap-[38px]">
+        <Block height={160} radius={12} className="mt-4 block lg:hidden" />
+        <Block height={200} radius={12} className="mt-4 hidden lg:block" />
+        <div className="mt-1.5 flex justify-between">
+          <TextLine height={10} width={40} />
+          <TextLine height={10} width={40} />
+        </div>
+        <Block height={44} radius={22} className="mt-3 block" />
+        <div className="mt-1 flex h-11 items-center justify-center gap-[26px]">
           {Array.from({ length: 5 }, (_, index) => (
             <Block key={index} height={6} width={6} radius={3} />
           ))}
         </div>
-        <Block height={44} radius={22} className="mt-1 block" />
       </div>
-      <ul className="mt-6 border-t border-line" data-skeleton-rows="5">
+      <Line size="meta" className="mt-8">
+        <TextLine height={10} width={72} />
+      </Line>
+      <ul className="mt-1 border-t border-line" data-skeleton-rows="5">
         {Array.from({ length: 5 }, (_, index) => (
           <li key={index} className="flex min-h-[64px] items-center gap-3 border-b border-line py-3">
             <span className="min-w-0 flex-1">

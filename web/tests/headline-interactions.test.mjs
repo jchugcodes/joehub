@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
-import { pointerClick, pressLabel } from "./support/pointer.mjs";
+import { pointerClick } from "./support/pointer.mjs";
 import { pinAsOfScript } from "./support/as-of.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -174,25 +174,29 @@ test("the Overview headline swipes, remembers its card, and scrubs without swipi
     await reloadPage(send);
     await waitFor(send, `document.querySelector("[data-headline='spent']") && ${SCROLLER} && Math.abs(${SCROLLER}.scrollLeft - 3 * ${SCROLLER}.clientWidth) < 2 ? 'yes' : ''`, "remembered spent");
 
-    // Scrub the spending chart on 1M (daily points): the number reads a past day, then returns on release.
-    await pressLabel(send, evalPage, "1M");
-    await waitFor(send, "document.querySelector(\"[data-card='spent'] [data-chart='1M'][data-settled='true']\") ? 'yes' : ''", "1M spent");
+    // Spent and income have no period pills: they always draw this month against last month, with a key instead.
+    await waitFor(send, "document.querySelector(\"[data-card='spent'] [data-chart='month'][data-settled='true']\") ? 'yes' : ''", "spent chart");
+    assert.equal(await evalPage(send, "document.querySelector('[data-under-chart]').getAttribute('data-under-chart')"), "legend");
+    assert.equal(await evalPage(send, "document.querySelector('[aria-label=\"Chart period\"]') ? 'yes' : 'no'"), "no");
+    assert.equal(await evalPage(send, `${CARD("spent")}.querySelector('[data-compare-line]') ? 'yes' : 'no'`), "yes");
     // The change line names its comparison: this month so far against last month (spent and income are flows).
     assert.match(String(await evalPage(send, `${CARD("spent")}.querySelector('[data-change-label]')?.innerText || ''`)), /^vs\. [A-Z][a-z]{2} \d{1,2}–\d{1,2}$/);
     const resting = String(await evalPage(send, `${CARD("spent")}.querySelector('[data-value]').innerText`));
     const points = String(await evalPage(send, `${CARD("spent")}.querySelector('[data-chart]').getAttribute('data-points')`)).split(",").map(Number);
+    const xs = String(await evalPage(send, `${CARD("spent")}.querySelector('[data-chart]').getAttribute('data-xs')`)).split(",").map(Number);
     const box = await chartBox(send, "spent");
     const scrollBefore = Number(await evalPage(send, `${SCROLLER}.scrollLeft`));
     const y = box.top + box.height / 2;
-    const atIndex = (index) => box.left + (index / (points.length - 1)) * box.width;
-    // Day 5 of the 30 is in October, before November's spending: a different figure from today's.
+    const atIndex = (index) => box.left + xs[index] * box.width;
+    // Nov 5, early in the month: a different figure from today's.
     await touch(send, "touchStart", atIndex(8), y);
     for (const index of [7, 6, 5, 4]) await touch(send, "touchMove", atIndex(index), y);
     await waitFor(send, `${CARD("spent")}.getAttribute('data-scrub') === '${points[4]}' ? 'yes' : ''`, "scrubbed value");
     const scrubbed = String(await evalPage(send, `${CARD("spent")}.querySelector('[data-value]').innerText`));
     assert.notEqual(scrubbed, resting);
     assert.ok(scrubbed.startsWith(`$${Math.trunc(points[4] / 100).toLocaleString("en-US")}`), scrubbed);
-    assert.match(String(await evalPage(send, `${CARD("spent")}.querySelector('[data-scrub-label]').innerText`)), /^[A-Z][a-z]{2} \d{1,2}$/);
+    // The date, then last month's figure on the same day.
+    assert.match(String(await evalPage(send, `${CARD("spent")}.querySelector('[data-scrub-label]').innerText`)), /^[A-Z][a-z]{2} \d{1,2}( · [A-Z][a-z]{2} \$[\d,]+)?$/);
     assert.equal(await evalPage(send, `${CARD("spent")}.querySelector('[data-marker]').style.display`), "");
     // Dragging across the chart never moves the carousel.
     assert.equal(Number(await evalPage(send, `${SCROLLER}.scrollLeft`)), scrollBefore);

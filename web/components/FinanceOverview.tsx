@@ -589,7 +589,9 @@ export function FinanceOverview() {
             {sectionHold ? (
               <MonthSkeleton />
             ) : (
-              <ul className="mt-6 border-t border-line" aria-label="This month at a glance">
+              <>
+              <h2 className="mt-8 text-meta font-medium text-muted" data-overview-section="month">This month</h2>
+              <ul className="mt-1 border-t border-line" aria-label="This month at a glance">
                 <Row
                   name="month"
                   label="Spent this month"
@@ -633,6 +635,15 @@ export function FinanceOverview() {
                   />
                 ) : null}
                 <Row
+                  name="transactions"
+                  label="Transactions"
+                  note={overview.empty ? "None this week" : `${txnCount} this week`}
+                  href={`/finance/transactions${weekQuery.toString() ? `?${weekQuery.toString()}` : ""}`}
+                />
+              </ul>
+              <h2 className="mt-8 text-meta font-medium text-muted" data-overview-section="ahead">Ahead</h2>
+              <ul className="mt-1 border-t border-line" aria-label="What is ahead">
+                <Row
                   name="bills"
                   late={billsLate}
                   label="Bills"
@@ -662,13 +673,8 @@ export function FinanceOverview() {
                   onOpen={() => setPanel("setaside")}
                   open={openPanel === "setaside"}
                 />
-                <Row
-                  name="transactions"
-                  label="Transactions"
-                  note={overview.empty ? "None this week" : `${txnCount} this week`}
-                  href={`/finance/transactions${weekQuery.toString() ? `?${weekQuery.toString()}` : ""}`}
-                />
               </ul>
+              </>
             )}
           </div>
           {wide ? panelNode(true) : null}

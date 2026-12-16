@@ -262,38 +262,34 @@ function monthToDate(days, date) {
 }
 
 /**
- * Spent this month or income this month, as a series. The value on a day is that month's total up to that day,
- * the same figure the card shows today. 1W and 1M are daily; YTD, 1Y and All are one point per month (a past
- * month's full total, then this month so far). Nothing before the first recorded transaction is drawn.
+ * Spent this month or income this month, as a series (FP). The value on a day is that month's total up to that
+ * day, the same figure the card shows today. The line is always this month, daily from the 1st (or the first
+ * record) through today, and `compare` is last month's running total for every day of last month, drawn faintly
+ * behind it, when last month has recorded transactions. The period pills don't apply to flows: `range` is
+ * accepted and ignored. Nothing before the first recorded transaction is drawn.
  * The change line compares this month so far with last month through the same day, when last month is recorded.
  */
 export function flowSeries(txns, metric, today, range, categories) {
+  void range;
   const { days, first, months } = dailyAmounts(txns, metric, categories);
   const valueCents = monthToDate(days, today);
   const current = today.slice(0, 7);
-  // A month with no recorded transactions is a gap, never a recorded $0. This month is always in: it is the number.
-  const recorded = (key) => key === current || months.has(key);
   let points = [];
   if (first && first <= today) {
-    if (range === "1W" || range === "1M") {
-      let day = rangeStart(today, range);
-      if (day < first) day = first;
-      for (; day <= today; day = addDays(day, 1)) {
-        if (recorded(day.slice(0, 7))) points.push({ date: day, cents: monthToDate(days, day), label: shortDay(day) });
-      }
-    } else {
-      let key = range === "All" ? first.slice(0, 7) : rangeStart(today, range).slice(0, 7);
-      if (key < first.slice(0, 7)) key = first.slice(0, 7);
-      for (; key <= current; key = nextMonthKey(key)) {
-        if (!recorded(key)) continue;
-        const end = key === current ? today : monthEnd(key);
-        points.push({ date: end, cents: sumBetween(days, `${key}-01`, end), label: monthLabel(key, today) });
-      }
-    }
+    let day = `${current}-01`;
+    if (day < first) day = first;
+    for (; day <= today; day = addDays(day, 1)) points.push({ date: day, cents: monthToDate(days, day), label: shortDay(day) });
   }
+  const lastKey = previousMonthKey(current);
+  let compare = [];
+  if (first && months.has(lastKey)) {
+    let day = `${lastKey}-01`;
+    if (day < first) day = first;
+    for (const end = monthEnd(lastKey); day <= end; day = addDays(day, 1)) compare.push({ date: day, cents: monthToDate(days, day), label: shortDay(day) });
+  }
+  if (compare.length < 2) compare = [];
   if (points.length < 2) points = [];
   // Last month through the same day (capped at its last day), only when last month has recorded transactions.
-  const lastKey = previousMonthKey(current);
   const lastStart = `${lastKey}-01`;
   let change = null;
   if (months.has(lastKey)) {
@@ -316,12 +312,7 @@ export function flowSeries(txns, metric, today, range, categories) {
       };
     }
   }
-  return { valueCents, points, change, historyStart: first || today, history: points.length >= 2 };
-}
-
-function nextMonthKey(key) {
-  const [year, month] = key.split("-").map(Number);
-  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  return { valueCents, points, compare, change, historyStart: first || today, history: points.length >= 2 };
 }
 
 /**
@@ -338,7 +329,7 @@ export function headlineMetrics({ txns, now, range, categories, accounts, histor
   for (const { key, label } of HEADLINE_METRICS) {
     if (key === "spent" || key === "income") {
       const flow = flowSeries(txns, key, today, chosen, categories);
-      cards.push({ key, label, valueCents: flow.valueCents, source: "transactions", points: flow.points, change: flow.change, historyStart: flow.historyStart, history: flow.history });
+      cards.push({ key, label, valueCents: flow.valueCents, source: "transactions", points: flow.points, compare: flow.compare, change: flow.change, historyStart: flow.historyStart, history: flow.history });
       continue;
     }
     const value = key === "netWorth" ? (totals ? totals.netWorthCents : netWorthCents ?? null) : totals ? totals[FIELD[key]] : null;
@@ -389,4 +380,53 @@ export function toneClass(tone) {
   if (tone === "good") return "text-gain";
   if (tone === "bad") return "text-warn";
   return "text-muted";
+}
+
+/**
+ * The period pills worth showing (FP). A period that starts on or before the first recorded day draws exactly
+ * what All draws, so it is left out; All always stays. With no history yet, every period is listed.
+ */
+export function visibleRanges(today, historyStart) {
+  const ranges = ["1W", "1M", "YTD", "1Y"];
+  if (!historyStart || !YMD.test(String(historyStart)) || !YMD.test(String(today))) return [...ranges, "All"];
+  return [...ranges.filter((range) => rangeStart(today, range) > historyStart), "All"];
+}
+
+/** The pill to mark: the chosen period, or All when the chosen one is hidden because it shows the same line. */
+export function shownRange(range, visible) {
+  return visible.includes(range) ? range : "All";
+}
+
+/** Days in the month of a YYYY-MM-DD date. */
+export function daysInMonth(ymd) {
+  const [year, month] = String(ymd).slice(0, 7).split("-").map(Number);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function dayNumber(ymd) {
+  const [year, month, day] = String(ymd).split("-").map(Number);
+  return Date.UTC(year, month - 1, day) / 86_400_000;
+}
+
+/**
+ * Where each point sits across the chart, 0 to 1 (FP). Balance lines are spaced by real dates, first point to
+ * last, so a missing day is a gap in time rather than a squeezed line. Flow lines (and their comparison) sit on
+ * the day of the month, across the longer of the two months, so Dec 9 sits over Nov 9 and the line stops at today.
+ * Points without dates (the preview curve) are spaced evenly.
+ * @param {Array<{ date: string | null }>} points
+ * @param {{ flow?: boolean, compare?: Array<{ date: string | null }> }} [options]
+ * @returns {number[]}
+ */
+export function chartXs(points, { flow = false, compare = [] } = {}) {
+  const list = Array.isArray(points) ? points : [];
+  if (!list.length) return [];
+  if (list.length === 1) return [flow ? 0 : 1];
+  if (list.some((point) => !point.date || !YMD.test(point.date))) return list.map((_, index) => index / (list.length - 1));
+  if (flow) {
+    const span = Math.max(daysInMonth(list[0].date), compare.length && compare[0].date ? daysInMonth(compare[0].date) : 0) - 1 || 1;
+    return list.map((point) => (Number(point.date.slice(8)) - 1) / span);
+  }
+  const start = dayNumber(list[0].date);
+  const span = dayNumber(list[list.length - 1].date) - start || 1;
+  return list.map((point) => (dayNumber(point.date) - start) / span);
 }
