@@ -198,9 +198,9 @@ test("caps: a sheet over Spending's week whose total reconciles, with balanced s
     })()`));
     assert.deepEqual(lead, { total: "39000", shown: "39000", head: "39000", line: "plain", title: "Weekly caps" });
     const text = String(await evalPage(send, sheetText));
-    assert.match(text, /Each week \$390 6 buckets · move money between them/);
-    // One row per envelope bucket, the same order as the old page; no color marks; fields are 16px and 44px tall.
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-cap]')].map((el) => el.getAttribute('data-cap')).join(',')"), "dining-out,groceries,transport,subscriptions,shopping,utilities");
+    assert.match(text, /Each week \$390 10 buckets · move money between them/);
+    // One row per envelope bucket in the old order, then each shown bucket without a cap; no color marks; fields are 16px and 44px tall.
+    assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-cap]')].map((el) => el.getAttribute('data-cap')).join(',')"), "dining-out,groceries,transport,subscriptions,shopping,utilities,health-fitness,fun,school,other");
     assert.equal(await evalPage(send, "document.querySelector(\"[data-caps='sheet'] [data-category], [data-caps='sheet'] svg\") ? 'yes' : 'no'"), "no");
     const field = JSON.parse(await evalPage(send, "(() => { const el = document.getElementById('cap-dining-out'); const box = el.getBoundingClientRect(); return JSON.stringify({ font: parseFloat(getComputedStyle(el).fontSize), h: box.height, mode: el.getAttribute('inputmode'), value: el.value, util: document.getElementById('cap-utilities').value }); })()"));
     assert.ok(field.font >= 16 && field.h >= 44, JSON.stringify(field));
@@ -221,7 +221,7 @@ test("caps: a sheet over Spending's week whose total reconciles, with balanced s
     await waitFor(send, "document.querySelector(\"[data-caps='sheet'] [role='alert']\")?.innerText.includes('Can’t be negative.') && document.getElementById('cap-transport').getAttribute('aria-invalid') === 'true' ? 'yes' : ''", "negative named");
     assert.equal(await evalPage(send, setField("cap-transport", "60")), "60");
     assert.equal(await evalPage(send, setField("cap-shopping", "85")), "85");
-    await waitFor(send, `${sheetText}.includes('6 buckets · move money between them') ? 'yes' : ''`, "balanced again");
+    await waitFor(send, `${sheetText}.includes('10 buckets · move money between them') ? 'yes' : ''`, "balanced again");
 
     // A balanced move saves, closes the sheet, and the week shows the new caps with the same total.
     await pressLabel(send, evalPage, "Save");
@@ -272,7 +272,7 @@ test("caps: a sheet over Spending's week whose total reconciles, with balanced s
     await waitFor(send, `${capsSettled} === 'yes' && document.querySelector('[data-cap="groceries"]')?.innerText.includes('Hidden') ? 'yes' : ''`, "caps with hidden");
     const hidden = JSON.parse(await evalPage(send, "(() => { const total = document.querySelector('[data-caps-total]'); return JSON.stringify({ total: total.getAttribute('data-caps-total'), shown: total.getAttribute('data-caps-shown'), head: document.querySelector('[data-headline-spending=\"week\"]')?.getAttribute('data-week-caps') }); })()"));
     assert.deepEqual(hidden, { total: "39000", shown: "27000", head: "27000" });
-    assert.match(String(await evalPage(send, sheetText)), /6 buckets · \$120 in hidden buckets/);
+    assert.match(String(await evalPage(send, sheetText)), /10 buckets · \$120 in hidden buckets/);
     await pressLabel(send, evalPage, "Cancel");
     await waitFor(send, capsClosed, "closed with hidden");
 

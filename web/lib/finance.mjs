@@ -1126,38 +1126,48 @@ export function resolvedMonthlyCents(category) {
 
 export const ENVELOPE_CENTS = envelopeTotal();
 
-function envelopeSlugs(current, categories) {
-  const slugs = new Set(Object.keys(current || {}));
-  return categories.filter((category) => slugs.has(category.slug)).sort((left, right) => left.sort - right.sort);
+function hasCapIn(current, slug) {
+  return Boolean(current) && Object.prototype.hasOwnProperty.call(current, slug) && Number.isInteger(current[slug]);
 }
 
+/**
+ * The weekly caps are one envelope: moving money between buckets keeps the total. The envelope is the listed
+ * buckets that hold a cap (hidden ones included, so a hidden bucket keeps its cap); every one must be sent.
+ * A shown bucket outside it, such as one added later, may be sent too, and joins it with any cap above $0.
+ * Only listed buckets count toward the total, so a stale slug (a removed bucket) never skews it and is dropped.
+ */
 export function parseCaps(input, current = defaultCaps(), categories = CATEGORIES) {
-  const listed = envelopeSlugs(current, categories);
-  const first = listed[0] || categories[0];
+  const all = pageCategories(categories, { includeHidden: true });
+  const listed = all.filter((category) => hasCapIn(current, category.slug));
+  const extra = all.filter((category) => !hasCapIn(current, category.slug) && category.hidden !== true);
+  const first = listed[0] || extra[0] || categories[0];
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return { ok: false, field: first.slug, detail: "Enter an amount." };
   }
   const caps = {};
-  for (const category of listed) {
+  for (const category of [...listed, ...extra]) {
+    const inEnvelope = hasCapIn(current, category.slug);
     if (!Object.prototype.hasOwnProperty.call(input, category.slug)) {
+      if (!inEnvelope) continue;
       return { ok: false, field: category.slug, detail: "Enter an amount." };
     }
     const raw = input[category.slug];
     if (raw === "" || raw == null) {
-      caps[category.slug] = 0;
+      if (inEnvelope) caps[category.slug] = 0;
       continue;
     }
     if (typeof raw !== "number" || !Number.isInteger(raw)) {
       return { ok: false, field: category.slug, detail: "Enter an amount." };
     }
     if (raw < 0) return { ok: false, field: category.slug, detail: "Can’t be negative." };
-    caps[category.slug] = raw;
+    if (inEnvelope || raw > 0) caps[category.slug] = raw;
   }
   const total = Object.values(caps).reduce((sum, value) => sum + value, 0);
-  const target = Object.values(current).reduce((sum, value) => sum + value, 0);
+  const target = listed.reduce((sum, category) => sum + current[category.slug], 0);
   if (total !== target) {
-    const increased = listed.find((item) => caps[item.slug] > (current[item.slug] || 0));
-    const changed = listed.find((item) => caps[item.slug] !== (current[item.slug] || 0));
+    const placed = [...listed, ...extra];
+    const increased = placed.find((item) => (caps[item.slug] || 0) > (current[item.slug] || 0));
+    const changed = placed.find((item) => (caps[item.slug] || 0) !== (current[item.slug] || 0));
     return { ok: false, field: (increased || changed || first).slug, detail: `That total has to stay ${money(target)}.` };
   }
   return { ok: true, caps };
@@ -2964,7 +2974,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   store.financeCaps = async () => ({ caps: { ...caps }, envelopeCents: ENVELOPE_CENTS });
   store.financeSaveCaps = async (body, key) => {
     if (key && idem.has(key)) return idem.get(key);
-    const parsed = parseCaps(body && body.caps, caps);
+    const parsed = parseCaps(body && body.caps, caps, categoryRows);
     if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
     caps = parsed.caps;
     const result = { status: 200, body: { caps: { ...caps }, envelopeCents: ENVELOPE_CENTS } };

@@ -316,3 +316,42 @@ test("bucket routes match on sqlite and do not touch redis", async () => {
     client.close();
   }
 });
+
+async function newBucketCapSequence(store) {
+  const added = await store.financeCreateCategory({ name: "Sample Pets" }, "caps-new-bucket");
+  const slug = added.body.bucket.slug;
+  const before = await store.financeBuckets(NOW);
+  const caps = Object.fromEntries(before.buckets.filter((item) => item.weeklyCapCents != null).map((item) => [item.slug, item.weeklyCapCents]));
+  const saved = await store.financeSaveCaps({ caps: { ...caps, shopping: caps.shopping - 2500, [slug]: 2500 } }, "caps-new-bucket-save");
+  const buckets = await store.financeBuckets(NOW);
+  const week = await store.financeCategories(NOW, "week");
+  const overview = await store.financeOverview(NOW, "", "");
+  return { slug, total: Object.values(caps).reduce((sum, cents) => sum + cents, 0), saved, buckets, week, overview };
+}
+
+test("a bucket added later can get a weekly cap that survives a reload and counts in totals on every store", async () => {
+  const fake = await startFakeUpstash();
+  const client = createClient({ url: ":memory:" });
+  await migrateLibsql({ client, url: ":memory:", test: true });
+  const env = { NODE_ENV: "production" };
+  const upstash = createRuntime({ ...env, UPSTASH_REDIS_REST_URL: fake.url, UPSTASH_REDIS_REST_TOKEN: fake.token });
+  const sqlite = createRuntime(
+    { ...env, JOEHUB_BACKEND_FINANCE: "sqlite", JOEHUB_LIBSQL_URL: "libsql://example.turso.io" },
+    { financeClient: client },
+  );
+  try {
+    for (const store of [installMemoryFinance({}), upstash.store, sqlite.store]) {
+      const run = await newBucketCapSequence(store);
+      assert.equal(run.saved.status, 200, JSON.stringify(run.saved.body));
+      assert.equal(run.saved.body.caps[run.slug], 2500);
+      assert.equal(run.buckets.buckets.find((item) => item.slug === run.slug)?.weeklyCapCents, 2500);
+      assert.equal(run.week.categories.find((item) => item.slug === run.slug)?.capCents, 2500);
+      assert.equal(run.week.budgetCents, run.total);
+      const weekCaps = run.overview.caps || run.overview.body?.caps;
+      assert.equal(weekCaps.find((item) => item.slug === run.slug)?.capCents, 2500);
+    }
+  } finally {
+    fake.stop();
+    client.close();
+  }
+});

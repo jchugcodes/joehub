@@ -7,7 +7,9 @@
  * buckets that are shown; a hidden bucket keeps its cap, so the line names the part held by hidden buckets.
  *
  * The rows are every bucket in the envelope (the buckets API's weeklyCapCents is a number), hidden ones
- * included, so a save always sends every cap the server expects. A bucket added later has no cap.
+ * included, so a save always sends every cap the server expects, plus every shown bucket outside it (such as
+ * one added later), whose field starts blank and joins the envelope once it holds money moved from the others.
+ * The buckets API lists only live buckets, so a stale slug in the stored caps never counts here or on the server.
  */
 import { money } from "./finance.mjs";
 
@@ -16,9 +18,11 @@ function capOf(bucket) {
 }
 
 export function capsView(buckets) {
-  const rows = (Array.isArray(buckets) ? buckets : []).filter((bucket) => bucket && typeof bucket.slug === "string" && capOf(bucket) != null);
-  const totalCents = rows.reduce((sum, bucket) => sum + capOf(bucket), 0);
-  const hiddenCents = rows.reduce((sum, bucket) => sum + (bucket.hidden ? capOf(bucket) : 0), 0);
+  const rows = (Array.isArray(buckets) ? buckets : []).filter(
+    (bucket) => bucket && typeof bucket.slug === "string" && (capOf(bucket) != null || bucket.hidden !== true),
+  );
+  const totalCents = rows.reduce((sum, bucket) => sum + (capOf(bucket) ?? 0), 0);
+  const hiddenCents = rows.reduce((sum, bucket) => sum + (bucket.hidden ? capOf(bucket) ?? 0 : 0), 0);
   return { rows, totalCents, hiddenCents, shownCents: totalCents - hiddenCents, count: rows.length };
 }
 
@@ -68,4 +72,17 @@ export function capsPayload(view, fields) {
     caps[bucket.slug] = parsed.cents;
   }
   return { ok: true, caps };
+}
+
+/**
+ * After the server accepted a save, a reload that fails is not a failed save: the sheet closes as saved and the
+ * week shows its own load error with Retry, never "Couldn’t save."
+ */
+export async function reloadAfterCapsSave(reload) {
+  try {
+    await reload();
+    return { saved: true, reloaded: true };
+  } catch {
+    return { saved: true, reloaded: false };
+  }
 }
