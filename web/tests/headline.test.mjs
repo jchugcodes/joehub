@@ -239,6 +239,12 @@ test("the period pill never changes spent or income, and nothing before the firs
   assert.equal(aug.change, null);
   assert.deepEqual(aug.compare, []);
   assert.deepEqual(aug.points, [], "one recorded day is no line yet");
+  // On the 1st, this month is one point, and last month's line still draws behind it.
+  const first = flowSeries(LEDGER, "spent", "2026-11-01", "1M", CATEGORIES);
+  assert.deepEqual(first.points.map((point) => point.date), ["2026-11-01"]);
+  assert.equal(first.compare.length, 31);
+  assert.equal(first.history, true);
+  assert.equal(cardView({ key: "spent", valueCents: first.valueCents, source: "transactions", points: first.points, compare: first.compare, change: first.change, historyStart: first.historyStart }, true).chart, true);
   // Day 31 against a 30-day month compares with the whole of last month.
   assert.equal(flowSeries(LEDGER, "spent", "2026-12-31", "1M", CATEGORIES).change.versus, "Nov 1–30");
 });

@@ -288,7 +288,8 @@ export function flowSeries(txns, metric, today, range, categories) {
     for (const end = monthEnd(lastKey); day <= end; day = addDays(day, 1)) compare.push({ date: day, cents: monthToDate(days, day), label: shortDay(day) });
   }
   if (compare.length < 2) compare = [];
-  if (points.length < 2) points = [];
+  // On the 1st, this month is one point: last month's line still draws, with today's dot at its start.
+  if (points.length < 2 && !compare.length) points = [];
   // Last month through the same day (capped at its last day), only when last month has recorded transactions.
   const lastStart = `${lastKey}-01`;
   let change = null;
@@ -312,7 +313,7 @@ export function flowSeries(txns, metric, today, range, categories) {
       };
     }
   }
-  return { valueCents, points, compare, change, historyStart: first || today, history: points.length >= 2 };
+  return { valueCents, points, compare, change, historyStart: first || today, history: points.length >= 2 || (points.length > 0 && compare.length >= 2) };
 }
 
 /**
@@ -369,7 +370,8 @@ export function historyNote(card) {
 export function cardView(card, production) {
   if (!card || card.valueCents == null) return { chart: false, change: null, note: historyNote(card) };
   const values = (card.points || []).map((point) => point.cents);
-  let chart = values.length >= 2;
+  // Spent and income also draw on the 1st: one point for today over last month's line.
+  let chart = values.length >= 2 || (values.length === 1 && (card.compare || []).length >= 2);
   if (card.source === "series") chart = chart && showNetWorthChart(production, hasNetWorthHistory(values));
   const change = card.source === "series" && !chart ? null : card.change || null;
   return { chart, change, note: chart ? "" : historyNote(card) };

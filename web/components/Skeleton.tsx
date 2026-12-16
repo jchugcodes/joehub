@@ -77,22 +77,31 @@ export function OverviewSkeleton() {
       <Line size="meta" className="mt-8">
         <TextLine height={10} width={72} />
       </Line>
-      <ul className="mt-1 border-t border-line" data-skeleton-rows="5">
-        {Array.from({ length: 5 }, (_, index) => (
-          <li key={index} className="flex min-h-[64px] items-center gap-3 border-b border-line py-3">
-            <span className="min-w-0 flex-1">
-              <Line size="body">
-                <TextLine height={13} width="42%" />
-                {index < 4 ? <TextLine height={13} width={72} /> : null}
-              </Line>
-              <Line size="meta" className="mt-0.5">
-                <TextLine height={10} width="30%" />
-              </Line>
-            </span>
-            <span aria-hidden="true" className="h-4 w-4 shrink-0" />
-          </li>
-        ))}
-      </ul>
+      {[4, 3].map((rows, group) => (
+        <div key={group}>
+          {group ? (
+            <Line size="meta" className="mt-8">
+              <TextLine height={10} width={48} />
+            </Line>
+          ) : null}
+          <ul className="mt-1 border-t border-line" data-skeleton-rows={rows}>
+            {Array.from({ length: rows }, (_, index) => (
+              <li key={index} className="flex min-h-[64px] items-center gap-3 border-b border-line py-3">
+                <span className="min-w-0 flex-1">
+                  <Line size="body">
+                    <TextLine height={13} width="42%" />
+                    {group === 0 && index === 3 ? null : <TextLine height={13} width={72} />}
+                  </Line>
+                  <Line size="meta" className="mt-0.5">
+                    <TextLine height={10} width="30%" />
+                  </Line>
+                </span>
+                <span aria-hidden="true" className="h-4 w-4 shrink-0" />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }

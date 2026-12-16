@@ -149,12 +149,13 @@ test("cached data is ready immediately and never shows a skeleton", (t) => {
   assert.equal(skeleton, false);
 });
 
-test("new page skeletons stay behind the flag, honor xd holds, and overview has five rows", () => {
+test("new page skeletons stay behind the flag, honor xd holds, and overview has its two row groups", () => {
   const root = new URL("..", import.meta.url);
   const bones = readFileSync(new URL("components/Skeleton.tsx", root), "utf8");
   const overview = bones.slice(bones.indexOf("function OverviewSkeleton"), bones.indexOf("function MonthSkeleton"));
-  assert.match(overview, /data-skeleton-rows="5"/);
-  assert.match(overview, /length: 5/);
+  // FP: This month (4 rows) and Ahead (3 rows), like the page.
+  assert.match(overview, /\[4, 3\]\.map/);
+  assert.match(overview, /data-skeleton-rows=\{rows\}/);
   for (const name of ["home", "bills", "jobs", "journal", "tasks", "grocery"]) {
     assert.match(bones, new RegExp(`data-skeleton="${name}"`));
   }

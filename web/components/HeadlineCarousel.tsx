@@ -347,6 +347,7 @@ function Card({ card, index, count, range, today, active, production, href, onOp
     <span className="block">{figure}</span>
   );
 
+  const lastPoint = card.points[card.points.length - 1];
   const endX = frame.line.xs.length ? frame.line.xs[frame.line.xs.length - 1] : null;
   const endY = frame.line.ys.length ? frame.line.ys[frame.line.ys.length - 1] : null;
 
@@ -405,7 +406,7 @@ function Card({ card, index, count, range, today, active, production, href, onOp
               <ChartPaths id={gradientId} line={frame.line} compare={compare} scale={scale} stroke={stroke} baseline={baseline} />
             </svg>
             <ZeroLabel scale={scale} />
-            {endX != null && endY != null ? (
+            {endX != null && endY != null && (!lastPoint?.date || lastPoint.date === today) ? (
               <span
                 ref={endRef}
                 className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-page transition-opacity duration-quick"
@@ -587,7 +588,7 @@ export function HeadlineCarousel({
           activeCard && cardView(activeCard, production).chart ? (
             <p className="flex w-full items-center justify-center gap-5 text-meta text-muted" data-legend="true">
               <span className="flex items-center gap-2">
-                <span className="block h-0.5 w-4 rounded-full" style={{ background: "var(--ink)" }} aria-hidden="true" />
+                <span className="block h-0.5 w-4 rounded-full" style={{ background: (activeCard.change && STROKE[activeCard.change.tone]) || "var(--ink)" }} aria-hidden="true" />
                 This month
               </span>
               {activeCard.compare && activeCard.compare.length ? (
