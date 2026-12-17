@@ -6,7 +6,6 @@ import { forecastCashflow } from "./forecast.mjs";
 import { setAsideSnapshot } from "./set-asides.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
-import { productionNav } from "./live-pages.mjs";
 import {
   COOKIE_NAME,
   listDevices,
@@ -1117,14 +1116,13 @@ export function handleJobsPost(body, headers, env, store, limiter, now, ip) {
 }
 
 /**
- * LB: Joe's own journal entries. Same session gate as Tasks. Journal is a hidden area, so production answers 404
- * exactly as it hides the page; preview and local dev work. (The older GET /api/journal/entries is demo data.)
+ * LB: Joe's own journal entries. Same session gate as Tasks. Journal is live in production since Dec 17.
+ * (The older GET /api/journal/entries is demo data and stays unused.)
  */
 async function journalCall(headers, env, store, limiter, now, ip, method, run) {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;
   if (gate.result) return gate.result;
-  if (productionNav(env)) return { status: 404, body: { detail: "Not found" } };
   try {
     if (!store || typeof store[method] !== "function") return { status: 503, body: { detail: "unavailable" } };
     return await run();
