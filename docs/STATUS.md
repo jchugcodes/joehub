@@ -17,6 +17,8 @@ Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots 
 2. Proposed, needs Joe's OK because it removes code: S14, retire Upstash for area data. Make `sqlite` the only area store, drop the area paths in `store-upstash.mjs` and the per-area flags, and keep Upstash only for sessions and rate limits (or move those too). Until then an unset flag silently reads the stale Upstash copy.
 3. Feature batches, in backlog order.
 
+Dec 16 (Joe): FP Overview overhaul (taller dated chart colored by direction, pills only for periods that differ, spent and income this month vs last, rows grouped This month and Ahead) merged in #153.
+
 Open PRs #133 (swipe to delete with Undo on Tasks and Grocery) and #134 are being handled in a separate thread.
 
 ## Open issues and feedback

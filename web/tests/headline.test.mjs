@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@libsql/client";
 import { installMemoryFinance } from "../lib/finance.mjs";
-import { balanceSeries, balanceTotals, cardView, changeText, changeTone, flowSeries, historyNote, planDailyBalance, toneClass, withHeadline } from "../lib/headline.mjs";
+import { balanceSeries, balanceTotals, cardView, changeText, changeTone, chartXs, daysInMonth, flowSeries, historyNote, planDailyBalance, shownRange, toneClass, visibleRanges, withHeadline } from "../lib/headline.mjs";
 import { easingFor, MOTION } from "../lib/motion.mjs";
 import { createRuntime } from "../lib/store.mjs";
 import { createUpstashStore } from "../lib/store-upstash.mjs";
@@ -194,69 +194,105 @@ const LEDGER = [
 ];
 const CATEGORIES = [{ slug: "fun", hidden: true }];
 
-test("spent this month: month-to-date per day, resetting at the month boundary, with cents kept exact", () => {
+test("spent this month: this month's running total per day, with last month's whole month behind it, cents kept exact", () => {
   const spent = flowSeries(LEDGER, "spent", "2026-11-03", "1W", CATEGORIES);
   assert.equal(spent.valueCents, 1234 - 100, "refund nets out, transfer and hidden bucket stay out");
   assert.deepEqual(
     spent.points.map((point) => [point.date, point.cents]),
     [
-      ["2026-10-28", 2002],
-      ["2026-10-29", 2002],
-      ["2026-10-30", 2002],
-      ["2026-10-31", 2335],
       ["2026-11-01", -100],
       ["2026-11-02", 1134],
       ["2026-11-03", 1134],
     ],
   );
+  // Last month, every day of it, as its own running total.
+  assert.equal(spent.compare.length, 31);
+  assert.deepEqual(spent.compare[0], { date: "2026-10-01", cents: 2002, label: "Oct 1" });
+  assert.deepEqual(spent.compare[30], { date: "2026-10-31", cents: 2335, label: "Oct 31" });
   // Through Nov 3 vs Oct 1–3: 1134 against 2002, so spending is down, which is good.
   assert.equal(spent.change.deltaCents, 1134 - 2002);
   assert.equal(spent.change.tone, "good");
   assert.equal(spent.change.versus, "Oct 1–3");
 });
 
-test("long ranges are one point per month, and nothing before the first record is drawn", () => {
-  const spent = flowSeries(LEDGER, "spent", "2026-11-20", "YTD", CATEGORIES);
-  assert.deepEqual(
-    spent.points.map((point) => [point.label, point.cents]),
-    [
-      ["Sep", 1001],
-      ["Oct", 2335],
-      ["Nov 1–20", 1134],
-    ],
-  );
+test("the period pill never changes spent or income, and nothing before the first record is drawn", () => {
+  const ytd = flowSeries(LEDGER, "spent", "2026-11-20", "YTD", CATEGORIES);
+  for (const range of ["1W", "1M", "1Y", "All"]) assert.deepEqual(flowSeries(LEDGER, "spent", "2026-11-20", range, CATEGORIES), ytd);
+  assert.equal(ytd.points.length, 20);
+  assert.equal(ytd.points[19].cents, 1134);
   const income = flowSeries(LEDGER, "income", "2026-11-20", "All", CATEGORIES);
   assert.equal(income.valueCents, 120_001);
-  assert.deepEqual(income.points.map((point) => point.cents), [0, 100_000, 120_001]);
+  assert.equal(income.compare[13].cents, 0, "Oct 14, before October's paycheck");
+  assert.equal(income.compare[14].cents, 100_000);
   assert.equal(income.change.tone, "good");
   // Before October's paycheck (Oct 1–14), last month had no income: no percent, and up is good.
   const early = flowSeries(LEDGER, "income", "2026-11-14", "1M", CATEGORIES);
   assert.equal(early.valueCents, 0);
   assert.equal(early.change.text, "$0.00");
   assert.equal(early.change.tone, "flat");
-  // Last month has no transactions (August): no change line at all.
-  assert.equal(flowSeries(LEDGER, "spent", "2026-09-30", "1M", CATEGORIES).change, null);
+  // Records that begin on Sep 30: September's line starts there, not on Sep 1.
+  const sept = flowSeries(LEDGER, "spent", "2026-10-02", "1M", CATEGORIES);
+  assert.deepEqual(sept.compare, []);
+  assert.deepEqual(sept.points.map((point) => point.date), ["2026-10-01", "2026-10-02"]);
+  // Last month has no transactions (August): no change line and no comparison line.
+  const aug = flowSeries(LEDGER, "spent", "2026-09-30", "1M", CATEGORIES);
+  assert.equal(aug.change, null);
+  assert.deepEqual(aug.compare, []);
+  assert.deepEqual(aug.points, [], "one recorded day is no line yet");
+  // On the 1st, this month is one point, and last month's line still draws behind it.
+  const first = flowSeries(LEDGER, "spent", "2026-11-01", "1M", CATEGORIES);
+  assert.deepEqual(first.points.map((point) => point.date), ["2026-11-01"]);
+  assert.equal(first.compare.length, 31);
+  assert.equal(first.history, true);
+  assert.equal(cardView({ key: "spent", valueCents: first.valueCents, source: "transactions", points: first.points, compare: first.compare, change: first.change, historyStart: first.historyStart }, true).chart, true);
   // Day 31 against a 30-day month compares with the whole of last month.
   assert.equal(flowSeries(LEDGER, "spent", "2026-12-31", "1M", CATEGORIES).change.versus, "Nov 1–30");
 });
 
-test("months with no transactions are gaps, never a recorded $0", () => {
+test("months with no transactions draw no comparison, never a recorded $0", () => {
   const ledger = [
     { id: "g1", payee: "Sample shop", date: "2025-01-06", type: "expense", category: "shopping", amountCents: -500 },
     { id: "g2", payee: "Sample shop", date: "2026-10-04", type: "expense", category: "shopping", amountCents: -700 },
     { id: "g3", payee: "Sample shop", date: "2026-11-03", type: "expense", category: "shopping", amountCents: -900 },
   ];
-  const all = flowSeries(ledger, "spent", "2026-11-20", "All", []);
-  assert.deepEqual(all.points.map((point) => [point.label, point.cents]), [["Jan 2025", 500], ["Oct", 700], ["Nov 1–20", 900]]);
-  const ytd = flowSeries(ledger, "spent", "2026-11-20", "YTD", []);
-  assert.deepEqual(ytd.points.map((point) => point.label), ["Oct", "Nov 1–20"]);
-  assert.equal(ytd.points.some((point) => point.label === "Jul"), false);
-  // October has transactions, so the change line compares with it.
-  assert.equal(ytd.change.versus, "Oct 1–20");
-  // Only an old month and this one: Dec 2026 against an empty November shows no change line.
+  const nov = flowSeries(ledger, "spent", "2026-11-20", "All", []);
+  assert.equal(nov.compare.length, 31);
+  assert.equal(nov.change.versus, "Oct 1–20");
+  // Only an old month and this one: Dec 2026 against an empty November shows no change line and no comparison.
   const sparse = flowSeries(ledger.slice(0, 1).concat([{ id: "g4", payee: "Sample shop", date: "2026-12-02", type: "expense", category: "shopping", amountCents: -100 }]), "spent", "2026-12-05", "1M", []);
   assert.equal(sparse.change, null);
+  assert.deepEqual(sparse.compare, []);
   assert.deepEqual(sparse.points.map((point) => point.date), ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
+});
+
+test("period pills: a period that draws the same line as All is left out, and All is marked in its place", () => {
+  // History since Dec 1, today Dec 16: 1M (from Nov 17), YTD and 1Y would all draw Dec 1 onward, the same as All.
+  assert.deepEqual(visibleRanges("2026-12-16", "2026-12-01"), ["1W", "All"]);
+  // A period starting on the first recorded day is the same line too.
+  assert.deepEqual(visibleRanges("2026-12-07", "2026-12-01"), ["All"]);
+  assert.deepEqual(visibleRanges("2026-12-08", "2026-12-01"), ["1W", "All"]);
+  // A long history shows every period; no history lists them all (the pills hide with the chart).
+  assert.deepEqual(visibleRanges("2027-06-01", "2025-01-01"), ["1W", "1M", "YTD", "1Y", "All"]);
+  assert.deepEqual(visibleRanges("2026-12-16", null), ["1W", "1M", "YTD", "1Y", "All"]);
+  // Half a year of history: 1Y would start before it, so it is left out.
+  assert.deepEqual(visibleRanges("2027-01-01", "2026-06-01"), ["1W", "1M", "YTD", "All"]);
+  assert.equal(shownRange("YTD", ["1W", "All"]), "All");
+  assert.equal(shownRange("1W", ["1W", "All"]), "1W");
+});
+
+test("chart positions: balance lines by real date, flows by day of the month, undated points evenly", () => {
+  // A missing day is a gap in time, not a squeezed line.
+  assert.deepEqual(chartXs([{ date: "2026-12-01" }, { date: "2026-12-02" }, { date: "2026-12-05" }]), [0, 0.25, 1]);
+  // Across a month boundary and a year boundary.
+  assert.deepEqual(chartXs([{ date: "2026-12-31" }, { date: "2027-01-01" }, { date: "2027-01-02" }]), [0, 0.5, 1]);
+  // Flows: Dec 16 of a 31-day month sits halfway, and the line stops there.
+  assert.deepEqual(chartXs([{ date: "2026-12-01" }, { date: "2026-12-16" }], { flow: true, compare: [{ date: "2026-11-01" }] }), [0, 0.5]);
+  // Nov 30 against October (31 days): last month's day 31 is the right edge, so Nov 30 is just short of it.
+  assert.deepEqual(chartXs([{ date: "2026-11-01" }, { date: "2026-11-30" }], { flow: true, compare: [{ date: "2026-10-01" }] }), [0, 29 / 30]);
+  // February against January: the axis is 31 days wide.
+  assert.equal(chartXs([{ date: "2026-02-01" }, { date: "2026-02-28" }], { flow: true, compare: [{ date: "2026-01-01" }] })[1], 27 / 30);
+  assert.deepEqual(chartXs([{ date: null }, { date: null }, { date: null }]), [0, 0.5, 1]);
+  assert.equal(daysInMonth("2028-02-10"), 29);
 });
 
 test("the five cards: values, sources, and the History starts rule", () => {

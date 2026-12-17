@@ -522,8 +522,9 @@ test("weekly ranges on a snapshot without series do not invent a net-worth chang
     await waitFor(send, `document.querySelector("${NW}") ? 'yes' : ''`, "net worth card");
     for (const label of ["1W", "1M"]) {
       await pressLabel(send, evalPage, label);
-      // The pills reach every card; wait until the spending card has the new period.
-      await waitFor(send, `document.querySelector("[data-card='spent'] [data-chart='${label}']") ? 'yes' : ''`, label);
+      // Spent and income ignore the pills (FP): they always draw this month against last month.
+      await waitFor(send, `document.querySelector("${NW} [data-history-note]") && document.querySelector("[aria-pressed='true']")?.textContent === '${label}' ? 'yes' : ''`, label);
+      assert.ok(await evalPage(send, "document.querySelector(\"[data-card='spent'] [data-chart='month']\") ? 'yes' : ''"));
       // Weekly spending is not net worth: with no recorded history the card shows the number and a quiet note, never a line.
       assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]") ? 'yes' : 'no'`), "no");
       assert.equal(await evalPage(send, `document.querySelector("${NW} [data-change]") ? 'yes' : 'no'`), "no");

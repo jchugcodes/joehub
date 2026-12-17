@@ -220,13 +220,15 @@ test("motion animates only transform and opacity, and reduced motion turns it in
   assert.match(read("components/AppShell.tsx"), /const TAB_FADE = "transition-colors duration-quick ease-fade";/);
 });
 
-test("Overview's headline charts are drawn quietly in ink, and only the change line carries gain or warn", () => {
+test("Overview's headline line takes the change line's color: gain the good way, warn the bad way, ink otherwise (FP)", () => {
   const overview = read("components/FinanceOverview.tsx");
   const headline = read("components/HeadlineCarousel.tsx");
-  assert.match(headline, /const LINE = "var\(--ink\)";/);
+  // One map from the direction rule's tone to a stroke; anything else (neutral, flat, no change) is ink.
+  assert.match(headline, /const STROKE: Record<string, string> = \{ good: "var\(--gain\)", bad: "var\(--warn\)" \};/);
+  assert.match(headline, /const stroke = \(view\.change && STROKE\[view\.change\.tone\]\) \|\| "var\(--ink\)";/);
+  // The chart never reads the sign or the old chart roles: color comes only from the tone.
   const paths = headline.slice(headline.indexOf("function ChartPaths"), headline.indexOf("function ZeroLabel"));
-  assert.match(paths, /stroke=\{LINE\}/);
-  assert.doesNotMatch(paths, /chart-positive|chart-negative|--gain|--warn|text-gain|text-warn/);
+  assert.doesNotMatch(paths, /chart-positive|chart-negative|--gain|--warn|deltaCents/);
   // The change line takes its color from the direction rule (lib/headline.mjs toneClass), never from the sign.
   assert.match(headline, /const changeTone = view\.change \? toneClass\(view\.change\.tone\) : "text-muted";/);
   // Over plan is still the one alarm on the pace bar.
