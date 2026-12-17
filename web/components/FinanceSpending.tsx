@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { addDays, hiddenBucketsLabel, isRealYmd, money, removeBucketDetail, spendCents, weekLabel, weekStart } from "../lib/finance.mjs";
 import { showMonthBudget } from "../lib/live-pages.mjs";
 import { capField, capsDraftLine, capsPayload, capsView, reloadAfterCapsSave } from "../lib/caps-view.mjs";
@@ -18,6 +18,7 @@ import { Icon } from "./Icon";
 import { useOverlayHolds, useOverlays, useProductionNav, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
+import { useTabRecall, useTabRemember } from "../lib/use-tab-memory";
 import { LoadError, RefreshBar, SpendingSkeleton } from "./Skeleton";
 import { Wordmark } from "./Brand";
 
@@ -151,6 +152,12 @@ function hrefFor(search: URLSearchParams, patch: (next: URLSearchParams) => void
   return query ? `/finance/spending?${query}` : "/finance/spending";
 }
 
+type SpendingMemory = { snapshot: Snapshot; month: Month | null; txns: Txn[]; buckets: Bucket[] };
+
+function spendingMemoryKey(asOf: string, period: string, week: string) {
+  return `spending|${asOf}|${period}|${period === "week" ? week : ""}`;
+}
+
 export function FinanceSpending() {
   const router = useRouter();
   const search = useSearchParams();
@@ -168,9 +175,16 @@ export function FinanceSpending() {
   const hold = readSkeletonHold(search, holdsOn);
   const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(search, useOverlayHolds());
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [month, setMonth] = useState<Month | null>(null);
-  const [txns, setTxns] = useState<Txn[]>([]);
+  // XL: the last view, kept in memory, so a tab switch back shows it at once and refreshes behind it.
+  const memoryKey = spendingMemoryKey(asOf, period, weekParam);
+  const recalled = useTabRecall<SpendingMemory>(memoryKey);
+  // The key the data on screen was loaded for: a step to another week or period keeps the old figures up until
+  // the new ones land, and those must not be kept under the new key.
+  const loadedFor = useRef(recalled ? memoryKey : "");
+  const recalledKey = useRef(recalled ? memoryKey : "");
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(recalled?.snapshot ?? null);
+  const [month, setMonth] = useState<Month | null>(recalled?.month ?? null);
+  const [txns, setTxns] = useState<Txn[]>(() => recalled?.txns ?? []);
   const [failed, setFailed] = useState(false);
   const [tone, setTone] = useState("");
   const [wide, setWide] = useState(false);
@@ -192,7 +206,9 @@ export function FinanceSpending() {
   const [budgetField, setBudgetField] = useState("");
   const [budgetSaving, setBudgetSaving] = useState(false);
   const [panelTxn, setPanelTxn] = useState("");
-  const [buckets, setBuckets] = useState<Bucket[]>([]);
+  const [buckets, setBuckets] = useState<Bucket[]>(() => recalled?.buckets ?? []);
+  const kept = useMemo<SpendingMemory | null>(() => (snapshot ? { snapshot, month, txns, buckets } : null), [snapshot, month, txns, buckets]);
+  useTabRemember(memoryKey, kept, Boolean(kept) && loadedFor.current === memoryKey);
   const [bucketsOpen, setBucketsOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [bucketMode, setBucketMode] = useState<"list" | "add" | "rename">("list");
@@ -225,7 +241,7 @@ export function FinanceSpending() {
 
   const loadTicket = useRef(0);
   const bucketsFor = useRef("");
-  const hiddenRef = useRef<Set<string>>(new Set());
+  const hiddenRef = useRef<Set<string>>(new Set((recalled?.buckets ?? []).filter((item) => item.hidden).map((item) => item.slug)));
 
   const loadBuckets = useCallback(async (bucketKey = "") => {
     const bucketQuery = new URLSearchParams();
@@ -253,6 +269,8 @@ export function FinanceSpending() {
       if (!response.ok) throw new Error("month");
       const body = (await response.json()) as Snapshot & { month?: Month | null; transactions?: Txn[] };
       if (ticket !== loadTicket.current) return;
+      loadedFor.current = spendingMemoryKey(asOf, period, weekParam);
+      recalledKey.current = "";
       setSnapshot({
         period: "month",
         label: body.label,
@@ -281,6 +299,8 @@ export function FinanceSpending() {
     if (!response.ok) throw new Error("categories");
     const body = (await response.json()) as Snapshot;
     if (ticket === loadTicket.current) {
+      loadedFor.current = spendingMemoryKey(asOf, period, weekParam);
+      recalledKey.current = "";
       setSnapshot(body);
       setFailed(false);
     }
@@ -342,12 +362,14 @@ export function FinanceSpending() {
     void load(`${asOf}|${revision}`).catch(() => {
       if (gone) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) setTone("offline");
+      // A background refresh of the view kept from an earlier visit keeps that view up instead of an error.
+      if (recalledKey.current && recalledKey.current === memoryKey && loadedFor.current === memoryKey) return;
       setFailed(true);
     });
     return () => {
       gone = true;
     };
-  }, [load, asOf, revision, skeletonOn, hold]);
+  }, [load, asOf, revision, skeletonOn, hold, memoryKey]);
 
   function retry() {
     setFailed(false);

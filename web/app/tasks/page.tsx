@@ -20,8 +20,13 @@ import { nextPaletteColor, resolveTaskList } from "../../lib/list-display.mjs";
 import { Wordmark } from "../../components/Brand";
 import { SwipeRow, UndoNote } from "../../components/SwipeRow";
 import { useSwipeDelete } from "../../lib/use-swipe-delete";
+import { tabMemory, useTabRecall, useTabRemember } from "../../lib/use-tab-memory";
 
 const CACHE_KEY = "joehub.tasks.unfinished";
+// XL: the list kept in memory between tab switches (lib/tab-memory.mjs), alongside the offline copy above.
+const MEMORY_KEY = "tasks";
+
+type TasksMemory = { tasks: Task[]; lists: TaskList[]; savedAt: number | null };
 
 type Priority = "High" | "Medium" | "Low";
 type Status = "To do" | "Doing" | "Blocked" | "Done";
@@ -164,6 +169,8 @@ function writeCache(tasks: Task[], savedAt: number) {
   } catch {
     // A full or blocked cache still leaves the on-screen list usable.
   }
+  // Every write here is the whole unfinished list, so the in-memory copy follows it, even mid-search or after leaving.
+  tabMemory.revise(MEMORY_KEY, (kept: TasksMemory) => ({ ...kept, tasks, savedAt }));
 }
 
 function newKey() {
@@ -179,9 +186,10 @@ export default function TasksPage() {
   const hold = readSkeletonHold(search, holdsOn);
   const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(search, useOverlayHolds());
-  const [mode, setMode] = useState<"loading" | "ready" | "error">("loading");
-  const [allTasks, setTasks] = useState<Task[]>([]);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const recalled = useTabRecall<TasksMemory>(MEMORY_KEY);
+  const [mode, setMode] = useState<"loading" | "ready" | "error">(recalled ? "ready" : "loading");
+  const [allTasks, setTasks] = useState<Task[]>(() => recalled?.tasks ?? []);
+  const [savedAt, setSavedAt] = useState<number | null>(recalled?.savedAt ?? null);
   const [offline, setOffline] = useState(false);
   const [link, setLink] = useState<"live" | "offline" | "reconnecting" | "back">("live");
   const downRef = useRef(false);
@@ -194,11 +202,13 @@ export default function TasksPage() {
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
+  // False while the list on screen holds a search's matches rather than every task.
+  const [whole, setWhole] = useState(true);
   const [wide, setWide] = useState(false);
   const [group, setGroup] = useState<"all" | "status" | "project">("all");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [sortOpen, setSortOpen] = useState(false);
-  const [lists, setLists] = useState<TaskList[]>([]);
+  const [lists, setLists] = useState<TaskList[]>(() => recalled?.lists ?? []);
   const [listOpen, setListOpen] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [newListColor, setNewListColor] = useState("");
@@ -231,11 +241,15 @@ export default function TasksPage() {
     },
     onDeleted: (id) => {
       setTasks((current) => current.filter((task) => task.id !== id));
+      tabMemory.revise(MEMORY_KEY, (kept: TasksMemory) => ({ ...kept, tasks: kept.tasks.filter((task) => task.id !== id) }));
       const snap = readCache();
       if (snap) writeCache(snap.tasks.filter((task) => task.id !== id), Date.now());
     },
   });
   const tasks = useMemo(() => (swipe.hidden.length ? allTasks.filter((task) => !swipe.hidden.includes(task.id)) : allTasks), [allTasks, swipe.hidden]);
+  const kept = useMemo<TasksMemory>(() => ({ tasks, lists, savedAt }), [tasks, lists, savedAt]);
+  // A search shows only its matches, so only the full list is kept.
+  useTabRemember(MEMORY_KEY, kept, mode === "ready" && whole && !activeQuery);
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const queryRef = useRef("");
@@ -256,6 +270,7 @@ export default function TasksPage() {
     setActiveQuery("");
     if (snap) {
       setTasks(snap.tasks);
+      setWhole(true);
       setSavedAt(snap.savedAt);
       setMode("ready");
     }
@@ -299,6 +314,7 @@ export default function TasksPage() {
       const at = Date.now();
       if (!q) writeCache(next, at);
       setTasks(next);
+      setWhole(!q);
       if (!q) {
         setSavedAt(at);
         reconcileEdit(next);
@@ -323,7 +339,8 @@ export default function TasksPage() {
       if (gen !== loadGen.current) return;
       const snap = readCache();
       showCached(snap);
-      if (!snap) setMode("error");
+      // A list already on screen (kept from an earlier visit, say) stays up; only a first load that fails shows the error.
+      if (!snap) setMode((current) => (current === "ready" ? current : "error"));
     } finally {
       if (showBar) setReloading(false);
     }
