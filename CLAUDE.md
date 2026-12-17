@@ -8,12 +8,13 @@ joehub is Joe's personal hub: tasks, grocery lists, and finance today, with jobs
 - `docs/CHARTER.md`: the bot roles, data rules, and how bots should read and write the hub. The table and function names there are proposals. Map them onto the tables that already exist and add only what's missing.
 - `docs/SCHEMA.md`, `docs/WEB_ARCHITECTURE.md`, `docs/DESIGN_GAPS.md`: how the current code works. Parts of these are out of date. Production is live on Vercel, so where these docs disagree with `docs/BACKLOG.md`, trust the backlog and say so.
 
-## Where things stand (Nov 25, 2026)
+## Where things stand (Dec 16, 2026)
 
-- **Live in production with real data:** Tasks, Grocery, Finance (Overview, Accounts, Bills, Goals, Spending), and Jobs (live Dec 9, starts empty).
-- **Built but hidden:** Debts and Journal. Journal still runs on demo data, and its composer doesn't save.
-- **Storage:** production runs on Upstash. Turso was chosen on Nov 18 as the source of truth, and the code for it is merged behind the `JOEHUB_BACKEND_*` flags, but the Turso database doesn't exist yet. Joe has to create it before any cutover.
-- **Resume point:** FN-7 Buckets merged Nov 25 (PR #82). Next come FN-8 transaction edits, history by name, AE account groups, and FM overview metric, unless Joe picks a different order. Open follow-up from FN-7: the Bills category picker and its server check still use a fixed category list.
+- **Live in production with real data:** Tasks, Grocery, Finance (Overview, Accounts with debts, Bills, Goals, Spending), and Jobs.
+- **Built but hidden:** Journal (its composer saves) and Investments. The Debts page is retired; debts live on Accounts.
+- **Storage:** every area runs on Turso in production (`JOEHUB_BACKEND_*` = `sqlite`). Upstash still holds sessions, rate limits, and stale pre-cutover copies of the areas.
+- **Bots:** the Grok bots read and write through the JoeHub connector at `/api/mcp` (see `docs/BOTS.md`). Notion is a frozen archive.
+- **Resume point:** see "Up next" in `docs/STATUS.md`.
 
 ## Picking up and wrapping up
 
@@ -45,7 +46,7 @@ Don't add Claude attribution anywhere on GitHub: no "Co-Authored-By: Claude" or 
 
 ## Personal data
 
-The repo is public. Joe's real data lives only in the database (Upstash now, Turso after the cutover), never in the code. Never put real balances, account or loan details, lender names, job applications, journal text, or anything copied from production into code, fixtures, tests, docs, commit messages, or pull request notes. Use fictional examples. `docs/BACKLOG.md` is a scrubbed copy, so keep it that way when you update it.
+The repo is public. Joe's real data lives only in the database (Turso, with stale copies on Upstash), never in the code. Never put real balances, account or loan details, lender names, job applications, journal text, or anything copied from production into code, fixtures, tests, docs, commit messages, or pull request notes. Use fictional examples. `docs/BACKLOG.md` is a scrubbed copy, so keep it that way when you update it.
 
 ## Definition of done
 

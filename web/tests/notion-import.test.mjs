@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { createClient } from "@libsql/client";
-import { compareFinance, notionCents, notionDate, parseArgs, parseCsv, readNotionRecords, relationName, writeRecords } from "../scripts/notion-import.mjs";
+import { compareFinance, hubAsOfDay, notionCents, notionDate, parseArgs, parseCsv, readNotionRecords, relationName, writeRecords } from "../scripts/notion-import.mjs";
 import { migrateLibsql } from "../scripts/libsql-migrate.mjs";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -73,4 +73,13 @@ test("finance comparison reads only and reports what the hub lacks", async () =>
 test("finance mode refuses --write", () => {
   assert.throws(() => parseArgs(["--dir", "x", "finance", "--write"]), /read-only/);
   assert.throws(() => parseArgs(["records"]), /usage/);
+});
+
+test("hubAsOfDay reads Ledger's epoch ms and date strings as Detroit days", () => {
+  // 2026-12-02 03:30 UTC is still Dec 1 in Detroit.
+  assert.equal(hubAsOfDay(Date.UTC(2026, 11, 2, 3, 30)), "2026-12-01");
+  assert.equal(hubAsOfDay(String(Date.UTC(2026, 11, 2, 18))), "2026-12-02");
+  assert.equal(hubAsOfDay("2026-11-20T10:00:00Z"), "2026-11-20");
+  assert.equal(hubAsOfDay(null), "");
+  assert.equal(hubAsOfDay("soon"), "");
 });

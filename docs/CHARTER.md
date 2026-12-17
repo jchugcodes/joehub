@@ -135,9 +135,9 @@ Lanes for the remaining bots. Posty's daily cleanup routine is included.
 
 ## Data layer
 
-- Turso (hosted SQLite) is the chosen source of truth, decided Nov 18. Production still runs on Upstash until the cutovers happen. Notion was copied over once on Nov 11 for Tasks, Grocery, and Finance, with no ongoing sync.
+- Turso (hosted SQLite) is the source of truth, decided Nov 18. Every area moved to it in production on Dec 14. Notion was copied over once on Nov 11 for Tasks, Grocery, and Finance, and Jobs, Journal and the bot tables came from the Notion export on Dec 14-15. Notion is now a frozen archive.
 - The Joe Hub dashboard reads from SQLite. The bots use it as their memory through the shared functions, and their rules live in the rules table inside it.
-- The migration code is merged. The remaining cutovers (S6 Tasks, S8 Grocery, S12 Finance, S13 merging the older local database, S14) wait on Joe creating the Turso account and approving each step.
+- The cutovers are done (S6 Tasks, S8 Grocery, S12 Finance, then Jobs and Journal, Dec 14). S13, merging the older local database, was dropped because it held only test data. Retiring the Upstash area code (S14) is proposed in `docs/STATUS.md`.
 
 ## Current build state (Nov 25)
 
