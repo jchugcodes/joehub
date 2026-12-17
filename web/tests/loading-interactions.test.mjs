@@ -341,6 +341,8 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
         await settings(page, { delay: 0, fail: false });
         await page.evaluate("document.querySelector(\"[data-state='error'] button\").click()");
         await page.waitFor(`document.querySelector('[data-reveal="${name}"]') && !document.querySelector("[data-state='error']") ? 'yes' : ''`, `${name} retried`);
+        // Let the retried screen's reveal play out here, so it never lands in the next step's count.
+        await new Promise((resolve) => setTimeout(resolve, 500));
       }
 
       // 4. Once per load: Overview paints from its saved snapshot, then refreshes in the background.
