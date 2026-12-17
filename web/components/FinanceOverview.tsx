@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { showMonthBudget } from "../lib/live-pages.mjs";
 import { createSkeletonGate, readSkeletonHold, SKELETON_DELAY_MS } from "../lib/skeleton-gate.mjs";
 import { anyCents, billsRowSummary, billsStale, monthCashFlow, weekCapsNote, weekCapsSummary } from "../lib/overview-rows.mjs";
+import { FinanceCheckin } from "./FinanceCheckin";
 import { FinanceTabs } from "./FinanceTabs";
 import { ForecastPanel } from "./ForecastPanel";
 import { PayoffPanel } from "./PayoffPanel";
@@ -59,6 +60,7 @@ type Overview = {
   caps: Cap[];
   recent: Recent[];
   empty: boolean;
+  checkin?: { accounts: unknown[] | null; reviewCount: number | null };
 };
 
 const CACHE = "joehub.finance.overview";
@@ -200,6 +202,13 @@ export function FinanceOverview() {
   const panelParam = search.get("panel");
   const panel: Panel = panelParam === "flow" || panelParam === "forecast" || panelParam === "payoff" || panelParam === "setaside" ? panelParam : "";
   const [bills, setBills] = useState<BillsDue | null>(null);
+  // FQ: the check-in reads the bills list itself; the accounts' stale flags and the swipe-review count ride on the
+  // overview answer (`checkin=1`, at most once a minute). Each is optional: a failed read just drops its item.
+  const [billList, setBillList] = useState<unknown[] | null>(null);
+  const [accountList, setAccountList] = useState<unknown[] | null>(null);
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
+  const [checkinSettled, setCheckinSettled] = useState({ bills: false, extra: false });
+  const checkinRead = useRef(0);
   // AC: the Available vs Set aside row is a second, optional read like Bills; the row shows no figure until it lands.
   const [setAside, setSetAside] = useState<SetAsideRow | null>(null);
   const setAsideRead = useRef(0);
@@ -264,10 +273,29 @@ export function FinanceOverview() {
       const params = new URLSearchParams();
       if (nextRange) params.set("range", nextRange);
       if (asOfRef.current) params.set("asOf", asOfRef.current);
+      const withCheckin = Date.now() - checkinRead.current > 60_000;
+      if (withCheckin) {
+        params.set("checkin", "1");
+        checkinRead.current = Date.now();
+      }
       if (skeletonOn && (overviewRef.current || bodyRef.current) && hold !== "refresh") setRefreshing(true);
-      const response = await fetch(`/api/finance/overview?${params.toString()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(String(response.status));
-      const body = (await response.json()) as Overview;
+      let body: Overview;
+      try {
+        const response = await fetch(`/api/finance/overview?${params.toString()}`, { cache: "no-store" });
+        if (!response.ok) throw new Error(String(response.status));
+        body = (await response.json()) as Overview;
+      } catch (error) {
+        // Try the check-in's part again on the next refresh, and stop its skeleton: the items it feeds are just left out.
+        if (withCheckin) checkinRead.current = 0;
+        setCheckinSettled((was) => (was.extra ? was : { ...was, extra: true }));
+        throw error;
+      }
+      if (body.checkin) {
+        const { accounts, reviewCount: count } = body.checkin;
+        if (Array.isArray(accounts)) setAccountList(accounts);
+        if (Number.isInteger(count)) setReviewCount(count);
+      }
+      setCheckinSettled((was) => (was.extra ? was : { ...was, extra: true }));
       remember(body);
       failures.current = 0;
       loadedAt.current = Date.now();
@@ -287,6 +315,7 @@ export function FinanceOverview() {
       if (!response.ok) return;
       const body = (await response.json()) as { bills?: unknown[]; today?: string };
       billsRead.current = { at: billsRead.current.at, day: body.today || "" };
+      setBillList(Array.isArray(body.bills) ? body.bills : []);
       // Only the first arrival decides: a background refresh must not replay the fade.
       if (!billsSeen.current) {
         billsSeen.current = true;
@@ -295,8 +324,11 @@ export function FinanceOverview() {
       setBills(billsRowSummary(body.bills || [], body.today || ""));
     } catch {
       /* keep the last figure */
+    } finally {
+      setCheckinSettled((was) => (was.bills ? was : { ...was, bills: true }));
     }
   }, []);
+
 
   const loadSetAside = useCallback(async () => {
     setAsideRead.current = Date.now();
@@ -559,6 +591,17 @@ export function FinanceOverview() {
       {overview ? (
         <div className={wide && openPanel ? "flex min-w-0 items-start gap-6" : ""}>
           <div className="reveal min-w-0 flex-1 px-5 pb-10 lg:max-w-[600px]" data-reveal="overview">
+            <FinanceCheckin
+              today={overview.asOf}
+              month={overview.month}
+              planOn={planOn}
+              caps={overview.caps}
+              bills={billList}
+              accounts={accountList}
+              reviewCount={reviewCount}
+              ready={checkinSettled.bills && checkinSettled.extra}
+              withClock={withClock}
+            />
             {overview.metrics ? (
               <>
                 <HeadlineCarousel

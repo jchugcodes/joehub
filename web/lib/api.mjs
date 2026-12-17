@@ -396,6 +396,24 @@ function financeWhen(now, url) {
   };
 }
 
+/**
+ * FQ: what the check-in needs beyond the overview, carried on the same answer (`?checkin=1`) so Overview makes
+ * no extra requests: each listed account's stale flag and balance date (Accounts' own flag), and the swipe-review
+ * queue's count (FI). Either part is null when its read fails; the check-in then leaves that item out.
+ */
+async function overviewCheckin(store, at) {
+  const [accounts, queue] = await Promise.all([
+    typeof store.financeAccounts === "function" ? store.financeAccounts(at).catch(() => null) : null,
+    typeof store.financeTransactions === "function" ? store.financeTransactions(at, "", "", "", { q: "", bucket: "", kind: "", review: true }).catch(() => null) : null,
+  ]);
+  const list = accounts && Array.isArray(accounts.accounts) ? accounts.accounts : null;
+  const count = queue && queue.status === 200 && queue.body && Number.isInteger(queue.body.count) ? queue.body.count : null;
+  return {
+    accounts: list ? list.map((account) => ({ stale: Boolean(account.stale), closed: Boolean(account.closed), balanceAsOf: account.balanceAsOf || null })) : null,
+    reviewCount: count,
+  };
+}
+
 export async function handleFinanceOverview(headers, env, store, limiter, now, ip, url = "") {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;
@@ -404,7 +422,12 @@ export async function handleFinanceOverview(headers, env, store, limiter, now, i
     if (!store || typeof store.financeOverview !== "function") return { status: 503, body: { detail: "unavailable" } };
     const query = financeWhen(now, url);
     // The daily balance snapshot is dated by the real clock, never by an asOf.
-    return await store.financeOverview(query.now, query.week, query.range, now);
+    const result = await store.financeOverview(query.now, query.week, query.range, now);
+    const wantsCheckin = url ? new URL(url).searchParams.get("checkin") === "1" : false;
+    if (wantsCheckin && result && result.status === 200 && result.body) {
+      return { ...result, body: { ...result.body, checkin: await overviewCheckin(store, query.now) } };
+    }
+    return result;
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
     return { status: 503, body: { detail: "unavailable" } };
