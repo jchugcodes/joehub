@@ -194,6 +194,8 @@ test("accounts: enter a loan's rate, minimum and due date, reload, and payoff pl
     // Payoff plans count the loan now, with no other change.
     await pressLabel(send, evalPage, "Close");
     await waitFor(send, "location.pathname === '/finance/accounts' && !document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "closed");
+    // The list may still be loading after the panel closes; wait for it before reaching for Payoff plans.
+    await waitFor(send, "document.querySelector('[data-open-payoff]') ? 'yes' : ''", "payoff link");
     await pointerClick(send, evalPage, "document.querySelector('[data-open-payoff]')");
     await waitFor(send, "document.querySelector('[data-payoff=\"ready\"]') ? 'yes' : ''", "payoff ready");
     assert.equal(await evalPage(send, "document.querySelector('[data-payoff-unknown=\"acct-loan\"]') ? 'listed' : 'counted'"), "counted");
