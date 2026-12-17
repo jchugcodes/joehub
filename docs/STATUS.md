@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 16, 2026
+Last updated: Dec 17, 2026
 
 ## Where things stand
 
@@ -16,6 +16,7 @@ Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots 
 1. v1 release: scope waits on Joe (whether Journal turns on for 1.0).
 2. Proposed, needs Joe's OK because it removes code: S14, retire Upstash for area data. Make `sqlite` the only area store, drop the area paths in `store-upstash.mjs` and the per-area flags, and keep Upstash only for sessions and rate limits (or move those too). Until then an unset flag silently reads the stale Upstash copy.
 3. Feature batches, in backlog order.
+4. Guided Finance (Dec 17, from Joe: Finance is still not fun or intuitive). Proposed order, waiting on Joe's OK: FQ Finance check-in on Overview, then FR plain-language verdicts on every screen, then FS color, icons and small wins, then FT "What is this?" explainers. One PR each, previewed on Joe's phone before merge.
 
 Dec 16 (Joe): FP Overview overhaul (taller dated chart colored by direction, pills only for periods that differ, spent and income this month vs last, rows grouped This month and Ahead) merged in #153.
 
