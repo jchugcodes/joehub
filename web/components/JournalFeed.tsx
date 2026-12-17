@@ -2,29 +2,59 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DeleteRow } from "./FieldGroup";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
-import { OverlayPanel } from "./OverlayPanel";
-import { JournalNotes } from "./JournalNotes";
+import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
+import { JournalStreak } from "./JournalStreak";
 import { JournalSkeleton, LoadError, RefreshBar } from "./Skeleton";
 import { useSkeletonPhase } from "./SkeletonHold";
-import { journal } from "../lib/design-fixtures";
-import { readFilter, readScroll, writeFilter, writeScroll, type JournalFilter } from "../lib/journal-session";
+import { dayLabel } from "../lib/journal-streaks.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 
-const filters: { id: JournalFilter; label: string }[] = [
-  { id: "feed", label: "Feed" },
-  { id: "wins", label: "Wins" },
-  { id: "dates", label: "Dates" },
-  { id: "places", label: "Places" },
-];
+/**
+ * Journal: the entries Joe and the bots saved (/api/journal/notes), newest first, and nothing else. LB writes a
+ * new entry; LC's streak card is built from the same list. Dec 17: an entry opens in a side panel (a sheet on a
+ * phone) where Joe can edit its text or delete it, his own or a bot's. Journal stays hidden in production until
+ * Joe turns it on.
+ */
+type Entry = { id: string; text: string; createdAt: number; day: string; author: string; updatedAt?: number };
+type Mode = "view" | "edit" | "delete";
 
-function matches(filter: JournalFilter, entry: (typeof journal.entries)[number]) {
-  if (filter === "wins") return entry.kind === "win";
-  if (filter === "dates") return entry.kind === "date";
-  if (filter === "places") return entry.kind === "date" && entry.place.length > 0;
-  return true;
+const MAX_CHARS = 5000;
+const AREA = "w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
+const BTN = "inline-flex min-h-11 items-center justify-center rounded-xl border px-4 text-body font-medium";
+const TEXT_ACTION = "inline-flex min-h-11 shrink-0 items-center px-1 text-body font-medium text-accent";
+
+function entryPath(id: string) {
+  return `/journal/${encodeURIComponent(id)}`;
+}
+
+function readId(slug: string) {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
+function shortDate(ms: number) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", year: "numeric" }).format(new Date(ms));
+}
+
+async function failure(response: Response, fallback: string) {
+  if (response.status !== 400) return fallback;
+  try {
+    const detail = String(((await response.json()) as { detail?: string }).detail || "");
+    return detail || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function byBot(entry: Entry) {
+  return Boolean(entry.author) && entry.author !== "Joe";
 }
 
 export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
@@ -32,24 +62,55 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
   const params = useSearchParams();
   const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(params, useOverlayHolds());
-  const requested = params.get("view");
-  const queryFilter = params.get("filter");
-  const [filter, setFilter] = useState<JournalFilter>(() => {
-    if (params.get("view") === "filtered") {
-      if (queryFilter === "wins" || queryFilter === "dates" || queryFilter === "places") return queryFilter;
-      return "places";
-    }
-    if (queryFilter === "wins" || queryFilter === "dates" || queryFilter === "places") return queryFilter;
-    return readFilter();
-  });
-  const [resolved, setResolved] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [wide, setWide] = useState(false);
-  const [tone, setTone] = useState("");
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
   const hold = readSkeletonHold(params, holdsOn);
+  const selectedId = selectedSlug ? readId(selectedSlug) : "";
+
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [wide, setWide] = useState(false);
+  const [tone, setTone] = useState("");
+
+  // The composer for writing an entry (LB).
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  // The open entry: view, edit or the delete confirm.
+  const [mode, setMode] = useState<Mode>("view");
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [panelError, setPanelError] = useState("");
+
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, loading, false, failed);
+  const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
+  const showError = hold === "error" || (failed && !loading && hold !== "empty" && hold !== "skel" && phase !== "skeleton");
+  const showEmptyHold = skeletonOn && hold === "empty";
+  const blocked = bones || showError || showEmptyHold;
+  const panelOffline = overlayHold === "offline" || tone === "offline";
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setFailed(false);
+    try {
+      const response = await fetch("/api/journal/notes", { cache: "no-store" });
+      if (!response.ok) throw new Error("load");
+      const body = (await response.json()) as { entries: Entry[] };
+      setEntries(Array.isArray(body.entries) ? body.entries : []);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -72,366 +133,346 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
     };
   }, [overlayOn]);
 
+  // Back on the list after closing an entry: focus returns to the row that opened it.
   useEffect(() => {
-    if (!overlayOn || selectedSlug) return;
+    if (!overlayOn || selectedId || entries === null) return;
     const back = sessionStorage.getItem("joehub.journal.return");
     if (!back) return;
     const selector = focusReturnSelector(back);
     const link = selector ? document.querySelector(selector) : null;
     if (link instanceof HTMLElement) link.focus();
     sessionStorage.removeItem("joehub.journal.return");
-  }, [overlayOn, selectedSlug]);
+  }, [overlayOn, selectedId, entries]);
+
+  // A different entry (or none) resets the panel.
+  useEffect(() => {
+    setMode("view");
+    setDraft("");
+    setPanelError("");
+    setBusy(false);
+  }, [selectedId]);
 
   useEffect(() => {
-    setReady(true);
-    const id = decodeURIComponent(window.location.hash.replace(/^#/, ""));
-    if (id) {
-      const node = document.getElementById(id);
-      if (node instanceof HTMLElement) {
-        node.focus();
-        node.scrollIntoView({ block: "center" });
-      }
-      return;
+    if (writing) area.current?.focus();
+  }, [writing]);
+
+  const empty = text.trim().length === 0;
+  const selected = selectedId && entries ? entries.find((entry) => entry.id === selectedId) || null : null;
+
+  async function save() {
+    if (empty || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch("/api/journal/notes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (!response.ok) throw new Error(await failure(response, "Entry wasn’t saved. Your text is still here."));
+      const made = (await response.json()) as Entry;
+      setEntries((current) => [made, ...(current || [])]);
+      setText("");
+      setWriting(false);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Entry wasn’t saved. Your text is still here.");
+    } finally {
+      setSaving(false);
     }
-    if (params.get("view") === "filtered") {
-      const selected = document.querySelector("[aria-label='Journal filters'] [aria-pressed='true']");
-      if (selected instanceof HTMLElement) selected.focus();
-    }
-    const y = readScroll();
-    if (y > 0) window.scrollTo(0, y);
-  }, []);
-
-  useEffect(() => () => writeScroll(window.scrollY), []);
-  useEffect(() => writeFilter(filter), [filter]);
-
-  const special = requested === "loading" || requested === "empty" || requested === "error" || requested === "filtered" ? requested : "feed";
-  const view = (resolved || (special === "filtered" && filter === "feed")) ? "feed" : special;
-  const { phase, refreshing } = useSkeletonPhase(skeletonOn, hold, view === "loading", view === "feed" || view === "filtered");
-  const bones = skeletonOn && (hold === "skel" || (view === "loading" && phase === "skeleton"));
-  const showError = skeletonOn && hold === "error";
-  const showEmptyHold = skeletonOn && hold === "empty";
-  const blocked = bones || showError || showEmptyHold;
-  const panelOffline = overlayHold === "offline" || tone === "offline";
-  const selected = journal.entries.find((entry) => entry.slug === selectedSlug) || null;
-  const visible = view === "filtered" ? [] : journal.entries.filter((entry) => matches(filter, entry));
-  const groups = visible.reduce<{ label: string; entries: typeof visible }[]>((rows, entry) => {
-    const last = rows[rows.length - 1];
-    if (last && last.label === entry.group) last.entries.push(entry);
-    else rows.push({ label: entry.group, entries: [entry] });
-    return rows;
-  }, []);
-
-  function retry() {
-    if (busy) return;
-    setBusy(true);
-    window.setTimeout(() => {
-      setBusy(false);
-      setResolved(true);
-    }, 300);
   }
 
-  function showAll() {
-    writeFilter("feed");
-    setFilter("feed");
-    setResolved(true);
-    router.push("/journal");
+  function cancel() {
+    if (saving) return;
+    setText("");
+    setError("");
+    setWriting(false);
   }
 
   function closeOverlay() {
-    if (selectedSlug) sessionStorage.setItem("joehub.journal.return", selectedSlug);
-    const next = new URLSearchParams();
-    const xe = params.get("xe");
-    if (xe) next.set("xe", xe);
-    const query = next.toString();
-    router.push(query ? `/journal?${query}` : "/journal");
+    if (selectedId) sessionStorage.setItem("joehub.journal.return", selectedId);
+    router.push("/journal");
   }
 
-  function chooseFilter(next: JournalFilter) {
-    if (next === "feed" && requested === "filtered") {
-      showAll();
-      return;
+  function startEdit() {
+    if (!selected) return;
+    setDraft(selected.text);
+    setPanelError("");
+    setMode("edit");
+  }
+
+  function backToView() {
+    if (busy) return;
+    setPanelError("");
+    setMode("view");
+  }
+
+  async function saveEdit() {
+    if (!selected || busy || !draft.trim()) return;
+    setBusy(true);
+    setPanelError("");
+    try {
+      const response = await fetch(`/api/journal/notes/${encodeURIComponent(selected.id)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: draft }),
+      });
+      if (!response.ok) throw new Error(await failure(response, "Changes weren’t saved. Your text is still here."));
+      const saved = (await response.json()) as Entry;
+      setEntries((current) => (current || []).map((entry) => (entry.id === saved.id ? saved : entry)));
+      setMode("view");
+    } catch (caught) {
+      setPanelError(caught instanceof Error ? caught.message : "Changes weren’t saved. Your text is still here.");
+    } finally {
+      setBusy(false);
     }
-    writeFilter(next);
-    setFilter(next);
   }
 
-  const filteredCopy =
-    filter === "wins"
-      ? {
-          title: "No wins yet",
-          body: "No nightly wins match this filter. Your other entries are still in Feed.",
-        }
-      : filter === "dates"
-        ? {
-            title: "No dates yet",
-            body: "No date entries match this filter. Your other entries are still in Feed.",
-          }
-        : {
-            title: "No places yet",
-            body: "No entries with a place match this filter. Your other entries are still in Feed.",
-          };
-  const showFiltered = view === "filtered" || (view === "feed" && groups.length === 0);
+  async function confirmDelete() {
+    if (!selected || busy) return;
+    setBusy(true);
+    setPanelError("");
+    try {
+      const response = await fetch(`/api/journal/notes/${encodeURIComponent(selected.id)}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) throw new Error("delete");
+      const gone = selected.id;
+      setEntries((current) => (current || []).filter((entry) => entry.id !== gone));
+      setBusy(false);
+      setMode("view");
+      router.push("/journal");
+    } catch {
+      setPanelError("Entry wasn’t deleted. Try again.");
+      setBusy(false);
+    }
+  }
 
-  const detailBody = (
-    <div className="px-5 py-4 text-left text-body text-ink" data-journal-detail="true">
-      {overlayHold === "error" ? (
-        <p role="alert" className="text-body text-ink">Couldn’t load that entry.</p>
-      ) : selected ? (
-        <>
-          {selected.kind === "date" && selected.place ? (
-            <div
-              data-journal-part="hero"
-              className={`relative h-20 overflow-hidden rounded-2xl ${selected.media === "lilac" ? "bg-gradient-to-br from-finance-subscriptions to-support-paleRose" : "bg-gradient-to-br from-journal to-support-paleRose"}`}
-            >
-              <span data-journal-place="" className="absolute bottom-3 left-3 inline-flex items-center gap-1 text-ui-12 font-semibold text-white">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" />
-                  <circle cx="12" cy="10" r="2.2" />
-                </svg>
-                {selected.place}
-              </span>
-            </div>
-          ) : null}
-          {selected.kind === "date" && selected.when ? (
-            <p data-journal-part="meta" className="mt-3 text-ui-12 text-ink">{selected.when}</p>
-          ) : null}
-          {selected.kind === "win" && selected.badge ? (
-            <p data-journal-part="meta" className="text-ui-12 text-ink">{selected.badge}</p>
-          ) : null}
-          {selected.kind === "date" && selected.rating ? (
-            <p className="mt-2">
-              <span
-                data-journal-part="rating"
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-ui-12 font-bold ${selected.rating === "Never again" ? "bg-finance-dining/15 text-finance-dining" : "bg-finance-primary/15 text-finance-primary"}`}
-              >
-                {selected.rating === "Loved" ? (
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 20.5s-7.2-4.6-7.2-9.2a4.1 4.1 0 0 1 7.2-2.6 4.1 4.1 0 0 1 7.2 2.6c0 4.6-7.2 9.2-7.2 9.2z" />
-                  </svg>
-                ) : null}
-                {selected.rating}
-              </span>
-            </p>
-          ) : null}
-          {selected.kind === "win" ? (
-            <ul className="mt-3 space-y-1.5">
-              {selected.checks.map((check) => (
-                <li key={check.text} className="flex gap-2 text-body text-ink">
-                  <span aria-hidden="true" className={check.ok ? "text-finance-primary" : "text-finance-dining"}>
-                    {check.ok ? "✓" : "×"}
-                  </span>
-                  {check.text}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <p data-journal-part="note" className="mt-3 text-ui-14 text-ink">{selected.kind === "date" ? selected.note || selected.body : selected.body}</p>
-          {panelOffline ? (
-            <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
-              You are offline.
-            </p>
-          ) : null}
-        </>
-      ) : (
-        <p className="text-body text-ink">That entry is not here.</p>
-      )}
-    </div>
+  const writeAction = (
+    <button type="button" data-write-entry="" onClick={() => setWriting(true)} className={TEXT_ACTION}>
+      Write
+    </button>
   );
 
-  const detailPanel = (panelWide: boolean) =>
-    selectedSlug ? (
-      <OverlayPanel wide={panelWide} title={selected?.title || "Entry"} onClose={closeOverlay}>
-        {detailBody}
-      </OverlayPanel>
-    ) : null;
-
-  const feed = (
-    <div data-ready={ready ? "true" : "false"}>
-      <header className="relative px-5">
-        {refreshing ? <RefreshBar /> : null}
-        <p className="text-ui-13 text-ink">Journal</p>
-        <h1 className="text-ui-22 font-bold">Wins & dates</h1>
-      </header>
-      <JournalNotes />
-      <div className="journal-filters mt-3 w-full min-w-0 overflow-x-auto border-b border-line" role="group" aria-label="Journal filters">
-        <div className="flex w-max min-w-full gap-6 px-5">
-          {filters.map((item) => {
-            const selected = filter === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={selected}
-                className={`min-h-11 shrink-0 border-b-[2.5px] py-3 text-ui-15 text-ink ${selected ? "border-journal font-bold" : "border-transparent font-medium"}`}
-                onClick={() => chooseFilter(item.id)}
-                onFocus={(event) => event.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+  const composer = writing ? (
+    <form
+      data-composer=""
+      className="card mx-4 mt-4 p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <label htmlFor="journal-text" className="text-ui-13 text-muted">
+        What is on your mind?
+      </label>
+      <textarea id="journal-text" ref={area} value={text} onChange={(event) => setText(event.target.value)} maxLength={MAX_CHARS} rows={7} className={`${AREA} mt-2`} />
+      {error ? (
+        <p role="alert" data-composer-error="" className="mt-2 text-ui-14 text-warn">
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-3 flex gap-2">
+        <button type="submit" data-save-entry="" disabled={empty || saving} aria-busy={saving} className={`${BTN} flex-1 border-transparent bg-brand text-on-brand disabled:opacity-40`}>
+          {saving ? "Saving…" : error ? "Retry" : "Save"}
+        </button>
+        <button type="button" data-cancel-entry="" onClick={cancel} disabled={saving} className={`${BTN} flex-1 border-line text-ink`}>
+          Cancel
+        </button>
       </div>
+    </form>
+  ) : null;
+
+  const ready = entries !== null && !blocked;
+  const list = (
+    <div className="min-w-0" data-ready={loading || bones ? undefined : "true"}>
+      <header className="relative flex items-start justify-between gap-3 px-5">
+        {refreshing ? <RefreshBar /> : null}
+        <div>
+          <p className="text-ui-13 text-muted">Journal</p>
+          <h1 className="text-ui-22 font-bold text-ink">Entries</h1>
+        </div>
+        {ready && entries.length > 0 && !writing ? writeAction : null}
+      </header>
       {overlayOn && panelOffline ? (
         <p role="status" data-state="offline" className="mx-4 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
           You are offline.
         </p>
       ) : null}
 
-      {bones ? <JournalSkeleton /> : null}
-      {showError ? <LoadError onRetry={retry} /> : null}
-      {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No entries.</p> : null}
-      {!blocked && view === "loading" && !skeletonOn ? (
-        <div className="mt-4 px-4" aria-busy="true">
-          {[0, 1, 2].map((item) => (
-            <div key={item} className={`card p-4 ${item === 0 ? "" : "mt-3"}`} aria-hidden="true">
-              <div className="h-4 w-32 rounded bg-line" />
-              <div className="mt-4 h-24 rounded-xl bg-line" />
-            </div>
-          ))}
-          <p role="status" className="mt-5 text-ui-13 text-ink">
+      <section aria-label="Your entries" data-journal-notes="" data-notes-state={blocked ? (showError ? "error" : bones ? "loading" : "empty") : failed ? "error" : entries === null ? "loading" : entries.length === 0 ? "empty" : "list"}>
+        {bones ? <JournalSkeleton /> : null}
+        {showError ? (
+          <LoadError
+            onRetry={() => {
+              restart();
+              void load();
+            }}
+          />
+        ) : null}
+        {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No entries yet</p> : null}
+        {!blocked && entries === null && !failed ? (
+          <p className="mt-5 px-5 text-meta text-muted" role="status">
             Loading your journal…
           </p>
-        </div>
-      ) : null}
+        ) : null}
 
-      {!blocked && view === "empty" ? (
-        <div className="mt-4 px-4">
-          <div className="card p-4 text-left">
-            <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-journal/10 text-ui-24 text-journal" aria-hidden="true">
-              ＋
-            </div>
-            <h2 className="text-ui-20 font-bold">A small win counts</h2>
-            <p className="mt-2 text-ui-14 leading-relaxed text-ink">A good meal, a kind moment, getting through today. Start with one thing you want to remember.</p>
-          </div>
-        </div>
-      ) : null}
+        {ready ? composer : null}
 
-      {!blocked && view === "error" ? (
-        <div className="mt-4 px-4">
-          <div className="card p-4 text-left">
-            <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-journal/10 text-ui-24 text-journal" aria-hidden="true">
-              ↻
-            </div>
-            <h2 className="text-ui-20 font-bold">Journal unavailable</h2>
-            <p className="mt-2 text-ui-14 leading-relaxed text-ink">We couldn’t load your entries. Your saved journal hasn’t been changed.</p>
-          </div>
-          <button
-            type="button"
-            className="action-link mt-4"
-            onClick={retry}
-            disabled={busy}
-            aria-busy={busy}
-          >
-            {busy ? "Retrying…" : "Retry"}
-          </button>
-          <p className="mt-5 text-ui-12 text-ink">No cached entries available</p>
-        </div>
-      ) : null}
-
-      {!blocked && showFiltered ? (
-        <div>
-          <div className="mt-3 px-4">
-            <div className="card p-4 text-left">
-              <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-journal/10 text-ui-24 text-journal" aria-hidden="true">
-                ＋
-              </div>
-              <h2 className="text-ui-20 font-bold" role="status">
-                {filteredCopy.title}
-              </h2>
-              <p className="mt-2 text-ui-14 leading-relaxed text-ink">{filteredCopy.body}</p>
-            </div>
-            <button type="button" className="action-link mt-4" onClick={showAll}>
-              Show all entries
+        {ready && entries.length === 0 && !writing ? (
+          <div className="reveal mx-4 mt-4 card p-4 text-left" data-state="empty">
+            <p className="text-section font-medium text-ink">No entries yet</p>
+            <p className="mt-1 text-body text-muted">Write whatever you want to remember. Your streak starts with your first entry.</p>
+            <button type="button" data-write-entry="" onClick={() => setWriting(true)} className={`${BTN} mt-4 w-full border-transparent bg-brand text-on-brand`}>
+              Write an entry
             </button>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {!blocked && view === "feed" && groups.length > 0 ? (
-        <div>
-          <div className="mt-3 space-y-2.5 px-4">
-            {groups.map((group) => (
-              <section key={group.label}>
-                <h2 className="pt-2 text-ui-12 font-semibold text-ink">{group.label}</h2>
-                <div className="mt-2 space-y-2.5">
-                  {group.entries.map((entry) => (
-                    <Link
-                      key={entry.slug}
-                      id={entry.slug}
-                      href={`/journal/${entry.slug}`}
-                      data-entry={entry.slug}
-                      className={`card block overflow-hidden text-left${overlayOn ? " min-h-11 text-ink hover:text-ink focus:text-ink" : ""}${overlayOn && entry.slug === selectedSlug ? " row-selected" : ""}`}
-                    >
-                      {entry.kind === "win" ? (
-                        <span className="block p-4">
-                          <span className="flex items-center justify-between gap-3">
-                            <span className="text-ui-12 font-bold uppercase tracking-wide text-ink">{entry.title}</span>
-                            <span className="text-ui-12 text-ink">{entry.badge}</span>
-                          </span>
-                          <span className="mt-2 block space-y-1.5 text-ui-14">
-                            {entry.checks.map((check) => (
-                              <span key={check.text} className="flex gap-2 text-ink">
-                                <span aria-hidden="true" className={check.ok ? "text-finance-primary" : "text-finance-dining"}>
-                                  {check.ok ? "✓" : "×"}
-                                </span>
-                                {check.text}
-                              </span>
-                            ))}
-                          </span>
-                        </span>
-                      ) : (
-                        <>
-                          <span
-                            className={`relative block h-20 ${entry.media === "lilac" ? "bg-gradient-to-br from-finance-subscriptions to-support-paleRose" : "bg-gradient-to-br from-journal to-support-paleRose"}`}
-                            aria-hidden="true"
-                          >
-                            <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 text-ui-12 font-semibold text-white">
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" />
-                                <circle cx="12" cy="10" r="2.2" />
-                              </svg>
-                              {entry.place}
-                            </span>
-                          </span>
-                          <span className="block p-4">
-                            <span className="flex items-center justify-between gap-3">
-                              <span className="min-w-0 flex-1 break-words text-ui-16 font-bold text-ink">{entry.title}</span>
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-ui-12 font-bold ${entry.rating === "Never again" ? "bg-finance-dining/15 text-finance-dining" : "bg-finance-primary/15 text-finance-primary"}`}
-                              >
-                                {entry.rating === "Loved" ? (
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                    <path d="M12 20.5s-7.2-4.6-7.2-9.2a4.1 4.1 0 0 1 7.2-2.6 4.1 4.1 0 0 1 7.2 2.6c0 4.6-7.2 9.2-7.2 9.2z" />
-                                  </svg>
-                                ) : null}
-                                {entry.rating}
-                              </span>
-                            </span>
-                            <span className="mt-0.5 block text-ui-12 text-ink">{entry.when}</span>
-                            <span className="mt-2 block text-ui-14 text-ink">{entry.note}</span>
-                          </span>
-                        </>
-                      )}
-                    </Link>
-                  ))}
-                </div>
-              </section>
-            ))}
+        {ready && entries.length > 0 ? (
+          <div className="reveal mx-4 mt-2">
+            <JournalStreak entries={entries} />
+            <ul className="mt-2.5 space-y-2.5">
+              {entries.map((entry) => (
+                <li key={entry.id}>
+                  <Link
+                    id={entry.id}
+                    href={entryPath(entry.id)}
+                    scroll={false}
+                    data-entry-note={entry.id}
+                    className={`card block min-h-11 p-4 text-left text-ink hover:text-ink focus:text-ink${entry.id === selectedId ? " row-selected" : ""}`}
+                  >
+                    <span className="block text-ui-12 font-semibold text-muted">
+                      {dayLabel(entry.day)}
+                      {byBot(entry) ? ` · ${entry.author}` : ""}
+                    </span>
+                    <span className="mt-1 line-clamp-6 block whitespace-pre-wrap text-ui-15 text-ink [overflow-wrap:anywhere]">{entry.text}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
-        </div>
-      ) : null}
-
+        ) : null}
+      </section>
     </div>
   );
 
+  const detailBody = (
+    <div className="px-5 py-4 text-left text-body text-ink" data-journal-detail="true">
+      {overlayHold === "error" ? (
+        <p role="alert" className="text-body text-ink">Couldn’t load that entry.</p>
+      ) : entries === null ? (
+        <p role="status" className="text-body text-muted">{failed ? "Couldn’t load that entry." : "Loading…"}</p>
+      ) : !selected ? (
+        <p className="text-body text-ink">That entry is not here.</p>
+      ) : mode === "edit" ? (
+        <form
+          data-edit-form=""
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveEdit();
+          }}
+        >
+          <label htmlFor="journal-edit-text" className="text-ui-13 text-muted">
+            {dayLabel(selected.day)}
+          </label>
+          <textarea
+            id="journal-edit-text"
+            data-autofocus=""
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            maxLength={MAX_CHARS}
+            rows={10}
+            className={`${AREA} mt-2`}
+          />
+          {panelError ? (
+            <p role="alert" data-edit-error="" className="mt-2 text-ui-14 text-warn">
+              {panelError}
+            </p>
+          ) : null}
+        </form>
+      ) : (
+        <>
+          {byBot(selected) ? (
+            <p data-entry-author="" className="text-meta text-muted">
+              Check-in from {selected.author}
+            </p>
+          ) : null}
+          <p data-entry-text="" className={`${byBot(selected) ? "mt-2 " : ""}whitespace-pre-wrap text-ui-15 text-ink [overflow-wrap:anywhere]`}>
+            {selected.text}
+          </p>
+          <p className="mt-4 text-meta text-muted" data-entry-meta="">
+            Written {shortDate(selected.createdAt)}
+            {selected.updatedAt ? ` · Edited ${shortDate(selected.updatedAt)}` : ""}
+          </p>
+          {panelOffline ? (
+            <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+              You are offline.
+            </p>
+          ) : null}
+          <DeleteRow
+            disabled={panelOffline}
+            onClick={() => {
+              setPanelError("");
+              setMode("delete");
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+
+  const editing = mode === "edit" || mode === "delete";
+  const detailPanel = (panelWide: boolean) =>
+    selectedId ? (
+      <OverlayPanel
+        wide={panelWide}
+        depth={mode === "edit" ? 1 : 0}
+        title={mode === "edit" ? "Edit entry" : selected ? dayLabel(selected.day) : "Entry"}
+        onClose={closeOverlay}
+        onBack={mode === "edit" ? backToView : undefined}
+        form={mode === "edit"}
+        confirming={mode === "delete"}
+        slim={mode === "edit"}
+        sheet={mode === "edit"}
+        action={
+          mode === "edit" ? (
+            <button
+              type="button"
+              data-save-edit=""
+              disabled={busy || !draft.trim() || panelOffline}
+              className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50"
+              onClick={() => void saveEdit()}
+            >
+              <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{busy ? "Saving…" : "Save"}</span>
+            </button>
+          ) : selected && !editing ? (
+            <button type="button" data-edit-entry="" disabled={panelOffline} onClick={startEdit} className={`${TEXT_ACTION} pr-3 disabled:opacity-50`}>
+              Edit
+            </button>
+          ) : null
+        }
+      >
+        {detailBody}
+      </OverlayPanel>
+    ) : null;
+
   return (
     <div className="min-w-0" data-layout={wide ? "panel" : "sheet"}>
-      <div className={wide && overlayOn && selectedSlug ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
-        <div className="min-w-0 flex-1">{feed}</div>
-        {overlayOn && wide && selectedSlug ? detailPanel(true) : null}
+      <div className={wide && overlayOn && selectedId ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
+        <div className="min-w-0 flex-1">{list}</div>
+        {overlayOn && wide && selectedId ? detailPanel(true) : null}
       </div>
-      {overlayOn && !wide && selectedSlug ? detailPanel(false) : null}
+      {overlayOn && !wide && selectedId ? detailPanel(false) : null}
+      {selected && mode === "delete" ? (
+        <ConfirmDialog
+          title="Delete this entry?"
+          detail="It comes off your journal and your streak. This can’t be undone."
+          error={panelError}
+          confirmDisabled={busy}
+          onCancel={() => {
+            if (!busy) setMode("view");
+          }}
+          onConfirm={() => void confirmDelete()}
+        />
+      ) : null}
     </div>
   );
 }

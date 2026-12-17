@@ -6,7 +6,7 @@ import { dayLabel, entriesInRange, streakSummary } from "../lib/journal-streaks.
 /**
  * LC: Joe's streak and the last four weeks, from his saved entries only. A day counts when it has at least one
  * entry; a day without one stays empty. Tap the current streak, the longest, or a written day to see the entries
- * it is based on. The sample check-ins are not part of this.
+ * it is based on. Bot check-ins count too; a deleted entry drops out because this is computed from the list.
  */
 type Entry = { id: string; text: string; createdAt: number; day: string; author: string };
 type Pick = { id: string; title: string; start: string; end: string };
