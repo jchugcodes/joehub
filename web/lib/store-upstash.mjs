@@ -6,7 +6,7 @@ import { groupedAccounts, parseGroups } from "./account-groups.mjs";
 import { dropTerms, mergeDebtTerms, patchDebtTerms } from "./debt-terms.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
 import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
-import { createEntry, journalSnapshot } from "./journal.mjs";
+import { createEntry, deleteEntry, journalSnapshot, patchEntry } from "./journal.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, moveAccountRefs, forgetAccount, skipGoneBalances, routeGoneTransactions, resetLedger, rollUpAccounts, saveLedgerAccounts, saveLedgerTransactions, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
@@ -1102,10 +1102,22 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
     async listJournalEntries() {
       return journalSnapshot(await readJson(k("joehub:journal:entries")));
     },
-    async createJournalEntry(body, now = Date.now()) {
+    async createJournalEntry(body, now = Date.now(), author = "Joe") {
       const existing = (await readJson(k("joehub:journal:entries"))) || [];
-      const result = createEntry(existing, body, now);
+      const result = createEntry(existing, body, now, author);
       if (result.status === 201) await command(["SET", k("joehub:journal:entries"), JSON.stringify(result.entries)]);
+      return { status: result.status, body: result.body };
+    },
+    async patchJournalEntry(id, body, now = Date.now()) {
+      const existing = (await readJson(k("joehub:journal:entries"))) || [];
+      const result = patchEntry(existing, id, body, now);
+      if (result.status === 200) await command(["SET", k("joehub:journal:entries"), JSON.stringify(result.entries)]);
+      return { status: result.status, body: result.body };
+    },
+    async deleteJournalEntry(id) {
+      const existing = (await readJson(k("joehub:journal:entries"))) || [];
+      const result = deleteEntry(existing, id);
+      if (result.status === 200) await command(["SET", k("joehub:journal:entries"), JSON.stringify(result.entries)]);
       return { status: result.status, body: result.body };
     },
     async financeCreateIncome(body, now = Date.now()) {

@@ -87,7 +87,7 @@ Decided Nov 10, with status as of Nov 25, 2026, ET. Development paused Nov 24, 7
 | 2   | Finance                 | FA–FD, Accounts, Bills, Goals and Spending are live, with Categories folded into Spending (FN-6, PR #68). Speed polish (PR #71) and No estimate copy (PR #78) are live. Debts is built and stays hidden until the figures are refreshed and Joe approves. FN-7 Buckets is live (PR #82). Next: FN-8 transaction edits, history by name, AE, then FM. Investments VA–VD and the rest of later finance stay queued. Brand (v10) is designed, on hold until Joe approves. | In progress (FN) |
 | 3   | Development forecasting | Removed Dec 9 (DA–DF dropped)                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Queued         |
 | 4   | Jobs                    | JA and later Jobs stories, including Interviews and offers (IA, IB). Fixture-only and hidden; a demo-controls PR is queued before they go live.                                                                                                                                                                                                                                                                                                                                                     | Queued; hidden |
-| 5   | Journal                 | LA, LB, LC. Fixture-only and hidden; a demo-controls PR is queued before they go live.                                                                                                                                                                                                                                                                                                                                                                                                              | Queued; hidden |
+| 5   | Journal                 | LA, LB, LC, LD. Built on real entries (Turso); the sample feed is removed and entries can be edited and deleted (Dec 17). Ready to go live, pending Joe's OK.                                                                                                                                                                                                                                                                                                                                                    | Built; hidden |
 
 Home is in Later / undecided, which is unranked. Brand, RL, LS and XL were added to Proposed next on Nov 30. The dark mode option (UX) has shipped as v9 dark mode.
 Proposed next (updated Dec 7)
@@ -109,7 +109,7 @@ Proposed next (updated Dec 7)
 | Done     | FE · Search and filter transactions | Merged Dec 7 (PR #102): search across all time (name, note, tags, amount) plus Bucket and Kind filters on Transactions; empty state clears in one tap |
 | Review   | FF · Compare periods           | A Compare row on Spending's Week and Month opens a panel: this week or month against the one before (months also the same month a year back when it has data), total and difference, then each bucket with every figure and its change. Same totals as Spending; a period with no transactions reads No data. Arrows step back and forward. A month in progress runs against earlier months through the same day; weeks are whole weeks |
 | Later    | Rest of Finance                | FI swipe review (FF in review); FG cashflow forecast; FH CSV export; Investments VA–VD                                                                                                                                                                                                                                                                                                                                            |
-| Later    | Other epics                    | GF live bot updates; Jobs and Journal (fixture-only; a demo-controls PR wiring or removing Jobs pipeline controls and the Journal composer is queued before they go live)                                                                                                                                                                                                                                                                                        |
+| Later    | Other epics                    | GF live bot updates; Journal go-live (built with LD on Dec 17; waits on Joe's OK)                                                                                                                                                                                                                                                                                        |
 
 Proposed by Cato. Work resumed Nov 25. Joe picks the order.
 Bot connector (added Dec 14, 2026; order waits on Joe's OK)
@@ -366,12 +366,13 @@ Each streak links to the entries it is based on.
 Cato reflections and summaries are labeled and kept separate from Joe's own entries, and never count toward streaks.
 5.
 An empty journal shows an empty state.
-Later journal stories in this epic. Editing, deleting or filtering past journal entries stays not selected.
+Later journal stories in this epic. Dec 17: Joe asked for editing and deleting past entries (LD below); filtering stays not selected. With LD, Journal is ready to go live, pending Joe's OK.
 
 | ID  | Story                           | Key acceptance (proposed)                                                                                                                                                                               |
 | --- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | LB  | Write a free-form entry         | Joe can write a free-form entry in the app. It is kept separate from nightly check-ins and never affects their streak. The entry is still there after a reload. Cancel or a failed save changes nothing |
 | LC  | Habit trends and streak history | Joe can see habit trends and streak history from recorded entries only. Missing days are never filled in or guessed. Each streak links to the entries it is based on                                    |
+| LD  | Edit and delete past entries    | Dec 17 (Joe). Joe can open any entry, his own or a bot's, edit its text and save; other saved fields are kept and the edit holds after a reload. Cancel or a failed save changes nothing. Delete is set apart, asks first, and removes the entry and its day from the streak. The sample feed is gone: the page shows only saved entries |
 
 Later / undecided
 Unranked. Home and any other remaining items that are not in an epic. The dark mode option (UX) has shipped as v9 dark mode. Brand (joehub branding) was approved Nov 30 and is queued with RL, LS and XL.
@@ -507,7 +508,7 @@ Résumé versions and a separate pros and cons tool.
 4.
 Setting follow-up dates on jobs, overdue flags and a calendar view.
 5.
-Editing, deleting or filtering past journal entries.
+Filtering past journal entries (editing and deleting were picked up Dec 17 as LD).
 6.
 A task assignee field.
 7.
@@ -650,6 +651,6 @@ Whether existing tasks have createdAt for backfill (TI).
 7.
 Goals is live (Nov 19). Joe will adjust a few goal statuses himself in the Goals UI. Debts stays hidden until the figures are refreshed and Joe approves.
 8.
-When Jobs and Journal go live. Both are fixture-only and hidden. A demo-controls PR wiring or removing Jobs pipeline controls and the Journal composer is queued first.
+When Journal goes live. Jobs went live Dec 9. Journal is built on real entries with edit and delete (LD, Dec 17) and stays hidden until Joe says yes.
 9.
 FN-6 and FN-7 were built from existing patterns, with no new Artie frames. Whether history-by-name needs Artie frames first is still open.

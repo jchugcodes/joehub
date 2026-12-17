@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createClient } from "@libsql/client";
-import { handleJournalGet, handleJournalPost } from "../lib/api.mjs";
-import { createEntry, installMemoryJournal, MAX_ENTRY_CHARS } from "../lib/journal.mjs";
+import { handleJournalDelete, handleJournalGet, handleJournalPatch, handleJournalPost } from "../lib/api.mjs";
+import { createEntry, deleteEntry, installMemoryJournal, MAX_ENTRY_CHARS, patchEntry } from "../lib/journal.mjs";
+import { streakSummary } from "../lib/journal-streaks.mjs";
 import { createLimiter } from "../lib/ratelimit.mjs";
 import { seal } from "../lib/sessions.mjs";
 import { createRuntime } from "../lib/store.mjs";
@@ -155,4 +156,136 @@ test("cutover scripts carry journal entries: export, transform, import and verif
     client.close();
     await fake.stop();
   }
+});
+
+// Dec 17: edit and delete. An imported entry (fictional) carries extra fields that an edit must keep.
+const IMPORTED = {
+  id: "notion-example-1",
+  text: "Wins: Fixed the bike (example)\n\nNotes: Rain all day (example)",
+  createdAt: NOW - 86400000,
+  day: "2026-11-19",
+  author: "Joe",
+  source: "notion",
+  workout: true,
+  sleepHours: 7.5,
+};
+
+test("patch keeps every other field, stamps updatedAt, and refuses blank or unknown", () => {
+  const edited = patchEntry([IMPORTED], IMPORTED.id, { text: "  Wins: Fixed the bike and the gate (example)  ", author: "Someone", day: "1999-01-01" }, NOW);
+  assert.equal(edited.status, 200);
+  assert.deepEqual(edited.body, { ...IMPORTED, text: "Wins: Fixed the bike and the gate (example)", updatedAt: NOW }, "only text and updatedAt change");
+  for (const body of [null, {}, { text: "" }, { text: "  " }, { text: 3 }]) {
+    const refused = patchEntry([IMPORTED], IMPORTED.id, body, NOW);
+    assert.deepEqual([refused.status, refused.body.field, refused.entries[0]], [400, "text", IMPORTED], JSON.stringify(body));
+  }
+  assert.equal(patchEntry([IMPORTED], IMPORTED.id, { text: "x".repeat(MAX_ENTRY_CHARS + 1) }, NOW).status, 400);
+  for (const id of ["missing", "", null, 5, "x".repeat(201)]) assert.equal(patchEntry([IMPORTED], id, { text: "hi" }, NOW).status, 404, String(id));
+  assert.equal(deleteEntry([IMPORTED], "missing").status, 404);
+  const gone = deleteEntry([IMPORTED], IMPORTED.id);
+  assert.deepEqual([gone.status, gone.body, gone.entries], [200, { deleted: true, id: IMPORTED.id }, []]);
+});
+
+async function editJourney(store, label, seedImported) {
+  await seedImported(IMPORTED);
+  const today = await store.createJournalEntry({ text: "Today (example)" }, NOW);
+  const bot = await store.createJournalEntry({ text: "Check-in from a bot (example)" }, NOW - 1000, "Cato");
+  assert.equal(bot.body.author, "Cato", label);
+  // Two days in a row: the imported entry yesterday and two today.
+  assert.equal(streakSummary((await store.listJournalEntries()).entries, NOW).current.length, 2, label);
+
+  const edited = await store.patchJournalEntry(IMPORTED.id, { text: "Wins: Edited (example)" }, NOW + 5);
+  assert.equal(edited.status, 200, label);
+  const botEdit = await store.patchJournalEntry(bot.body.id, { text: "Bot check-in, edited by Joe (example)" }, NOW + 6);
+  assert.deepEqual([botEdit.status, botEdit.body.author], [200, "Cato"], `${label}: Joe can edit a bot entry and it stays the bot's`);
+  assert.equal((await store.patchJournalEntry(IMPORTED.id, { text: "   " }, NOW + 7)).status, 400, label);
+  assert.equal((await store.patchJournalEntry("missing", { text: "hi" }, NOW + 8)).status, 404, label);
+  assert.equal((await store.deleteJournalEntry("missing")).status, 404, label);
+
+  const listed = (await store.listJournalEntries()).entries;
+  const saved = listed.find((entry) => entry.id === IMPORTED.id);
+  assert.deepEqual(saved, { ...IMPORTED, text: "Wins: Edited (example)", updatedAt: NOW + 5 }, `${label}: extra fields kept, refused edit changed nothing`);
+
+  const deleted = await store.deleteJournalEntry(IMPORTED.id);
+  assert.deepEqual([deleted.status, deleted.body.deleted], [200, true], label);
+  assert.equal((await store.deleteJournalEntry(bot.body.id)).status, 200, `${label}: Joe can delete a bot entry`);
+  const after = (await store.listJournalEntries()).entries;
+  assert.deepEqual(after.map((entry) => entry.id), [today.body.id], label);
+  const streak = streakSummary(after, NOW);
+  assert.deepEqual([streak.current.length, streak.longest.length], [1, 1], `${label}: the streak drops the deleted day`);
+}
+
+test("memory store: edit and delete", async () => {
+  let store = null;
+  await editJourney(
+    {
+      listJournalEntries: (...a) => store.listJournalEntries(...a),
+      createJournalEntry: (...a) => store.createJournalEntry(...a),
+      patchJournalEntry: (...a) => store.patchJournalEntry(...a),
+      deleteJournalEntry: (...a) => store.deleteJournalEntry(...a),
+    },
+    "memory",
+    async (entry) => {
+      store = installMemoryJournal({}, [entry]);
+    },
+  );
+});
+
+test("upstash store: edit and delete on the one key", async () => {
+  const fake = await startFakeUpstash();
+  try {
+    const store = createUpstashStore({ url: fake.url, token: fake.token, env: { VERCEL_ENV: "preview" } });
+    await editJourney(store, "upstash", async (entry) => {
+      await store.listJournalEntries();
+      const key = fake.commands.filter((args) => args[0] === "GET" && String(args[1]).endsWith("journal:entries")).pop()[1];
+      await fetch(fake.url, { method: "POST", headers: { authorization: `Bearer ${fake.token}`, "content-type": "application/json" }, body: JSON.stringify(["SET", key, JSON.stringify([entry])]) });
+    });
+  } finally {
+    await fake.stop();
+  }
+});
+
+for (const [kind, url] of [["memory", ":memory:"], ["file", "file"]]) {
+  test(`libsql store (${kind}): edit rewrites one row, delete removes it`, async () => {
+    const target = url === "file" ? `file:${join(await mkdtemp(join(tmpdir(), "journal-edit-")), "hub.db")}` : url;
+    const client = createClient({ url: target });
+    try {
+      await migrateLibsql({ client, url: target, test: true });
+      const store = createRuntime({ NODE_ENV: "development", JOEHUB_BACKEND_JOURNAL: "sqlite", JOEHUB_LIBSQL_URL: "libsql://example.turso.io" }, { sqliteClient: client }).store;
+      await editJourney(store, `libsql ${kind}`, async (entry) => {
+        await client.execute("INSERT INTO journal_docs (web_id, body, created_at) VALUES (?, ?, ?)", [entry.id, JSON.stringify(entry), entry.createdAt]);
+      });
+      const rows = (await client.execute("SELECT web_id FROM journal_docs")).rows;
+      assert.equal(rows.length, 1);
+    } finally {
+      client.close();
+    }
+  });
+}
+
+test("journal edit and delete routes: session, 400 by field name only, 404, and hidden in production", async () => {
+  const { env, store, cookie, limiter } = await openRoutes();
+  const headers = headersFor(cookie);
+  const made = await handleJournalPost({ text: "Private words (example)" }, headers, env, store, limiter, NOW, IP);
+  const id = made.body.id;
+  assert.equal((await handleJournalPatch(id, { text: "x" }, headersFor(""), env, store, limiter, NOW, IP)).status, 401);
+  assert.equal((await handleJournalDelete(id, headersFor(""), env, store, limiter, NOW, IP)).status, 401);
+
+  const blank = await handleJournalPatch(id, { text: "  " }, headers, env, store, limiter, NOW, IP);
+  assert.deepEqual([blank.status, blank.body.field], [400, "text"]);
+  assert.doesNotMatch(JSON.stringify(blank.body), /Private|example/, "errors name the field, never the value");
+  const missing = await handleJournalPatch("missing", { text: "Something (example)" }, headers, env, store, limiter, NOW, IP);
+  assert.equal(missing.status, 404);
+  assert.doesNotMatch(JSON.stringify(missing.body), /Something|missing/);
+  assert.equal((await handleJournalDelete("missing", headers, env, store, limiter, NOW, IP)).status, 404);
+
+  const production = { ...env, VERCEL_ENV: "production" };
+  assert.equal((await handleJournalPatch(id, { text: "nope" }, headers, production, store, limiter, NOW, IP)).status, 404);
+  assert.equal((await handleJournalDelete(id, headers, production, store, limiter, NOW, IP)).status, 404);
+
+  const edited = await handleJournalPatch(id, { text: "Changed words (example)" }, headers, env, store, limiter, NOW + 10, IP);
+  assert.deepEqual([edited.status, edited.body.text, edited.body.updatedAt], [200, "Changed words (example)", NOW + 10]);
+  const broken = { ...store, patchJournalEntry: async () => { throw new Error("down"); } };
+  assert.equal((await handleJournalPatch(id, { text: "x" }, headers, env, broken, limiter, NOW, IP)).status, 503);
+  assert.equal((await handleJournalDelete(id, headers, env, store, limiter, NOW, IP)).status, 200);
+  assert.deepEqual((await handleJournalGet(headers, env, store, limiter, NOW, IP)).body.entries, []);
 });
