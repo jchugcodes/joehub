@@ -184,8 +184,11 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.match(journalUi, /hover:text-ink focus:text-ink/);
   assert.match(journalUi, /text-left text-body text-ink/);
   assert.match(journalUi, /You are offline\./);
-  assert.doesNotMatch(journalUi, /ConfirmDialog/);
-  assert.doesNotMatch(journalUi, /Delete this entry/);
+  // Dec 17: edit and delete, with delete asking first in the shared confirm dialog.
+  assert.match(journalUi, /ConfirmDialog/);
+  assert.match(journalUi, /Delete this entry\?/);
+  assert.match(journalUi, /DeleteRow/);
+  assert.doesNotMatch(journalUi, /design-fixtures/);
   assert.doesNotMatch(journalUi, /overlay-flag/);
   assert.doesNotMatch(journalUi, /NEXT_PUBLIC_/);
   assert.doesNotMatch(journalUi, /4,204/);

@@ -9,6 +9,7 @@ import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
 import { SwipeRow, UndoNote } from "../../components/SwipeRow";
 import { useSwipeDelete } from "../../lib/use-swipe-delete";
+import { tabMemory, useTabRecall, useTabRemember } from "../../lib/use-tab-memory";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
 import { Sheet } from "../../components/Sheet";
 import { BARE_FIELD, DeleteRow, FactRow, FieldGroup, FieldRow, NotesField, ROW_LABEL, ROW_WELL, WELL_FIELD } from "../../components/FieldGroup";
@@ -64,7 +65,14 @@ async function readCache(): Promise<{ savedAt: number; items: GroceryItem[] } | 
   }
 }
 
+// XL: the list kept in memory between tab switches (lib/tab-memory.mjs), alongside the offline copy above.
+const MEMORY_KEY = "grocery";
+
+type GroceryMemory = { items: GroceryItem[]; savedAt: number | null };
+
 async function writeCache(items: GroceryItem[], savedAt: number) {
+  // Every write here is the whole list, so the in-memory copy follows it, even after the screen is gone.
+  tabMemory.revise(MEMORY_KEY, (kept: GroceryMemory) => ({ ...kept, items, savedAt }));
   try {
     const db = await openCache();
     await new Promise<void>((resolve, reject) => {
@@ -108,12 +116,13 @@ export default function GroceryPage() {
   const hold = readSkeletonHold(search, holdsOn);
   const overlayOn = useOverlays();
   const overlayHold = readOverlayHold(search, useOverlayHolds());
-  const [mode, setMode] = useState<"loading" | "ready" | "error">("loading");
-  const [rawItems, setItems] = useState<GroceryItem[]>([]);
+  const recalled = useTabRecall<GroceryMemory>(MEMORY_KEY);
+  const [mode, setMode] = useState<"loading" | "ready" | "error">(recalled ? "ready" : "loading");
+  const [rawItems, setItems] = useState<GroceryItem[]>(() => recalled?.items ?? []);
   const [reloading, setReloading] = useState(false);
   const [offline, setOffline] = useState(false);
   const [link, setLink] = useState<"live" | "offline" | "reconnecting" | "back">("live");
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(recalled?.savedAt ?? null);
   const [sheet, setSheet] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -147,6 +156,7 @@ export default function GroceryPage() {
     },
     onDeleted: (id) => {
       setItems((current) => current.filter((row) => row.id !== id));
+      tabMemory.revise(MEMORY_KEY, (kept: GroceryMemory) => ({ ...kept, items: kept.items.filter((row) => row.id !== id) }));
       // Outside the state update, so it still runs if the page was left during the Undo window.
       void readCache().then((snap) => {
         if (snap) return writeCache(snap.items.filter((row) => row.id !== id), Date.now());
@@ -154,6 +164,8 @@ export default function GroceryPage() {
     },
   });
   const items = useMemo(() => (swipe.hidden.length ? rawItems.filter((item) => !swipe.hidden.includes(item.id)) : rawItems), [rawItems, swipe.hidden]);
+  const kept = useMemo<GroceryMemory>(() => ({ items, savedAt }), [items, savedAt]);
+  useTabRemember(MEMORY_KEY, kept, mode === "ready");
   const [conflict, setConflict] = useState<EditConflict | null>(null);
   const editRef = useRef({ open: false, id: "", draft: emptyDraft(), base: emptyDraft(), baseAt: 0 });
   const seenRef = useRef(false);
@@ -222,7 +234,8 @@ export default function GroceryPage() {
       if (quiet) return;
       const snap = await readCache();
       showCached(snap);
-      if (!snap) setMode("error");
+      // A list already on screen (kept from an earlier visit, say) stays up; only a first load that fails shows the error.
+      if (!snap) setMode((current) => (current === "ready" ? current : "error"));
     } finally {
       if (showBar) setReloading(false);
     }

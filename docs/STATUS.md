@@ -4,7 +4,7 @@ Last updated: Dec 17, 2026
 
 ## Where things stand
 
-- Live in production: Tasks, Grocery, Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending) and Jobs. Investments is built but hidden until Archer sends data. Journal is built (composer saves, streak card) and still hidden.
+- Live in production: Tasks, Grocery, Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending) and Jobs. Investments is built but hidden until Archer sends data. Journal is finished (write, streak, edit and delete, real entries only) and still hidden; going live waits on Joe.
 - Storage: the Turso migration is done. All five areas run on Turso in production (`JOEHUB_BACKEND_TASKS`, `_GROCERY`, `_FINANCE`, `_JOBS`, `_JOURNAL` = `sqlite`), each copy passed verify on Dec 14. Jobs and the Journal entries came straight from the Notion export; Notion is a frozen archive. S13 (merging the old box database) is dropped: it held only test data. Upstash still holds sessions and rate limits, plus the stale pre-cutover copies of each area. Rollback for an area is still: unset its flag and redeploy (edits made on Turso since the flip would need copying back).
 - Bots: the Grok bots read and write through the JoeHub connector (`/api/mcp`, one shared bot token, every call names its bot; stories MA–MF, PRs #140–#150). Bot guide v2.2 is with every bot. Only Cato and Ledger message Joe; the others leave open loops.
 - Notion retirement: done Dec 15. The five bot tables (open loops, sell items, dream list, idea bank, budget limits) are filled and readable in Settings → Data.
@@ -13,7 +13,7 @@ Last updated: Dec 17, 2026
 
 Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots (done), 3) release v1, 4) feature batches.
 
-1. v1 release: scope waits on Joe (whether Journal turns on for 1.0).
+1. v1 release: scope waits on Joe. Journal is ready to turn on (Dec 17 PR: edit, delete, sample feed removed); turning it on is his yes.
 2. Proposed, needs Joe's OK because it removes code: S14, retire Upstash for area data. Make `sqlite` the only area store, drop the area paths in `store-upstash.mjs` and the per-area flags, and keep Upstash only for sessions and rate limits (or move those too). Until then an unset flag silently reads the stale Upstash copy.
 3. Feature batches, in backlog order.
 4. Guided Finance (Dec 17, from Joe: Finance is still not fun or intuitive). Proposed order, waiting on Joe's OK: FQ Finance check-in on Overview, then FR plain-language verdicts on every screen, then FS color, icons and small wins, then FT "What is this?" explainers. One PR each, previewed on Joe's phone before merge.
@@ -28,7 +28,7 @@ Open PRs #133 (swipe to delete with Undo on Tasks and Grocery) and #134 are bein
 - Notion comparison: the missing Nov 11–Dec 12 transactions and one bill are Ledger's to backfill through the connector. The script's newer-balance check now reads Ledger's epoch-ms balance dates correctly (Dec 16).
 - Old Cato token: revoke with `ingest-token.mjs --revoke --name Cato` if not done. The `joehub-exports` repo goes after Cato's export routine is removed and no new commits land.
 - Jobs: jobs made before JG have no history ("History starts here"). Deleting a message keeps its history line.
-- Journal: editing, deleting and filtering past entries are not built. The sample feed is demo data, labeled as samples. Bot check-ins count toward the streak.
+- Journal: filtering past entries is not built (not selected). Editing changes text only (no date field). Bot check-ins count toward the streak, and Joe can edit or delete them.
 - Finance: the forecast counts bills and entered income only, not card payments or spending. Undo in swipe review clears on reload. A new bucket can't get a weekly cap yet. Some data-palette colors are green (Groceries, cash accounts, one goal).
 - Flaky browser tests seen once each, pass on re-run: account groups, the headline swipe, the task overlay, one bucket test under load.
 - XL follow-ups: keep the last list in memory so a tab switch never shows the header alone; watch the glass on an older iPhone.

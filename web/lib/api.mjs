@@ -1164,6 +1164,15 @@ export function handleJournalPost(body, headers, env, store, limiter, now, ip) {
   return journalCall(headers, env, store, limiter, now, ip, "createJournalEntry", () => store.createJournalEntry(body, now));
 }
 
+/** Edit or delete one entry, Joe's or a bot's. Unknown ids are 404; refused text is 400 with the field name only. */
+export function handleJournalPatch(id, body, headers, env, store, limiter, now, ip) {
+  return journalCall(headers, env, store, limiter, now, ip, "patchJournalEntry", () => store.patchJournalEntry(String(id || ""), body, now));
+}
+
+export function handleJournalDelete(id, headers, env, store, limiter, now, ip) {
+  return journalCall(headers, env, store, limiter, now, ip, "deleteJournalEntry", () => store.deleteJournalEntry(String(id || "")));
+}
+
 export function handleJobPatch(id, body, headers, env, store, limiter, now, ip) {
   return jobsCall(headers, env, store, limiter, now, ip, "patchJob", () => store.patchJob(id, body, now));
 }

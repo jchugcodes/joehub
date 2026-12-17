@@ -4,10 +4,11 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess, waitForChrome, waitForHttp } from "./support/harness.mjs";
 import { pinAsOfScript } from "./support/as-of.mjs";
-import { pointerClick } from "./support/pointer.mjs";
+import { controlFinder, pointerClick } from "./support/pointer.mjs";
 
 // LB at 390 and 1280, in preview mode: write an entry, save, reload and see it; Cancel changes nothing; a failed
-// save keeps the text and says so; an empty entry can not be saved. Fictional text only. The entry's day comes
+// save keeps the text and says so; an empty entry can not be saved. Dec 17: open the entry, edit it (Cancel and a
+// failed save change nothing), reload, then delete it after a confirm; the streak and the list drop it. Fictional text only. The entry's day comes
 // from the server clock, so the test checks the text and not the date.
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
@@ -197,11 +198,71 @@ async function journeyAt(cookie, width, height, label, text) {
     assert.equal(await evalPage(send, fits), "fit", `${label}: streak card fits`);
     await press(send, "[data-streak-current]");
 
-    // Still there after a reload, and the sample check-ins are labeled as samples.
+    // Still there after a reload, and only saved entries are on the page: no sample feed.
     await open();
     assert.equal(JSON.parse(await evalPage(send, shown))[0], text);
-    assert.match(await evalPage(send, "document.querySelector('[data-demo-note]').innerText"), /not your entries/);
+    assert.equal(await evalPage(send, "document.querySelector('[data-demo-note], [aria-label=\"Journal filters\"]') ? 'demo' : 'none'"), "none");
+    assert.doesNotMatch(await evalPage(send, "document.body.innerText"), /Example check-ins|Wins & dates/);
     assert.equal(await evalPage(send, fits), "fit", `${label}: no sideways scroll`);
+
+    // Open the entry in its panel.
+    const id = await evalPage(send, "fetch('/api/journal/notes', { cache: 'no-store' }).then((r) => r.json()).then((body) => body.entries[0].id)");
+    const row = `[data-entry-note=${JSON.stringify(id)}]`;
+    await press(send, row);
+    await waitFor(send, "document.querySelector('[data-overlay=panel] [data-entry-text]') ? 'yes' : ''", `${label}: panel open`);
+    assert.equal(await evalPage(send, "document.querySelector('[data-entry-text]').innerText"), text);
+    assert.equal(await evalPage(send, fits), "fit", `${label}: panel fits`);
+
+    // Edit, then Cancel: nothing changes.
+    await press(send, "[data-edit-entry]");
+    await waitFor(send, "document.querySelector('#journal-edit-text') ? 'yes' : ''", `${label}: edit open`);
+    assert.equal(await evalPage(send, "document.querySelector('#journal-edit-text').value"), text, "prefilled");
+    await evalPage(send, "(() => { const el = document.querySelector('#journal-edit-text'); el.focus(); el.select(); return 'yes'; })()");
+    await send("Input.insertText", { text: "Thrown away edit (example)" });
+    await waitFor(send, steady("[data-overlay=panel] h2"), `${label}: edit settled`);
+    await pointerClick(send, evalPage, controlFinder("Cancel", "document.querySelector('[data-overlay=panel]')"));
+    await waitFor(send, "document.querySelector('[data-entry-text]') ? 'yes' : ''", `${label}: back to view`);
+    assert.equal(await evalPage(send, "document.querySelector('[data-entry-text]').innerText"), text, "Cancel changed nothing");
+    assert.equal(JSON.parse(await evalPage(send, stored))[0], text);
+
+    // A failed save keeps the edit and changes nothing; then it saves.
+    const changed = `${text} and a walk (example)`;
+    await press(send, "[data-edit-entry]");
+    await waitFor(send, "document.querySelector('#journal-edit-text') ? 'yes' : ''", `${label}: edit open again`);
+    await evalPage(send, "(() => { const el = document.querySelector('#journal-edit-text'); el.focus(); el.select(); return 'yes'; })()");
+    await send("Input.insertText", { text: changed });
+    await evalPage(send, failNext("PATCH"));
+    await press(send, "[data-save-edit]");
+    await waitFor(send, "document.querySelector('[data-edit-error]') ? 'yes' : ''", `${label}: edit error`);
+    assert.equal(await evalPage(send, "document.querySelector('#journal-edit-text').value"), changed);
+    assert.equal(JSON.parse(await evalPage(send, stored))[0], text, "a failed edit saved nothing");
+    await evalPage(send, "window.__restore(); 'yes'");
+    await press(send, "[data-save-edit]");
+    await waitFor(send, "document.querySelector('[data-entry-text]') ? 'yes' : ''", `${label}: edit saved`);
+    assert.equal(await evalPage(send, "document.querySelector('[data-entry-text]').innerText"), changed);
+    assert.match(await evalPage(send, "document.querySelector('[data-entry-meta]').innerText"), /Edited/);
+    assert.equal(JSON.parse(await evalPage(send, stored))[0], changed);
+
+    // Holds after a reload of the entry's own address.
+    await send("Page.navigate", { url: `${base()}/journal/${encodeURIComponent(id)}` });
+    await waitFor(send, "document.querySelector('[data-entry-text]') ? document.querySelector('[data-entry-text]').innerText : ''", `${label}: reopened`);
+    assert.equal(await evalPage(send, "document.querySelector('[data-entry-text]').innerText"), changed);
+
+    // Delete asks first; Cancel keeps it; Delete removes it and the streak with it.
+    await press(send, "[data-delete-row]");
+    await waitFor(send, "document.querySelector('[role=alertdialog]') ? 'yes' : ''", `${label}: confirm open`);
+    await pointerClick(send, evalPage, controlFinder("Cancel", "document.querySelector('[role=alertdialog]')"));
+    await waitFor(send, "document.querySelector('[role=alertdialog]') ? '' : 'yes'", `${label}: confirm closed`);
+    assert.equal(JSON.parse(await evalPage(send, stored)).length, 1, "Cancel deleted nothing");
+    await press(send, "[data-delete-row]");
+    await waitFor(send, "document.querySelector('[role=alertdialog]') ? 'yes' : ''", `${label}: confirm open again`);
+    await pointerClick(send, evalPage, controlFinder("Delete", "document.querySelector('[role=alertdialog]')"));
+    await waitFor(send, "location.pathname === '/journal' && !document.querySelector('[data-overlay=panel]') ? 'yes' : ''", `${label}: back on the list`);
+    assert.equal(await evalPage(send, stored), "[]", "deleted on the server");
+    await open();
+    assert.equal(await evalPage(send, "document.querySelector('[data-notes-state]').getAttribute('data-notes-state')"), "empty");
+    assert.equal(await evalPage(send, "document.querySelector('[data-streak-card]') ? 'streak' : 'none'"), "none");
+    assert.match(await evalPage(send, "document.querySelector('[data-state=empty]').innerText"), /No entries yet/);
   } finally {
     close();
   }

@@ -13,7 +13,7 @@ import { validateListCreate, validateListPatch } from "./list-store.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { createFinanceReads } from "./finance-box.mjs";
 import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
-import { createEntry, journalSnapshot } from "./journal.mjs";
+import { createEntry, deleteEntry, journalSnapshot, patchEntry } from "./journal.mjs";
 import { createFinanceWrites } from "./finance-writes.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import {
@@ -643,6 +643,19 @@ export function createSqliteStore({ client, url, authToken, env = process.env } 
       if (result.status === 201) {
         await run("INSERT INTO journal_docs (web_id, body, created_at) VALUES (?, ?, ?)", [result.entry.id, JSON.stringify(result.entry), result.entry.createdAt]);
       }
+      return { status: result.status, body: result.body };
+    },
+    // Edit rewrites the one row's body (created_at stays); delete removes the row.
+    async patchJournalEntry(id, raw, now = Date.now()) {
+      const row = await one("SELECT body FROM journal_docs WHERE web_id = ?", [String(id)]);
+      const result = patchEntry(row ? [parse(String(row.body))] : [], id, raw, now);
+      if (result.status === 200) await run("UPDATE journal_docs SET body = ? WHERE web_id = ?", [JSON.stringify(result.entry), String(id)]);
+      return { status: result.status, body: result.body };
+    },
+    async deleteJournalEntry(id) {
+      const row = await one("SELECT body FROM journal_docs WHERE web_id = ?", [String(id)]);
+      const result = deleteEntry(row ? [parse(String(row.body))] : [], id);
+      if (result.status === 200) await run("DELETE FROM journal_docs WHERE web_id = ?", [String(id)]);
       return { status: result.status, body: result.body };
     },
     ...createFinanceReads({ execute: (query) => run(query.sql, query.args || []) }, { allowSeed, env, transact }),

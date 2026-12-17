@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
 import { useOverlayHolds, useSkeletonHolds } from "./LivePages";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { useSkeletonPhase } from "./SkeletonHold";
+import { useTabRecall, useTabRemember } from "../lib/use-tab-memory";
 import { AccountsSkeleton, LoadError, TextLine } from "./Skeleton";
 import { accountUrls, clearAccountWarm, prefetchAccount, warmGet } from "../lib/account-warm.mjs";
 import { PayoffPanel } from "./PayoffPanel";
@@ -179,9 +180,15 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const previewEmpty = search.get("view") === "empty" || hold === "empty";
   const previewLink = search.get("link") || "";
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  // XL: the last list (and the open account's rows), kept in memory, so a tab switch back shows it at once and
+  // refreshes behind it.
+  const memoryKey = `accounts|${asOf}|${selectedId}`;
+  const recalled = useTabRecall<{ snapshot: Snapshot; rows: Txn[] }>(memoryKey);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(recalled?.snapshot ?? null);
   const [failed, setFailed] = useState(false);
-  const [rows, setRows] = useState<Txn[]>([]);
+  const [rows, setRows] = useState<Txn[]>(() => recalled?.rows ?? []);
+  const kept = useMemo(() => (snapshot ? { snapshot, rows } : null), [snapshot, rows]);
+  useTabRemember(memoryKey, kept, Boolean(kept));
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
   const [notice, setNotice] = useState("");
