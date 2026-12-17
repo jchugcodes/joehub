@@ -231,6 +231,7 @@ test("Overview's headline line takes the change line's color: gain the good way,
   assert.doesNotMatch(paths, /chart-positive|chart-negative|--gain|--warn|deltaCents/);
   // The change line takes its color from the direction rule (lib/headline.mjs toneClass), never from the sign.
   assert.match(headline, /const changeTone = view\.change \? toneClass\(view\.change\.tone\) : "text-muted";/);
-  // Over plan is still the one alarm on the pace bar.
-  assert.match(overview, /overview\.month\.percent > 100 \? ALERT : "var\(--brand\)"/);
+  // Over plan is still the one alarm on the pace bar, which lives in the check-in now (FQ).
+  assert.doesNotMatch(overview, /data-month-bar/);
+  assert.match(read("components/FinanceCheckin.tsx"), /check\.bar\.over \? "bg-warn" : "bg-brand"/);
 });
