@@ -12,11 +12,20 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
+import { detroitYmd } from "../lib/finance.mjs";
 import { localLibsqlUrl, readLibsqlConfig } from "../lib/libsql-config.mjs";
 import { RECORD_TABLES } from "../lib/records.mjs";
 
 const IMPORTER = "Notion import";
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/** A hub balanceAsOf as a YYYY-MM-DD Detroit day: Ledger stores epoch ms, manual edits may store a date string. */
+export function hubAsOfDay(value) {
+  if (Number.isFinite(value)) return detroitYmd(value);
+  const text = String(value ?? "").trim();
+  if (/^\d+$/.test(text)) return detroitYmd(Number(text));
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : "";
+}
 
 /** RFC 4180 CSV: quoted fields, doubled quotes, CRLF or LF. Returns objects keyed by the header row. */
 export function parseCsv(text) {
@@ -260,7 +269,7 @@ export async function compareFinance(dir, client) {
   const accounts = notionAccounts.map((n) => {
     const match = hub.account.find((a) => (n.last4 && a.mask === n.last4) || String(a.name || "").toLowerCase() === String(n.name || "").toLowerCase());
     if (!match) return { ...n, hub: null };
-    const hubAsOf = String(match.balanceAsOf || "").slice(0, 10);
+    const hubAsOf = hubAsOfDay(match.balanceAsOf);
     return { ...n, hub: { name: match.name, cents: match.balanceCents, asOf: hubAsOf }, newer: Boolean(n.asOf && (!hubAsOf || n.asOf > hubAsOf)), differs: n.cents != null && n.cents !== match.balanceCents };
   });
 
