@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, hiddenBucketsLabel, isRealYmd, money, removeBucketDetail, spendCents, weekLabel, weekStart } from "../lib/finance.mjs";
 import { showMonthBudget } from "../lib/live-pages.mjs";
-import { capField, capsDraftLine, capsPayload, capsView } from "../lib/caps-view.mjs";
+import { capField, capsDraftLine, capsPayload, capsView, reloadAfterCapsSave } from "../lib/caps-view.mjs";
 import { categoryBar, OVER_FILL } from "../lib/spending-bars.mjs";
 import { weekSplit, weekTotalLine } from "../lib/spending-week.mjs";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
@@ -701,7 +701,9 @@ export function FinanceSpending() {
         return;
       }
       capsIdem.current = "";
-      await load();
+      // The caps are saved now; a failed reload shows the week's load error, not a save failure.
+      const after = await reloadAfterCapsSave(() => load());
+      if (!after.reloaded) setFailed(true);
       const next = new URLSearchParams(window.location.search);
       next.delete("edit");
       const query = next.toString();
@@ -1196,7 +1198,7 @@ export function FinanceSpending() {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-meta text-muted">The total stays {money(caps.totalCents)}. A new bucket has no cap.</p>
+            <p className="mt-3 text-meta text-muted">The total stays {money(caps.totalCents)}. To cap a new bucket, move money into it from another.</p>
           </form>
         ) : (
           <p className="py-10 text-center text-body text-muted" data-state="empty">No buckets have a weekly cap.</p>
