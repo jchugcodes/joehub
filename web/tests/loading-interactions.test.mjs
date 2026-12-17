@@ -32,7 +32,8 @@ const PROBE = `(() => {
   window.__xl = xl;
   const real = window.fetch.bind(window);
   window.fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : input.url;
+    // Next's own reads pass a URL object, which has no .url.
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!url.includes("/api/finance/")) return real(input, init);
     const started = performance.now();
     const cache = read("cache", {});
@@ -150,6 +151,14 @@ async function switchTab(page, href) {
   })()`);
 }
 
+// A full page load of Overview. Screens keep their last list in memory for the rest of a page load (XL), so a
+// tab switch back to a screen already visited never shows its skeleton; a fresh page starts that memory empty.
+async function fresh(page, base) {
+  await page.evaluate("window.__stale = true");
+  await page.send("Page.navigate", { url: `${base}/finance` });
+  await page.waitFor("!window.__stale && !document.querySelector('.launch-screen') && document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "fresh overview", 60000);
+}
+
 const settings = (page, values) =>
   page.evaluate(`(() => { const values = ${JSON.stringify(values)}; for (const [key, value] of Object.entries(values)) sessionStorage.setItem("xl." + key, JSON.stringify(value)); return "yes"; })()`);
 
@@ -218,6 +227,7 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       await switchTab(page, "/finance");
       await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "back to overview");
       await settings(page, { replay: true });
+      await fresh(page, base);
 
       // 1. A fast load (data at once) never shows a skeleton: the content simply arrives, in one reveal.
       await settings(page, { delay: 0 });
@@ -232,10 +242,53 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       assert.deepEqual([...new Set(fast.reveals.map((entry) => entry.name))], ["reveal-in"]);
       assert.ok(fast.reveals.some((entry) => entry.where === "spending"), JSON.stringify(fast.reveals));
 
+      // 1b. Back to a tab already visited in this page load: the list it showed is there in the same frame the
+      //     screen mounts (never the header alone), with no skeleton, while a refresh goes out behind it.
+      await switchTab(page, "/finance");
+      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "overview before the return");
+      await settings(page, { delay: 900 });
+      await page.evaluate("window.__xl.skeletons = []; window.__xl.api = []; window.__xl.errors = []; 'yes'");
+      await page.waitFor("document.querySelector(\"nav[aria-label='Finance sections'] a[href='/finance/spending']\") && document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "spending tab");
+      const back = await probe(page, `new Promise((resolve) => {
+        const link = document.querySelector("nav[aria-label='Finance sections'] a[href='/finance/spending']");
+        if (!link) {
+          resolve(JSON.stringify({ path: location.pathname, nolink: true }));
+          return;
+        }
+        link.click();
+        const started = performance.now();
+        let left = null;
+        const tick = () => {
+          const now = performance.now();
+          if (left == null && !document.querySelector('[data-reveal="overview"]')) left = now;
+          const list = document.querySelector('[data-reveal="spending"]');
+          if (left != null) resolve(JSON.stringify({ sameFrame: Boolean(list), bones: document.querySelectorAll("[data-skeleton]").length }));
+          else if (now - started > 20000) resolve(JSON.stringify({ missing: true }));
+          else requestAnimationFrame(tick);
+        };
+        tick();
+      })`);
+      assert.deepEqual(back, { sameFrame: true, bones: 0 }, "the kept list shows as the screen mounts");
+      await page.waitFor("window.__xl.api.some((call) => call.url.includes('/api/finance/spending/month')) ? 'yes' : ''", "background refresh of the kept list", 10000);
+      const returned = await record(page);
+      assert.deepEqual(returned.skeletons, [], "no skeleton on a return");
+      assert.deepEqual(returned.errors, []);
+      // A failed refresh keeps the kept list up rather than an error.
+      await switchTab(page, "/finance/bills");
+      await page.waitFor("document.querySelector('[data-reveal=\"bills\"]') ? 'yes' : ''", "bills for the failed refresh");
+      await settings(page, { delay: 0, fail: true });
+      await switchTab(page, "/finance/spending");
+      await page.waitFor("window.__xl.api.some((call) => call.url.includes('/api/finance/buckets')) ? 'yes' : ''", "failed refresh", 10000);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const kept = await record(page);
+      assert.equal(await page.evaluate("document.querySelector('[data-reveal=\"spending\"]') && !document.querySelector(\"[data-state='error']\") ? 'kept' : 'lost'"), "kept");
+      assert.deepEqual(kept.skeletons, []);
+      await settings(page, { fail: false });
+
       // 2. Data that lands just after the delay: the skeleton appears no sooner than 180ms after the tap
       //    and stays its full minimum, though the data is already here; then content arrives at once.
-      await switchTab(page, "/finance");
-      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "overview again");
+      //    A first visit in this page load: the fresh page starts with nothing kept.
+      await fresh(page, base);
       await settings(page, { delay: 120 });
       await switchTab(page, "/finance/spending");
       await page.waitFor("document.querySelector('[data-reveal=\"spending\"]') ? 'yes' : ''", "held spending");
@@ -256,8 +309,7 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       for (const entry of heldReveals) assert.ok(Math.abs(entry.at - bones.removed) < 60, `reveal ${Math.round(entry.at - bones.removed)}ms from the skeleton leaving`);
 
       // 3. A slow load: the skeleton has been up long enough, so content follows the data with no extra hold.
-      await switchTab(page, "/finance");
-      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "overview third");
+      await fresh(page, base);
       await settings(page, { delay: 900 });
       await switchTab(page, "/finance/bills");
       await page.waitFor("document.querySelector('[data-reveal=\"bills\"]') ? 'yes' : ''", "slow bills");
@@ -271,13 +323,11 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
 
       // 3b. A load that fails while its skeleton is up: the skeleton keeps its minimum, then the error with
       //     Retry takes its place in the same frame, never under it, and stays put. Retry loads again.
-      // Accounts keeps a 20s warm copy of its last read in memory, so it gets a fresh page instead of a tab switch.
-      for (const [href, name, fresh] of [["/finance/spending", "spending", false], ["/finance/bills", "bills", false], ["/finance/accounts", "accounts", true]]) {
-        await switchTab(page, "/finance");
-        await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", `overview before ${name} fails`);
+      //     Each is a first visit in a fresh page, so nothing kept from earlier stands in for the load.
+      for (const [href, name] of [["/finance/spending", "spending"], ["/finance/bills", "bills"], ["/finance/accounts", "accounts"]]) {
+        await fresh(page, base);
         await settings(page, { delay: 300, fail: true });
-        if (fresh) await page.send("Page.navigate", { url: `${base}${href}` });
-        else await switchTab(page, href);
+        await switchTab(page, href);
         await page.waitFor("document.querySelector(\"[data-state='error'] button\") ? 'yes' : ''", `${name} error`);
         await new Promise((resolve) => setTimeout(resolve, 400));
         const failed = await record(page);
@@ -291,6 +341,8 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
         await settings(page, { delay: 0, fail: false });
         await page.evaluate("document.querySelector(\"[data-state='error'] button\").click()");
         await page.waitFor(`document.querySelector('[data-reveal="${name}"]') && !document.querySelector("[data-state='error']") ? 'yes' : ''`, `${name} retried`);
+        // Let the retried screen's reveal play out here, so it never lands in the next step's count.
+        await new Promise((resolve) => setTimeout(resolve, 500));
       }
 
       // 4. Once per load: Overview paints from its saved snapshot, then refreshes in the background.
@@ -359,6 +411,7 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
 
       // 6. Reduced motion: the reveal and the skeleton only fade, the shimmer rests, and panels fade in place.
       await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await fresh(page, base);
       await settings(page, { replay: true, delay: 400 });
       await switchTab(page, "/finance/spending");
       const still = JSON.parse(await page.waitFor(`(() => {

@@ -9,6 +9,7 @@ import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs"
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { BillsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
 import { useSkeletonPhase } from "./SkeletonHold";
+import { useTabRecall, useTabRemember } from "../lib/use-tab-memory";
 import { useOverlayHolds, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { DeleteRow, FactRow, FieldGroup } from "./FieldGroup";
 import { FinanceTabs } from "./FinanceTabs";
@@ -127,7 +128,11 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
   const skeletonRef = useRef(false);
   skeletonRef.current = skeletonOn;
   const previewLink = search.get("link") || "";
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  // XL: the last list, kept in memory, so a tab switch back shows it at once and refreshes behind it.
+  const memoryKey = `bills|${asOf}`;
+  const recalled = useTabRecall<Snapshot>(memoryKey);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(recalled ?? null);
+  useTabRemember(memoryKey, snapshot, Boolean(snapshot));
   const [failed, setFailed] = useState(false);
   const pendingBills = !snapshot && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
   const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pendingBills, Boolean(snapshot) || hold === "refresh" || hold === "empty", failed && !snapshot);
