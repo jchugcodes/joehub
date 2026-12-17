@@ -58,7 +58,7 @@ function daysToGo(month) {
 
 /**
  * How the month is going, in one sentence, plus the pace bar's figures.
- * - tone "over": spent more than the plan (warn: sentence and bar).
+ * - tone "over": spent more than the plan (the bar turns warn; the sentence stays ink).
  * - tone "ahead": under the plan but spending faster than the month is passing.
  * - tone "pace": at or under the month's pace.
  * - tone "plain": no plan (or the plan is hidden), so no bar.
@@ -125,17 +125,19 @@ function capsItem(caps) {
   };
 }
 
-function billItem(bills, today) {
+function billItem(bills, today, dismissed = []) {
   if (!dated(today)) return null;
   const soon = (Array.isArray(bills) ? bills : [])
     .filter(Boolean)
     .map((bill) => ({ bill, next: nextAutopay(bill, today) }))
     .filter((row) => row.next && (daysBetween(today, row.next) ?? 99) >= 0 && daysBetween(today, row.next) <= BILL_SOON_DAYS)
     .sort((a, b) => a.next.localeCompare(b.next) || String(a.bill.name || "").localeCompare(String(b.bill.name || "")));
-  if (!soon.length) return null;
-  const first = soon[0];
+  // A dismissed bill only hides itself: the next bill due soon takes its place.
+  const open = soon.filter((row) => !isDismissed(dismissed, `bill:${row.bill.id}`, today));
+  if (!open.length) return null;
+  const first = open[0];
   const amount = Number.isInteger(first.bill.amountCents) ? Math.abs(first.bill.amountCents) : 0;
-  const more = soon.length - 1;
+  const more = open.length - 1;
   return {
     id: `bill:${first.bill.id}`,
     kind: "bill",
@@ -214,7 +216,7 @@ export function dismiss(stored, id, today) {
  * @param {{ today?: string, caps?: any[] | null, bills?: any[] | null, accounts?: any[] | null, reviewCount?: number | null, dismissed?: string[] }} [input]
  */
 export function checkinItems({ today, caps = null, bills = null, accounts = null, reviewCount = null, dismissed = [] } = {}) {
-  const all = [capsItem(caps), billItem(bills, today), staleItem(accounts, today), reviewItem(reviewCount)].filter(Boolean);
+  const all = [capsItem(caps), billItem(bills, today, dismissed), staleItem(accounts, today), reviewItem(reviewCount)].filter(Boolean);
   all.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
   return all.filter((item) => !isDismissed(dismissed, item.id, today)).slice(0, MAX_ITEMS);
 }

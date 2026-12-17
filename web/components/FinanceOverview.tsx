@@ -329,7 +329,6 @@ export function FinanceOverview() {
     }
   }, []);
 
-
   const loadSetAside = useCallback(async () => {
     setAsideRead.current = Date.now();
     try {
@@ -646,15 +645,6 @@ export function FinanceOverview() {
                   }
                   href={withClock("/finance/spending?period=month")}
                 >
-                  {planOn && overview.month.percent != null ? (
-                    <span className="relative mt-2 block h-1 rounded-full bg-line" data-month-bar={overview.month.percent}>
-                      <span
-                        className="block h-full rounded-full"
-                        style={{ width: `${Math.max(0, Math.min(100, overview.month.percent))}%`, background: overview.month.percent > 100 ? ALERT : "var(--brand)" }}
-                      />
-                      <span className="absolute -top-1 h-3 w-px bg-ink" style={{ left: `${Math.min(100, Math.round((overview.month.day / overview.month.days) * 100))}%` }} />
-                    </span>
-                  ) : null}
                 </Row>
                 {cashFlow ? (
                   <Row

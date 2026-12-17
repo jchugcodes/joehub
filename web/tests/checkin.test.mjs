@@ -149,6 +149,17 @@ test("two bills soon: the first one, with how many more", () => {
   assert.equal(item.why, "$70 · 1 more in the next 3 days");
 });
 
+test("dismissing one bill leaves the next bill due soon", () => {
+  const bills = [
+    { id: "b1", name: "Phone (example)", amountCents: 6_500, dueDate: "2026-12-19", recurrence: "monthly" },
+    { id: "b2", name: "Internet (example)", amountCents: 7_000, dueDate: "2026-12-18", recurrence: "monthly" },
+  ];
+  const [item] = checkinItems({ today: TODAY, bills, dismissed: dismiss([], "bill:b2", TODAY) });
+  assert.equal(item.id, "bill:b1");
+  assert.match(item.title, /^Phone \(example\) autopays /);
+  assert.equal(item.why, "$65 · check there is enough");
+});
+
 test("dismissed today hides an item; dismissed yesterday does not", () => {
   const today = dismiss([], "review", TODAY);
   assert.deepEqual(today, ["review@2026-12-17"]);
