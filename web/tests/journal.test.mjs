@@ -102,7 +102,7 @@ async function openRoutes() {
   return { env, store: runtime.store, cookie: seal(SECRET, session.id), limiter: createLimiter(200) };
 }
 
-test("journal routes need a session, answer 400 plainly, and 404 in production", async () => {
+test("journal routes need a session, answer 400 plainly, and work in production", async () => {
   const { env, store, cookie, limiter } = await openRoutes();
   const headers = headersFor(cookie);
   assert.equal((await handleJournalGet(headersFor(""), env, store, limiter, NOW, IP)).status, 401);
@@ -120,12 +120,13 @@ test("journal routes need a session, answer 400 plainly, and 404 in production",
   const broken = { ...store, createJournalEntry: async () => { throw new Error("down"); } };
   assert.equal((await handleJournalPost({ text: "x" }, headers, env, broken, limiter, NOW, IP)).status, 503);
 
-  // Journal is hidden: production answers 404 for a signed-in session and writes nothing.
+  // Journal is live (Dec 17): production serves a signed-in session and still refuses a missing one.
   const production = { ...env, VERCEL_ENV: "production" };
-  assert.equal((await handleJournalGet(headers, production, store, limiter, NOW, IP)).status, 404);
-  assert.equal((await handleJournalPost({ text: "nope" }, headers, production, store, limiter, NOW, IP)).status, 404);
+  assert.equal((await handleJournalGet(headers, production, store, limiter, NOW, IP)).status, 200);
+  assert.equal((await handleJournalPost({ text: "In production (example)" }, headers, production, store, limiter, NOW, IP)).status, 201);
   assert.equal((await handleJournalGet(headersFor(""), production, store, limiter, NOW, IP)).status, 401);
-  assert.equal((await store.listJournalEntries()).entries.length, 1, "nothing was written in production");
+  assert.equal((await handleJournalPost({ text: "nope" }, headersFor(""), production, store, limiter, NOW, IP)).status, 401);
+  assert.equal((await store.listJournalEntries()).entries.length, 2);
 });
 
 test("cutover scripts carry journal entries: export, transform, import and verify agree", async () => {
@@ -262,7 +263,7 @@ for (const [kind, url] of [["memory", ":memory:"], ["file", "file"]]) {
   });
 }
 
-test("journal edit and delete routes: session, 400 by field name only, 404, and hidden in production", async () => {
+test("journal edit and delete routes: session, 400 by field name only, 404, and live in production", async () => {
   const { env, store, cookie, limiter } = await openRoutes();
   const headers = headersFor(cookie);
   const made = await handleJournalPost({ text: "Private words (example)" }, headers, env, store, limiter, NOW, IP);
@@ -279,8 +280,9 @@ test("journal edit and delete routes: session, 400 by field name only, 404, and 
   assert.equal((await handleJournalDelete("missing", headers, env, store, limiter, NOW, IP)).status, 404);
 
   const production = { ...env, VERCEL_ENV: "production" };
-  assert.equal((await handleJournalPatch(id, { text: "nope" }, headers, production, store, limiter, NOW, IP)).status, 404);
-  assert.equal((await handleJournalDelete(id, headers, production, store, limiter, NOW, IP)).status, 404);
+  assert.equal((await handleJournalPatch(id, { text: "nope" }, headersFor(""), production, store, limiter, NOW, IP)).status, 401);
+  assert.equal((await handleJournalDelete(id, headersFor(""), production, store, limiter, NOW, IP)).status, 401);
+  assert.equal((await handleJournalPatch("missing", { text: "x" }, headers, production, store, limiter, NOW, IP)).status, 404);
 
   const edited = await handleJournalPatch(id, { text: "Changed words (example)" }, headers, env, store, limiter, NOW + 10, IP);
   assert.deepEqual([edited.status, edited.body.text, edited.body.updatedAt], [200, "Changed words (example)", NOW + 10]);

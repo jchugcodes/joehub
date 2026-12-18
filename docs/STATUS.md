@@ -4,7 +4,7 @@ Last updated: Dec 17, 2026
 
 ## Where things stand
 
-- Live in production: Tasks, Grocery, Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending) and Jobs. Investments is built but hidden until Archer sends data. Journal is finished (write, streak, edit and delete, real entries only) and still hidden; going live waits on Joe.
+- Live in production: Tasks, Grocery, Finance (Overview, Accounts with Loans, Cards and Owed, Bills, Goals, Spending) Jobs and Journal (live Dec 17: write, streak, edit and delete, real entries only). Investments is built but hidden until Archer sends data.
 - Storage: the Turso migration is done. All five areas run on Turso in production (`JOEHUB_BACKEND_TASKS`, `_GROCERY`, `_FINANCE`, `_JOBS`, `_JOURNAL` = `sqlite`), each copy passed verify on Dec 14. Jobs and the Journal entries came straight from the Notion export; Notion is a frozen archive. S13 (merging the old box database) is dropped: it held only test data. Upstash still holds sessions and rate limits, plus the stale pre-cutover copies of each area. Rollback for an area is still: unset its flag and redeploy (edits made on Turso since the flip would need copying back).
 - Bots: the Grok bots read and write through the JoeHub connector (`/api/mcp`, one shared bot token, every call names its bot; stories MA–MF, PRs #140–#150). Bot guide v2.2 is with every bot. Only Cato and Ledger message Joe; the others leave open loops.
 - Notion retirement: done Dec 15. The five bot tables (open loops, sell items, dream list, idea bank, budget limits) are filled and readable in Settings → Data.
@@ -13,9 +13,9 @@ Last updated: Dec 17, 2026
 
 Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots (done), 3) release v1, 4) feature batches.
 
-1. v1 release: scope waits on Joe. Journal is ready to turn on (Dec 17 PR: edit, delete, sample feed removed); turning it on is his yes.
+1. v1 release: skipped for now (Joe, Dec 16); versions stay v0.N.
 2. Proposed, needs Joe's OK because it removes code: S14, retire Upstash for area data. Make `sqlite` the only area store, drop the area paths in `store-upstash.mjs` and the per-area flags, and keep Upstash only for sessions and rate limits (or move those too). Until then an unset flag silently reads the stale Upstash copy.
-3. Feature batches, in backlog order.
+3. Feature batches: leftovers from shipped stories (Dec 16-17: caps for new buckets #152, tab memory #154, Journal edit/delete #155 and go-live). Home (navigation hub vs today's tasks and open loops) still has no spec; Joe may want to write it.
 
 Dec 16 (Joe): FP Overview overhaul (taller dated chart colored by direction, pills only for periods that differ, spent and income this month vs last, rows grouped This month and Ahead) merged in #153.
 
