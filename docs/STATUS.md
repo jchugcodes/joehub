@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 17, 2026
+Last updated: Dec 18, 2026
 
 ## Where things stand
 
@@ -16,7 +16,7 @@ Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots 
 1. v1 release: skipped for now (Joe, Dec 16); versions stay v0.N.
 2. Proposed, needs Joe's OK because it removes code: S14, retire Upstash for area data. Make `sqlite` the only area store, drop the area paths in `store-upstash.mjs` and the per-area flags, and keep Upstash only for sessions and rate limits (or move those too). Until then an unset flag silently reads the stale Upstash copy.
 3. Feature batches: leftovers from shipped stories (Dec 16-17: caps for new buckets #152, tab memory #154, Journal edit/delete #155 and go-live). Home (navigation hub vs today's tasks and open loops) still has no spec; Joe may want to write it.
-4. Finance redesign (Dec 18, from Joe: rethink every screen, fewer captions, make it grab the user). FU in the backlog: four tabs (Home, Budget, Activity, Wealth), one PR each, order FV, FW, FX, FY, waiting on Joe's OK. FQ check-in shipped (#156); FR (#159) is held and superseded.
+4. joehub redesign (Dec 18, Joe OK'd): build Joe's Claude Design system, epic FU in the backlog. Order: DS foundation (tokens, components, new mark), FV Finance Now, SD2 sort deck, FW Plan, FX Activity, FY Wealth and Forecast, TD Today and the tab bar, TG2 Tasks and Grocery, JJ Jobs and Journal. A copy of the design files is in the project files under design-system-ref. PR #159 closed; FQ check-in retires with Now.
 
 Dec 16 (Joe): FP Overview overhaul (taller dated chart colored by direction, pills only for periods that differ, spent and income this month vs last, rows grouped This month and Ahead) merged in #153.
 
