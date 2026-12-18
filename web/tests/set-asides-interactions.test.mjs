@@ -167,13 +167,14 @@ test("set-aside: add one, see available vs set aside, spend, undo, reload, and d
     assert.equal(cooked.result?.success, true);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 
+    // FR: the synthetic checking balance is stale (Nov 8), so Available to spend is not live and its Overview row
+    // stays hidden. The panel is still one link away (`panel=setaside`).
     async function openOverview(label) {
       await send("Page.navigate", { url: `${base()}/finance` });
-      await waitFor(send, "document.querySelector('main[data-ready=\"true\"] [data-row=\"setaside\"]') && !document.querySelector('[aria-busy=\"true\"]') && document.querySelector('[data-row=\"setaside\"] .tabular-nums') ? 'yes' : ''", `overview ${label}`);
+      await waitFor(send, "document.querySelector('main[data-ready=\"true\"] [data-setaside-state=\"stale\"]') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''", `overview ${label}`);
     }
     async function openPanel(label) {
-      await openOverview(label);
-      await pointerClick(send, evalPage, "document.querySelector('[data-row=\"setaside\"] button')");
+      await send("Page.navigate", { url: `${base()}/finance?panel=setaside` });
       await waitFor(send, settled, `panel ${label}`);
       await waitFor(send, "document.querySelector('[data-setaside=\"ready\"]') ? 'yes' : ''", `set-aside ${label}`);
     }
@@ -185,16 +186,15 @@ test("set-aside: add one, see available vs set aside, spend, undo, reload, and d
     const made = JSON.parse(await evalPage(send, "fetch('/api/finance/income', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Paycheck (example)', amountCents: 250000, nextDate: '2026-11-06', recurrence: 'biweekly', accountId: 'acct-checking' }) }).then((r) => r.json()).then((b) => JSON.stringify(b))"));
     assert.match(made.id, /^inc-/);
 
-    // Overview: one calm row with the figures, and the stale balances said out loud.
+    // Overview: the figure is not live (a stale balance), so the row is hidden rather than saying "Not live".
     await openOverview("start");
     const cash = JSON.parse(await evalPage(send, API)).totals.cashCents;
     assert.equal(cash, 247_236 + 840_000 + 160_000, "checking, savings and the cash reserve");
-    const row0 = String(await evalPage(send, rowText));
-    assert.ok(row0.includes("Available to spend") && row0.includes(money(cash)), row0);
-    assert.ok(row0.includes("Not live, as of Nov 8") && row0.includes("Set aside $0"), row0);
+    assert.equal(String(await evalPage(send, rowText)), "", "no Available to spend row while it is not live");
+    assert.doesNotMatch(String(await evalPage(send, "document.querySelector('main').innerText")), /Not live/);
     assert.equal(await evalPage(send, fits), "fit");
 
-    await pointerClick(send, evalPage, "document.querySelector('[data-row=\"setaside\"] button')");
+    await send("Page.navigate", { url: `${base()}/finance?panel=setaside` });
     await waitFor(send, settled, "panel start");
     await waitFor(send, "document.querySelector('[data-setaside=\"ready\"]') ? 'yes' : ''", "set-aside start");
     assert.ok(await evalPage(send, "document.querySelector('[data-setaside-none]') ? 'yes' : ''"), "empty state");
@@ -218,14 +218,14 @@ test("set-aside: add one, see available vs set aside, spend, undo, reload, and d
     assert.equal(await evalPage(send, "document.querySelector('[data-setaside-held]').innerText"), "$200");
     assert.equal(await evalPage(send, fits), "fit");
 
-    // Reload: the figures hold, on the panel and on the Overview row.
+    // Reload: the figures hold on the panel; the Overview row stays hidden while cash is not live.
     await openPanel("reloaded");
     assert.equal(await evalPage(send, "document.querySelectorAll('[data-setaside-row]').length"), 1, "it survives a reload");
     assert.equal(await attr("data-set-aside"), 20_000);
     await pressLabel(send, evalPage, "Close");
     await waitFor(send, "!document.querySelector(\"[data-overlay='panel']\") ? 'yes' : ''", "panel closed");
-    await waitFor(send, `${rowText}.includes('Set aside $200') ? 'yes' : ''`, "row shows the set-aside after the panel closes");
-    assert.equal(String(await evalPage(send, rowText)).includes(money(cash - 20_000)), true);
+    await waitFor(send, "document.querySelector('[data-setaside-state=\"stale\"]') ? 'yes' : ''", "overview after the panel closes");
+    assert.equal(String(await evalPage(send, rowText)), "", "still hidden: the figure is not live");
 
     // Spent from it: $50 leaves $150 held, and Undo puts it back.
     await openPanel("spend");

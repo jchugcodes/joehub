@@ -497,6 +497,15 @@ export function createFinanceReads(db, { allowSeed = false, env = {}, transact =
       const current = await state();
       return incomeSnapshot(await readBlob(db, "income"), current.manualAccounts, now);
     },
+    // FR: the first recorded day of the daily balance snapshot, for Accounts' "since" line. One small query.
+    async financeBalanceFirst() {
+      const rows = await exec(db, "SELECT body FROM finance_blobs WHERE key LIKE 'balance:%' ORDER BY key ASC LIMIT 1");
+      try {
+        return rows.rows.length ? JSON.parse(String(rows.rows[0].body)) : null;
+      } catch {
+        return null;
+      }
+    },
     async financeSetAsideRows() {
       return { setAsides: (await readBlob(db, "set-asides")) || [], income: (await readBlob(db, "income")) || [] };
     },

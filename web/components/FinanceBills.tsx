@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { billMoney } from "../lib/bills.mjs";
 import { billDay, billDone, billLine, billsView, cadence, endLabel, nextAutopay, nextLine, planLabel } from "../lib/bills-view.mjs";
+import { billsVerdict } from "../lib/verdicts.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { BillsSkeleton, LoadError, RefreshBar, TextLine } from "./Skeleton";
@@ -850,6 +851,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
 
   const panelOpen = Boolean(selected || mode);
   const view = billsView(bills, today);
+  const verdict = billsVerdict(bills, today) as { tone: "plain"; text: string } | null;
   const showList = Boolean(snapshot) && !empty && !bones && !showError && !showEmptyHold;
 
   // One kind of row: name and amount, one muted line, chevron. The whole row opens the bill's panel.
@@ -935,6 +937,7 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
           {snapshot && !bones && !showError && !showEmptyHold && empty ? (
             <div className="reveal px-5 py-16 text-center" data-state="empty">
               <p className="text-section font-medium">No recurring bills</p>
+              <p className="mx-auto mt-1 max-w-[320px] text-meta text-muted">Add the bills that autopay, or mark a transaction as recurring from its panel.</p>
               <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
                 Add a bill
               </button>
@@ -951,6 +954,11 @@ export function FinanceBills({ selectedId = "" }: { selectedId?: string }) {
                 <p className="mt-2 text-meta text-muted" data-next={view.next?.bill.id || ""}>
                   {nextLine(view, today)}
                 </p>
+                {verdict ? (
+                  <p className="mt-1 text-meta text-muted" data-verdict={verdict.tone}>
+                    {verdict.text}
+                  </p>
+                ) : null}
               </section>
               {view.sections.map((section) => (
                 <section key={section.name} className="mt-7" data-group={section.name} data-group-total={section.totalCents}>

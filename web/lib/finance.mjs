@@ -1731,6 +1731,7 @@ export function categoriesSnapshot(txns, now, period = "month", caps = defaultCa
       ? budgetCents ? `of ${money(budgetCents)} budgeted${estimates ? " · estimates" : ""}` : ""
       : `spent · ${money(cappedSpentCents)} of ${money(budgetCents)} caps`,
     ...(monthMode ? {} : { thisWeek: current, previousWeek: addDays(start, -7), nextWeek: start === current ? null : addDays(start, 7) }),
+    today,
     categories: items,
   };
 }
@@ -2780,6 +2781,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     });
     return result;
   };
+  store.financeBalanceFirst = async () => (balanceHistory.length ? balanceHistory[0] : null);
   store.financeCategory = (now, week, category, period) => categoryView(rows, now, week, category, caps, categoryRows, period);
   store.financeCategories = (now, period, week = "") => categoriesSnapshot(rows, now, period, caps, categoryRows, budgetsSaved, week);
   store.financeSpendingMonth = (now, month = "") => spendingMonth(rows, now, caps, categoryRows, budgetsSaved, planCents, month);

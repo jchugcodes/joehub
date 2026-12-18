@@ -16,6 +16,7 @@ import { accountsView, isDebtType, staleSummary } from "../lib/accounts-view.mjs
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
 import { Wordmark } from "./Brand";
+import { accountsVerdict, screenToday } from "../lib/verdicts.mjs";
 
 type Account = {
   id: string;
@@ -50,6 +51,8 @@ type Snapshot = {
   updatedAt: string | null;
   empty?: boolean;
   accounts: Account[];
+  /** FR: the first recorded day of balance history, when it is before today. */
+  balanceSince?: { date: string; netWorthCents: number; cashCents: number; debtCents: number };
 };
 
 type Txn = { id: string; payee: string; amountCents: number; category: string | null; type: string; meta: string };
@@ -1114,6 +1117,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   const canGroup = ungrouped.filter((account) => isDebtType(account.type)).length >= 2 || ungrouped.filter((account) => !isDebtType(account.type)).length >= 2;
   const stale = staleSummary(accounts);
   const totals = view.totals;
+  const verdict = accountsVerdict(totals, snapshot?.balanceSince ?? null, screenToday(asOf)) as { tone: "plain" | "gain"; text: string } | null;
   const panelOpen = Boolean(selected || mode || opening || groupOpen || gmode || payoffOpen);
   const panelTitle = gmode ? (gmode === "edit" ? "Edit group" : "New group") : activeGroup && groupOpen ? activeGroup.name : mode ? (mode === "terms" ? "Edit terms" : mode === "edit" ? (owed ? "Edit owed" : "Edit account") : owed ? "Add owed" : "Add account") : openTxn ? openTxn.payee : selected?.name || "Account";
   const saveButton = (formId: string, enabled: boolean) => (
@@ -1302,6 +1306,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
           {hold === "empty" || (showList && empty) ? (
             <div className="reveal px-5 py-16 text-center" data-state="empty">
               <p className="text-body">No accounts.</p>
+              <p className="mx-auto mt-1 max-w-[320px] text-meta text-muted">Ledger adds your bank accounts when it syncs. Tap Add for a loan or anything else it can’t see.</p>
             </div>
           ) : null}
           {showList && snapshot && !empty ? (
@@ -1315,6 +1320,11 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
                 <p className="mt-2 text-meta text-muted tabular-nums" data-reconcile="true">
                   {money(totals.assetsCents)} assets − {money(totals.debtCents)} debt
                 </p>
+                {verdict ? (
+                  <p className={`mt-1 text-meta ${verdict.tone === "gain" ? "text-gain" : "text-muted"}`} data-verdict={verdict.tone}>
+                    {verdict.text}
+                  </p>
+                ) : null}
                 {view.hidden.groups.length ? (
                   <p className="mt-1 text-meta text-muted" data-excluded-note={view.hidden.groups.length}>
                     Not counting {view.hidden.groups.length} hidden {view.hidden.groups.length === 1 ? "group" : "groups"}

@@ -15,6 +15,7 @@ import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
 import { Wordmark } from "./Brand";
+import { goalsVerdict, screenToday } from "../lib/verdicts.mjs";
 
 type Goal = {
   slug: string;
@@ -236,6 +237,7 @@ export function FinanceGoals({ selectedSlug = "" }: { selectedSlug?: string }) {
 
   const rows = goals ?? [];
   const view = goalsView(rows);
+  const verdict = goalsVerdict(rows, screenToday(asOf)) as { tone: "plain"; text: string } | null;
   const selected = rows.find((goal) => goal.slug === selectedSlug) || null;
   const empty = Boolean(goals) && rows.length === 0;
   const showList = Boolean(goals) && !empty && !bones && !showError && !showEmptyHold;
@@ -705,6 +707,7 @@ export function FinanceGoals({ selectedSlug = "" }: { selectedSlug?: string }) {
           {goals && !bones && !showError && !showEmptyHold && empty ? (
             <div className="reveal px-5 py-16 text-center" data-empty="true" data-state="empty">
               <p className="text-section font-medium">No goals yet</p>
+              <p className="mx-auto mt-1 max-w-[320px] text-meta text-muted">Add one with a target. Give it a monthly amount and a date, and this screen says whether you’re on track.</p>
               <button type="button" onClick={openAdd} className="mx-auto mt-5 inline-flex min-h-12 min-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand">
                 Add a goal
               </button>
@@ -737,6 +740,11 @@ export function FinanceGoals({ selectedSlug = "" }: { selectedSlug?: string }) {
                 <p className="mt-2 text-meta text-muted" data-summary="">
                   {goalsSummary(view)}
                 </p>
+                {verdict ? (
+                  <p className="mt-1 text-meta text-muted" data-verdict={verdict.tone}>
+                    {verdict.text}
+                  </p>
+                ) : null}
               </section>
               {view.active.length ? <ul className="mt-6 border-t border-line">{view.active.map((goal) => goalRow(goal, false))}</ul> : null}
               {view.hidden.length ? (

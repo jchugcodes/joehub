@@ -1153,6 +1153,14 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       }
       return { status: result.status, body: result.body };
     },
+    // FR: the first recorded day of the daily balance snapshot (its date rides in the bundle), for Accounts' "since" line.
+    async financeBalanceFirst() {
+      const state = await this.financeBundle();
+      const first = typeof state.balanceFirst === "string" && /^\d{4}-\d{2}-\d{2}$/.test(state.balanceFirst) ? state.balanceFirst : "";
+      if (!first) return null;
+      const [row] = await readMany([k(`joehub:finance:balance:${first}`)]);
+      return row || null;
+    },
     // AC/SD: set-asides are one JSON list at joehub:finance:set-asides (no index, no seed).
     async financeSetAsideRows() {
       await ensureFinance();

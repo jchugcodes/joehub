@@ -155,7 +155,7 @@ test("spending empty, error, offline, context line, and uncategorized clock mark
     await evalPage(send, "window.dispatchEvent(new Event('online')); 'yes'");
 
     await send("Page.navigate", { url: `${base()}/finance/spending?asOf=${encodeURIComponent(EMPTY)}` });
-    await waitFor(send, "document.body.innerText.includes('No spending this month.') && document.querySelector('[data-spending=\"empty\"]') ? 'yes' : ''", "empty");
+    await waitFor(send, "document.body.innerText.includes('Nothing spent yet this month.') && document.querySelector('[data-spending=\"empty\"]') ? 'yes' : ''", "empty");
     assert.equal(await evalPage(send, "document.querySelector('[role=group][aria-label=Category]') || document.querySelector('h2')?.innerText === 'Transactions' ? 'shown' : 'hidden'"), "hidden");
 
     await send("Page.navigate", { url: `${base()}/finance/spending?xd=error` });

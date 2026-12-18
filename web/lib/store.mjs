@@ -78,6 +78,7 @@ const FINANCE_METHODS = [
   "financePatchIncome",
   "financeDeleteIncome",
   "financeSetAsideRows",
+  "financeBalanceFirst",
   "financeCreateSetAside",
   "financePatchSetAside",
   "financeDeleteSetAside",

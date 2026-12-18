@@ -21,6 +21,7 @@ import { useSkeletonPhase } from "./SkeletonHold";
 import { useTabRecall, useTabRemember } from "../lib/use-tab-memory";
 import { LoadError, RefreshBar, SpendingSkeleton } from "./Skeleton";
 import { Wordmark } from "./Brand";
+import { monthVerdict, screenToday, weekVerdict } from "../lib/verdicts.mjs";
 
 type Month = {
   label?: string;
@@ -28,6 +29,8 @@ type Month = {
   planCents: number | null;
   percent: number | null;
   saved?: boolean;
+  day?: number;
+  days?: number;
 };
 
 type CategoryRow = {
@@ -53,6 +56,8 @@ type Snapshot = {
   thisWeek?: string;
   previousWeek?: string | null;
   nextWeek?: string | null;
+  /** The Detroit day the answer was read for (asOf included), for the week's verdict. */
+  today?: string;
   aside?: string;
   budgetLabel?: string;
   categories: CategoryRow[];
@@ -85,6 +90,18 @@ type Txn = {
   note?: string | null;
   tags?: string[];
 };
+
+const VERDICT_TONE = { plain: "text-muted", warn: "text-warn", gain: "text-gain" } as const;
+
+/** FR: an empty week or month says what will show up, and who fills it. */
+function EmptySpending({ when }: { when: "week" | "month" }) {
+  return (
+    <div className="py-16 text-center" data-state="empty">
+      <p className="text-body">Nothing spent yet this {when}.</p>
+      <p className="mx-auto mt-1 max-w-[320px] text-meta text-muted">Bank transactions show up here as they post, or add one yourself on Transactions.</p>
+    </div>
+  );
+}
 
 function txnMoney(cents: number) {
   const sign = cents < 0 ? "−" : cents > 0 ? "+" : "";
@@ -1265,6 +1282,17 @@ export function FinanceSpending() {
     period === "week"
       ? weekHasCaps ? weekTotalLine(split) : ""
       : [headPercent != null ? `${headPercent}% used` : "", snapshot?.aside || ""].filter(Boolean).join(" · ");
+  // FR: one plain line under the headline that turns its figures into a verdict (lib/verdicts.mjs).
+  const verdict = (
+    period === "week"
+      ? weekHasCaps
+        ? weekVerdict({ capsCents: split.capsCents, cappedSpentCents: split.cappedSpentCents, weekStart: snapshot?.weekStart || "", today: snapshot?.today || screenToday(asOf) })
+        : null
+      : month
+        ? monthVerdict({ ...month, spentCents: spent }, planOn)
+        : null
+  ) as { tone: "plain" | "warn" | "gain"; text: string } | null;
+  const weekPast = period === "week" && Boolean(snapshot?.weekStart && thisWeek && snapshot.weekStart < thisWeek);
   const txnQuery = new URLSearchParams();
   if (asOf) txnQuery.set("asOf", asOf);
   if (snapshot?.weekStart) txnQuery.set("week", snapshot.weekStart);
@@ -1424,6 +1452,11 @@ export function FinanceSpending() {
                         {headNote}
                       </p>
                     ) : null}
+                    {verdict ? (
+                      <p className={`mt-1 text-meta ${VERDICT_TONE[verdict.tone]}`} data-verdict={verdict.tone}>
+                        {verdict.text}
+                      </p>
+                    ) : null}
                     {period === "month" && hiddenLabel ? (
                       <button type="button" data-hidden-buckets={buckets.filter((item) => item.hidden).length} className="inline-flex min-h-11 items-center text-meta text-muted" onClick={openBuckets}>
                         {hiddenLabel}
@@ -1448,7 +1481,13 @@ export function FinanceSpending() {
                           </ul>
                         </>
                       ) : null}
-                      {!split.capped.length && !split.outside.length ? <p className="py-16 text-center text-body" data-state="empty">No spending this week.</p> : null}
+                      {!split.capped.length && !split.outside.length ? (
+                        weekPast ? (
+                          <p className="py-16 text-center text-body" data-state="empty">Nothing was spent that week.</p>
+                        ) : (
+                          <EmptySpending when="week" />
+                        )
+                      ) : null}
                       <ul className="mt-6 border-t border-line">
                         <li className="border-b border-line">
                           <Link href={transactionsHref} data-week-transactions="true" className="flex min-h-[64px] items-center gap-3 py-3 text-ink hover:text-ink focus:text-ink">
@@ -1470,7 +1509,7 @@ export function FinanceSpending() {
                           {rows.map(bucketRow)}
                         </ul>
                       ) : (
-                        <p className="py-16 text-center text-body" data-state="empty">No spending this month.</p>
+                        <EmptySpending when="month" />
                       )}
                       <ul className={rows.length ? "" : "border-t border-line"}>{compareRow}{manageRow}</ul>
                       {rows.length ? (

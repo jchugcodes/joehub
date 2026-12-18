@@ -456,7 +456,15 @@ export async function handleFinanceAccounts(headers, env, store, limiter, now, i
     if (!store || typeof store.financeAccounts !== "function") return { status: 503, body: { detail: "unavailable" } };
     const query = financeWhen(now, url);
     const includeClosed = url ? new URL(url).searchParams.get("includeClosed") === "1" : false;
-    return { status: 200, body: await store.financeAccounts(query.now, { includeClosed }) };
+    const body = await store.financeAccounts(query.now, { includeClosed });
+    // FR: the first recorded day of balance history, for the "since" line. Best-effort: a failed read, or a first
+    // day that is not before today, leaves it out and the screen shows no line.
+    const first = typeof store.financeBalanceFirst === "function" ? await store.financeBalanceFirst().catch(() => null) : null;
+    const today = detroitYmd(query.now);
+    if (body && typeof body === "object" && first && typeof first.date === "string" && first.date < today) {
+      body.balanceSince = { date: first.date, netWorthCents: first.netWorthCents, cashCents: first.cashCents, debtCents: first.debtCents };
+    }
+    return { status: 200, body };
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
     return { status: 503, body: { detail: "unavailable" } };
