@@ -75,7 +75,11 @@ test("memory goals can start empty and a repeated create does not add a second r
 });
 
 test("production does not seed or write goals", async () => {
-  assert.equal(FINANCE_TABS.find((tab) => tab.href === "/finance/goals").live, true);
+  // Goals sit under Wealth (FV), one tap from Accounts.
+  const wealth = FINANCE_TABS.find((tab) => tab.label === "Wealth");
+  assert.equal(wealth.live, true);
+  assert.ok(wealth.also.includes("/finance/goals"));
+  assert.ok(wealth.sub.some((item) => item.href === "/finance/goals"));
   assert.equal(isGatedPath("/finance/goals"), false);
   assert.equal(isGatedPath("/finance/goals/emergency-fund"), false);
   assert.equal(isGatedPath("/finance/debts"), true);

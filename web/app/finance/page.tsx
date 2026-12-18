@@ -1,3 +1,3 @@
 "use client";
 
-export { FinanceOverview as default } from "../../components/FinanceOverview";
+export { FinanceNow as default } from "../../components/FinanceNow";

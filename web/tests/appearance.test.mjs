@@ -44,9 +44,6 @@ test("dark tokens keep the v10 roles and checkbox marks on the passing pairs", (
   assert.match(dark, /--spend-dot:\s*#d5ddd7/);
   assert.equal(dark.includes("#2e8b6a"), false);
   assert.match(tailwind, /darkMode:\s*"class"/);
-  const flow = readFileSync(new URL("../components/IncomeSpent.tsx", import.meta.url), "utf8");
-  assert.match(flow, /period === item \? "bg-ink text-page"/);
-  assert.doesNotMatch(flow, /bg-finance-primary|#E07A5F/);
   // A checked item is an ink mark on the page color in both themes; green is only for gains.
   assert.match(readFileSync(new URL("../app/grocery/page.tsx", import.meta.url), "utf8"), /rounded-full bg-ink text-page" aria-hidden="true"/);
   assert.match(readFileSync(new URL("../app/tasks/page.tsx", import.meta.url), "utf8"), /borderColor: "var\(--ink\)", background: "var\(--ink\)", color: "var\(--page\)"/);

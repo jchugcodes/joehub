@@ -971,7 +971,7 @@ export function FinanceTransactions() {
         {skeletonOn && refreshing && week ? <RefreshBar /> : null}
         <div className="min-w-0">
           <p className="text-meta text-muted"><Wordmark /></p>
-          <h1 className="text-title font-medium">Transactions</h1>
+          <h1 className="sr-only">Transactions</h1>
         </div>
         {queue && queue.count > 0 && !review ? (
           <button type="button" data-txn-action="review" onClick={() => go((next) => next.set("review", "1"))} className="mb-1 ml-auto mr-3 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-body font-medium text-accent">

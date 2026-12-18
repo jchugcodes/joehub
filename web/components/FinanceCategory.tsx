@@ -437,7 +437,7 @@ export function FinanceCategory({ slug }: { slug?: string }) {
           <header className="flex items-end justify-between gap-3 px-5 pt-2">
             <div>
               <p className="text-meta text-muted"><Wordmark /></p>
-              <h1 className="text-title font-medium">Finance</h1>
+              <h1 className="sr-only">Finance</h1>
             </div>
             {period === "month" ? (
               <button

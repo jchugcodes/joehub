@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { capField, capsDraftLine, capsPayload, capsSummary, capsView, parseCap, reloadAfterCapsSave } from "../lib/caps-view.mjs";
 import { bucketsSnapshot, capsForWeek, categoriesFromCaps, categoriesSnapshot, createBucket, defaultCaps, parseCaps, SEED_CATEGORIES, SEED_TRANSACTIONS } from "../lib/finance.mjs";
-import { weekCapsSummary } from "../lib/overview-rows.mjs";
 import { capsPath } from "../lib/spending-href.mjs";
 import { weekSplit } from "../lib/spending-week.mjs";
 
 // Fictional figures only: the synthetic seed ledger and made-up buckets.
 const NOW = Date.parse("2026-11-12T12:00:00-05:00");
+// The week's capped total, as Finance Now's bucket tiles add it up.
+const capTotal = (caps) => caps.reduce((sum, cap) => sum + (Number.isInteger(cap.capCents) ? cap.capCents : 0), 0);
 const WEEK = "2026-11-09";
 
 function hide(slug) {
@@ -38,7 +39,7 @@ test("the caps total is the one Spending's week headline and Overview's This wee
   assert.equal(view.hiddenCents, 0);
   const spending = weekSplit(categoriesSnapshot(SEED_TRANSACTIONS, NOW, "week", caps, SEED_CATEGORIES, false, WEEK));
   assert.equal(spending.capsCents, view.totalCents);
-  assert.equal(weekCapsSummary(capsForWeek(SEED_TRANSACTIONS, WEEK, caps, SEED_CATEGORIES)).capCents, view.totalCents);
+  assert.equal(capTotal(capsForWeek(SEED_TRANSACTIONS, WEEK, caps, SEED_CATEGORIES)), view.totalCents);
   assert.equal(capsSummary(view), "10 buckets · move money between them");
 });
 
@@ -52,7 +53,7 @@ test("with a capped bucket hidden, the line names its part, so shown plus hidden
   assert.equal(view.shownCents, 27000);
   const spending = weekSplit(categoriesSnapshot(SEED_TRANSACTIONS, NOW, "week", caps, categories, false, WEEK));
   assert.equal(spending.capsCents, view.shownCents);
-  assert.equal(weekCapsSummary(capsForWeek(SEED_TRANSACTIONS, WEEK, caps, categories)).capCents, view.shownCents);
+  assert.equal(capTotal(capsForWeek(SEED_TRANSACTIONS, WEEK, caps, categories)), view.shownCents);
   assert.equal(capsSummary(view), "10 buckets · $120 in hidden buckets");
 });
 
@@ -156,7 +157,7 @@ test("a bucket added later gets a cap moved from the others, and it counts on Sp
   assert.equal(weekSplit(week).capsCents, 39000);
   const overview = capsForWeek(SEED_TRANSACTIONS, WEEK, saved.caps, next);
   assert.equal(overview.find((item) => item.slug === slug)?.capCents, 2500);
-  assert.equal(weekCapsSummary(overview).capCents, 39000);
+  assert.equal(capTotal(overview), 39000);
   // A blank new bucket stays out of the envelope, and an unbalanced one is refused with the total named.
   assert.equal(Object.hasOwn(parseCaps({ ...caps, [slug]: 0 }, caps, categories).caps, slug), false);
   assert.equal(parseCaps({ ...caps, [slug]: 2500 }, caps, categories).detail, "That total has to stay $390.");

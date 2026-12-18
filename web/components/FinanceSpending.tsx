@@ -1341,7 +1341,7 @@ export function FinanceSpending() {
       <header className="flex items-end justify-between gap-3 px-5 pt-2 lg:max-w-[600px]">
         <div className="min-w-0">
           <p className="text-meta text-muted"><Wordmark /></p>
-          <h1 className="text-title font-medium">Finance</h1>
+          <h1 className="sr-only">Finance</h1>
         </div>
         {period === "month" ? (
           <button type="button" className="mb-1 inline-flex min-h-11 shrink-0 items-center text-body font-medium text-accent transition-opacity duration-base ease-fade disabled:opacity-40" disabled={!snapshot || bones || panelOffline} onClick={() => openBudgets()}>

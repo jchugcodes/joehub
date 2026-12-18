@@ -167,8 +167,8 @@ test("income: add a paycheck in the forecast panel, it is counted and persists, 
 
     async function openForecast(label) {
       await send("Page.navigate", { url: `${base()}/finance` });
-      await waitFor(send, "document.querySelector('main[data-ready=\"true\"] [data-row=\"forecast\"]') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''", `overview ${label}`);
-      await pointerClick(send, evalPage, "document.querySelector('[data-row=\"forecast\"] button')");
+      await waitFor(send, "document.querySelector('main[data-ready=\"true\"] [data-hero=\"safe\"]') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''", `now ${label}`);
+      await pointerClick(send, evalPage, "document.querySelector('[data-hero] button[aria-label=\"Open forecast\"]')");
       await waitFor(send, settled, `panel ${label}`);
       await waitFor(send, "document.querySelector('[data-forecast=\"ready\"]') ? 'yes' : ''", `forecast ${label}`);
     }

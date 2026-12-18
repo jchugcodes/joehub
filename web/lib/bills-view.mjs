@@ -12,8 +12,7 @@
  * A bill can end (installments): after endsAfter more payments, or on endsOn. An ended bill stops: it has no next
  * autopay, it is not in the monthly cost or the forecast, and it stays listed under Done.
  *
- * The headline is the monthly cost of every live bill (weekly × 52 / 12, every 2 weeks × 26 / 12, yearly / 12), the same figure Overview's
- * Bills row shows (billsRowSummary in overview-rows.mjs reads it from here).
+ * The headline is the monthly cost of every live bill (weekly × 52 / 12, every 2 weeks × 26 / 12, yearly / 12).
  */
 import { addDays, weekStart } from "./bills.mjs";
 

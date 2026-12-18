@@ -117,7 +117,7 @@ test("the last row stays above the tab bar at 390 and 1280", { timeout: 180000, 
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 800 });
       for (const path of ["/tasks", "/grocery", "/finance"]) {
         await send("Page.navigate", { url: `${base}${path}` });
-        const ready = path === "/tasks" ? "Nav clearance task" : path === "/grocery" ? "Nav clearance item" : "Net worth";
+        const ready = path === "/tasks" ? "Nav clearance task" : path === "/grocery" ? "Nav clearance item" : "Next 30 days";
         const deadline = Date.now() + 20000;
         let seen = "";
         while (Date.now() < deadline) {

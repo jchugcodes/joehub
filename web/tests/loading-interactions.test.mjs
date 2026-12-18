@@ -146,17 +146,21 @@ async function switchTab(page, href) {
     window.__xl.reveals = [];
     window.__xl.api = [];
     window.__xl.errors = [];
-    document.querySelector("nav[aria-label='Finance sections'] a[href='${href}']").click();
+    // Finance's four names, or the quiet row under Plan and Wealth; from Now, Bills opens from the hero's legend (FV).
+    const link = document.querySelector("nav[aria-label='Finance sections'] a[href='${href}'], nav[aria-label$=' screens'] a[href='${href}']");
+    if (link) link.click();
+    else if ("${href}" === "/finance/bills") document.querySelector('[data-legend="Bills first"]').click();
+    else throw new Error("no way to ${href}");
     return "yes";
   })()`);
 }
 
-// A full page load of Overview. Screens keep their last list in memory for the rest of a page load (XL), so a
+// A full page load of Finance Now. Screens keep their last list in memory for the rest of a page load (XL), so a
 // tab switch back to a screen already visited never shows its skeleton; a fresh page starts that memory empty.
 async function fresh(page, base) {
   await page.evaluate("window.__stale = true");
   await page.send("Page.navigate", { url: `${base}/finance` });
-  await page.waitFor("!window.__stale && !document.querySelector('.launch-screen') && document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "fresh overview", 60000);
+  await page.waitFor("!window.__stale && !document.querySelector('.launch-screen') && document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "fresh overview", 60000);
 }
 
 const settings = (page, values) =>
@@ -215,7 +219,7 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       await page.send("Network.setCookie", { name: "joehub_session", value: cookie, url: `${base}/`, httpOnly: true });
       await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       await page.send("Page.navigate", { url: `${base}/finance` });
-      await page.waitFor("!document.querySelector('.launch-screen') && document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "overview");
+      await page.waitFor("!document.querySelector('.launch-screen') && document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "overview");
 
       // Prime the replay: visit Spending and Bills once with real responses, then come back.
       await switchTab(page, "/finance/spending");
@@ -225,7 +229,7 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       await switchTab(page, "/finance/accounts");
       await page.waitFor("document.querySelector('[data-reveal=\"accounts\"]') ? 'yes' : ''", "accounts primed", 60000);
       await switchTab(page, "/finance");
-      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "back to overview");
+      await page.waitFor("document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "back to overview");
       await settings(page, { replay: true });
       await fresh(page, base);
 
@@ -245,10 +249,10 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       // 1b. Back to a tab already visited in this page load: the list it showed is there in the same frame the
       //     screen mounts (never the header alone), with no skeleton, while a refresh goes out behind it.
       await switchTab(page, "/finance");
-      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "overview before the return");
+      await page.waitFor("document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "overview before the return");
       await settings(page, { delay: 900 });
       await page.evaluate("window.__xl.skeletons = []; window.__xl.api = []; window.__xl.errors = []; 'yes'");
-      await page.waitFor("document.querySelector(\"nav[aria-label='Finance sections'] a[href='/finance/spending']\") && document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "spending tab");
+      await page.waitFor("document.querySelector(\"nav[aria-label='Finance sections'] a[href='/finance/spending']\") && document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "spending tab");
       const back = await probe(page, `new Promise((resolve) => {
         const link = document.querySelector("nav[aria-label='Finance sections'] a[href='/finance/spending']");
         if (!link) {
@@ -260,7 +264,7 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
         let left = null;
         const tick = () => {
           const now = performance.now();
-          if (left == null && !document.querySelector('[data-reveal="overview"]')) left = now;
+          if (left == null && !document.querySelector('[data-reveal="now"]')) left = now;
           const list = document.querySelector('[data-reveal="spending"]');
           if (left != null) resolve(JSON.stringify({ sameFrame: Boolean(list), bones: document.querySelectorAll("[data-skeleton]").length }));
           else if (now - started > 20000) resolve(JSON.stringify({ missing: true }));
@@ -345,11 +349,11 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
 
-      // 4. Once per load: Overview paints from its saved snapshot, then refreshes in the background.
+      // 4. Once per load: Now paints from its saved snapshot, then refreshes in the background.
       //    The refresh replaces the figures in place and never plays the reveal again.
       await settings(page, { delay: 0, replay: false });
       await switchTab(page, "/finance");
-      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "overview from snapshot");
+      await page.waitFor("document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "overview from snapshot");
       await new Promise((resolve) => setTimeout(resolve, 500));
       const first = await record(page);
       const batch = first.reveals.filter((entry) => entry.name === "reveal-in");
@@ -381,9 +385,9 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       })`);
       assert.deepEqual(during, { running: true, hit: true });
       await switchTab(page, "/finance");
-      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "overview for the panel");
+      await page.waitFor("document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "overview for the panel");
       const sliding = await probe(page, `new Promise((resolve) => {
-        document.querySelector('[data-row="flow"] button').click();
+        document.querySelector('[data-hero] button[aria-label="Open forecast"]').click();
         const started = performance.now();
         const tick = () => {
           const panel = document.querySelector("[data-overlay='panel']");
@@ -434,8 +438,8 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       assert.ok(reducedReveals.length >= 1, JSON.stringify(await record(page)));
       assert.ok(reducedReveals.every((entry) => entry.name === "fade-in"), JSON.stringify(reducedReveals));
       await switchTab(page, "/finance");
-      await page.waitFor("document.querySelector('[data-reveal=\"overview\"]') ? 'yes' : ''", "reduced overview");
-      await page.evaluate("document.querySelector('[data-row=\"flow\"] button').click()");
+      await page.waitFor("document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "reduced overview");
+      await page.evaluate("document.querySelector('[data-hero] button[aria-label=\"Open forecast\"]').click()");
       const panel = JSON.parse(await page.waitFor(`(() => {
         const node = document.querySelector("[data-overlay='panel'][data-state='open']");
         return node ? JSON.stringify({ motion: node.getAttribute("data-motion"), transform: getComputedStyle(node).transform }) : "";

@@ -100,8 +100,9 @@ test("the brand fill is never used as a text color, and screens use roles instea
     "app/signin/page.tsx",
     "app/more/settings/page.tsx",
     "components/AppShell.tsx",
-    "components/FinanceOverview.tsx",
-    "components/HeadlineCarousel.tsx",
+    "components/FinanceNow.tsx",
+    "components/FinanceTabs.tsx",
+    "components/Runway.tsx",
     "components/FinanceSpending.tsx",
     "components/FinanceCategory.tsx",
     "components/FinanceAccounts.tsx",
@@ -109,7 +110,6 @@ test("the brand fill is never used as a text color, and screens use roles instea
     "components/FinanceGoals.tsx",
     "components/FinanceTransactions.tsx",
     "app/finance/caps/page.tsx",
-    "components/IncomeSpent.tsx",
     "components/OverlayPanel.tsx",
   ];
   for (const file of live) {
@@ -122,7 +122,8 @@ test("the brand fill is never used as a text color, and screens use roles instea
   const shell = read("components/AppShell.tsx");
   assert.match(shell, /const ACTIVE_TEXT = "text-accent";/);
   assert.match(shell, /const ACTIVE_PILL = "bg-brand\/\[0\.14\]";/);
-  assert.match(css, /\.finance-tab-row a\[aria-current="page"\] \.finance-tab-label \{\s*border-bottom-color: var\(--brand\);/);
+  // Finance's four names: the selected one carries the slanted brand tick under it (FV).
+  assert.match(css, /\.finance-tab-row \.finance-toptab\[aria-current="page"\] \.finance-tab-label::after \{[^}]*background: var\(--brand\);\s*transform: skewX\(-14deg\);/);
 });
 
 test("tailwind maps the role names and points the older finance names at the roles", () => {

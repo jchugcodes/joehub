@@ -1284,7 +1284,7 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
             </Link>
           ) : null}
           <p className="text-meta text-muted"><Wordmark /></p>
-          <h1 className="text-title font-medium">{fromMore ? "Accounts" : "Finance"}</h1>
+          <h1 className={fromMore ? "text-title font-medium" : "sr-only"}>{fromMore ? "Accounts" : "Finance"}</h1>
         </div>
         <button type="button" aria-label="Add a manual account" aria-disabled={blocked || undefined} onClick={() => openAdd()} className={`min-h-11 min-w-11 px-2 text-body font-medium ${blocked ? "text-muted opacity-50" : "text-finance-primary"}`}>
           Add

@@ -149,20 +149,20 @@ test("cached data is ready immediately and never shows a skeleton", (t) => {
   assert.equal(skeleton, false);
 });
 
-test("new page skeletons stay behind the flag, honor xd holds, and overview has its two row groups", () => {
+test("new page skeletons stay behind the flag, honor xd holds, and Finance Now's matches its blocks", () => {
   const root = new URL("..", import.meta.url);
   const bones = readFileSync(new URL("components/Skeleton.tsx", root), "utf8");
-  const overview = bones.slice(bones.indexOf("function OverviewSkeleton"), bones.indexOf("function MonthSkeleton"));
-  // FP: This month (4 rows) and Ahead (3 rows), like the page.
-  assert.match(overview, /\[4, 3\]\.map/);
-  assert.match(overview, /data-skeleton-rows=\{rows\}/);
-  for (const name of ["home", "bills", "jobs", "journal", "tasks", "grocery"]) {
+  const now = bones.slice(bones.indexOf("function NowSkeleton"), bones.indexOf("function BreakdownBone"));
+  // FV: the hero, the next move, the calendar strip, then four bucket tiles (2 by 2, a row of four on desktop).
+  assert.match(now, /height=\{318\} radius=\{28\}/);
+  assert.match(now, /grid grid-cols-2 gap-2 lg:grid-cols-4/);
+  for (const name of ["now", "home", "bills", "jobs", "journal", "tasks", "grocery"]) {
     assert.match(bones, new RegExp(`data-skeleton="${name}"`));
   }
   const pages = {
     "app/page.tsx": ["readSkeletonHold", "skeletonHoldsEnabled", "HomeSkeleton"],
     "components/FinanceBills.tsx": ["useSkeletons", "useSkeletonHolds", "BillsSkeleton"],
-    "components/FinanceOverview.tsx": ["useSkeletons", "useSkeletonHolds", "OverviewSkeleton"],
+    "components/FinanceNow.tsx": ["useSkeletons", "useSkeletonHolds", "NowSkeleton"],
     "components/FinanceSpending.tsx": ["useSkeletons", "useSkeletonHolds", "SpendingSkeleton"],
     // Accounts dropped its always-true skeleton flag along with the dead non-skeleton layout.
     "components/FinanceAccounts.tsx": ["useSkeletonPhase\\(true,", "useSkeletonHolds", "AccountsSkeleton"],

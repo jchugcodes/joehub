@@ -6,7 +6,6 @@ import { acquireBrowserLock, reservePort, spawnLogged, startChrome, stopProcess,
 import { pinAsOfScript } from "./support/as-of.mjs";
 import { pointerClick, pressLabel } from "./support/pointer.mjs";
 import { billsView, nextLine } from "../lib/bills-view.mjs";
-import { billsRowSummary } from "../lib/overview-rows.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const chromeBin = ["google-chrome", "google-chrome-stable"].find((bin) => spawnSync("which", [bin]).status === 0);
@@ -121,7 +120,7 @@ const API = "fetch('/api/finance/bills', { cache: 'no-store' }).then((r) => r.js
 // FO, reworked Dec 2 from Joe: Bills is the list of recurring autopay bills. The monthly cost leads, the next
 // autopay is under it, and rows are grouped by when they next autopay. Pinned to Nov 20, 2026 (a Friday; the
 // week is Nov 16–22).
-test("bills: the monthly cost and next autopay match Overview, groups by next autopay, a row opens its detail, Add, both widths", { skip, timeout: 240000 }, async () => {
+test("bills: the monthly cost and next autopay, groups by next autopay, a row opens its detail, Add, both widths", { skip, timeout: 240000 }, async () => {
   const cookie = await boot();
   try {
     const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
@@ -157,11 +156,11 @@ test("bills: the monthly cost and next autopay match Overview, groups by next au
     const expected = billsView(body.bills, body.today);
     assert.equal(body.today, "2026-11-20");
 
-    // The headline is the monthly cost of every bill, the same figure Overview's Bills row shows.
+    // The headline is the monthly cost of every bill.
     assert.match(view.big, /^Recurring bills/);
     assert.match(view.big, /a month/);
     assert.equal(view.monthly, expected.monthlyCents);
-    assert.equal(view.monthly, billsRowSummary(body.bills, body.today).monthlyCents);
+    assert.equal(view.monthly, billsView(body.bills, body.today).monthlyCents);
     assert.equal(view.count, body.bills.length);
     // Seeds on Nov 20: Lawn (weekly, Nov 13) and Internet (Nov 20) autopay today.
     assert.match(view.next, /^Next: .+ \(example\), Nov 20$/);
@@ -195,14 +194,6 @@ test("bills: the monthly cost and next autopay match Overview, groups by next au
     assert.match(String(await evalPage(send, "location.pathname")), new RegExp(`/finance/bills/${target}$`));
     await pressLabel(send, evalPage, "Close");
     await waitFor(send, `location.pathname === '/finance/bills' && !document.querySelector("[data-overlay='panel']") ? 'yes' : ''`, "closed");
-
-    // Overview's Bills row says the same: the monthly cost and the next autopay.
-    await send("Page.navigate", { url: `${base()}/finance` });
-    await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('next ') ? 'yes' : ''", "overview bills row");
-    const row = String(await evalPage(send, "document.querySelector('[data-row=\"bills\"]').innerText"));
-    const dollars = `$${(view.monthly / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    assert.ok(row.includes(dollars), `${row} has ${dollars}`);
-    assert.ok(row.includes(view.next.replace(/^Next: /, "next ")), row);
 
     // Desktop: the 600px column, the panel opening to its right, Add reachable with it open, no sideways scroll.
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });

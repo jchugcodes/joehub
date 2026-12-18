@@ -94,10 +94,7 @@ async function withPage(cdp, url, width, cookie = "") {
           example: document.body.innerText.includes("EXAMPLE DATA"),
           jobs: document.body.innerText.includes("JOBS"),
           journal: document.body.innerText.includes("JOURNAL"),
-          chart: Boolean(document.querySelector("[data-card='netWorth'] [data-chart]")),
-          net: (document.querySelector("[data-card='netWorth'] [data-value]") || {}).textContent || "",
-          ytd: Boolean(document.querySelector("[data-card='netWorth'] [data-change]")) || document.body.innerText.includes("no history"),
-          note: (document.querySelector("[data-card='netWorth'] [data-history-note]") || {}).textContent || "",
+          net: (document.querySelector("[data-hero='safe']") || { getAttribute: () => "" }).getAttribute("data-safe-cents") || "",
           tabVisible: (() => {
             const row = document.querySelector("nav[aria-label='Finance sections'] .finance-tab-row");
             const tab = row ? row.querySelector("a[aria-current='page']") : null;
@@ -139,7 +136,7 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     const full = await withPage(cdp, `${server.base}/`, 390);
     assert.deepEqual(full.labels, ["Home", "Finance", "Jobs", "Journal", "More"]);
     const previewFinance = await withPage(cdp, `${server.base}/finance`, 390);
-    assert.deepEqual(previewFinance.finance, ["Overview", "Spending", "Goals", "Accounts", "Bills"]);
+    assert.deepEqual(previewFinance.finance, ["Now", "Plan", "Activity", "Wealth"]);
     await stopProcess(server.child);
     server = await boot(true);
 
@@ -161,17 +158,14 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     assert.equal(grocery.active.color, "rgb(168, 78, 0)");
     assert.match(grocery.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
     const finance = await withPage(cdp, `${server.base}/finance`, 390, server.cookie);
-    assert.deepEqual(finance.finance, ["Overview", "Spending", "Goals", "Accounts", "Bills"]);
-    assert.equal(finance.chart, false);
-    assert.equal(finance.ytd, false);
-    assert.match(finance.net, /\d/);
-    // Production never draws the seeded preview curve: the net worth card says when its history starts.
-    assert.match(finance.note, /^History starts [A-Z][a-z]{2} \d{1,2}$/);
+    assert.deepEqual(finance.finance, ["Now", "Plan", "Activity", "Wealth"]);
+    // Production lands on Finance Now with its Safe to spend number.
+    assert.match(finance.net, /^-?\d+$/);
     assert.equal(finance.active.color, "rgb(168, 78, 0)");
     assert.match(finance.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
 
     const spendingPage = await withPage(cdp, `${server.base}/finance/spending`, 390, server.cookie);
-    assert.deepEqual(spendingPage.finance, ["Overview", "Spending", "Goals", "Accounts", "Bills"]);
+    assert.deepEqual(spendingPage.finance, ["Now", "Plan", "Activity", "Wealth"]);
     assert.equal(spendingPage.tabVisible, true);
     const authed = await fetch(`${server.base}/finance/spending`, { headers: { cookie: `joehub_session=${server.cookie}` }, redirect: "manual" });
     assert.equal(authed.status, 200);

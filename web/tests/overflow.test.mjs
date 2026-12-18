@@ -28,7 +28,7 @@ function measureSource() {
       hintWidth: hint ? hint.getBoundingClientRect().width : 0,
       accountsFit: (() => {
         if (!scroller) return null;
-        const link = [...scroller.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Accounts");
+        const link = [...scroller.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Wealth");
         if (!link) return false;
         const box = link.getBoundingClientRect();
         const view = scroller.getBoundingClientRect();
@@ -37,6 +37,7 @@ function measureSource() {
       contained: nav ? nav.dataset.tabs || "" : "",
       root,
       title: h1 ? parseFloat(getComputedStyle(h1).fontSize) : 0,
+      selectedTab: scroller && scroller.querySelector("[aria-current='page']") ? parseFloat(getComputedStyle(scroller.querySelector("[aria-current='page']")).fontSize) : 0,
       goal: goal ? parseFloat(getComputedStyle(goal).fontSize) : 0,
       tabLabel: tabs[0] ? parseFloat(getComputedStyle(tabs[0]).fontSize) : 0,
       tabLabels: tabs.map((tab) => (tab.textContent || "").replace(/\\s+/g, " ").trim()),
@@ -187,19 +188,20 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
       assert.equal(value.tabsInside, true, `a primary tab is clipped on ${path} at ${width} enlarge=${enlarge} ${JSON.stringify(value.tabBoxes)} inner check`);
       assert.ok(value.tabOverflow <= 1, `primary nav overflows by ${value.tabOverflow}px`);
       if (path === "/finance/goals") {
-        assert.equal(value.contained, "contained", `served an old tab row ${JSON.stringify(value)}`);
+        // FV: Finance's four names are the page title.
+        assert.equal(value.contained, "title", `served an old tab row ${JSON.stringify(value)}`);
         assert.notEqual(value.hintOutside, false);
         assert.equal(value.hintWidth, 0, "swipe hint still reserves width inside the 390 column");
         if (enlarge) {
-          assert.ok(Math.abs(value.title - 48) < 0.6, `Goals title computed ${value.title}px, root ${value.root}`);
+          assert.ok(Math.abs(value.selectedTab - 44) < 0.6, `Finance title tab computed ${value.selectedTab}px, root ${value.root}`);
           assert.ok(Math.abs(value.goal - 34) < 0.6, `goal title computed ${value.goal}px`);
           assert.ok(Math.abs(value.tabLabel - 21) < 0.6, `tab label computed ${value.tabLabel}px`);
         } else if (width === 390) {
-          assert.equal(value.accountsFit, true, "Accounts is cut off at 390px");
-          assert.ok(Math.abs(value.title - 24) < 0.6, `Goals title computed ${value.title}px at normal size`);
+          assert.equal(value.accountsFit, true, "Wealth is cut off at 390px");
+          assert.ok(Math.abs(value.selectedTab - 22) < 0.6, `Finance title tab computed ${value.selectedTab}px at normal size`);
           const fontReport = await send("Runtime.evaluate", {
             expression: `(() => {
-              const heading = document.querySelector("h1");
+              const heading = document.querySelector("[aria-label='Finance sections'] [aria-current='page']");
               const style = getComputedStyle(heading);
               const family = style.fontFamily.split(",")[0].trim().replace(/^['"]|['"]$/g, "");
               return document.fonts.ready.then(() => ({
@@ -221,7 +223,7 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
           await send("DOM.enable");
           await send("CSS.enable");
           const documentNode = await send("DOM.getDocument", { depth: 0 });
-          const heading = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector: "h1" });
+          const heading = await send("DOM.querySelector", { nodeId: documentNode.result.root.nodeId, selector: "[aria-label='Finance sections'] [aria-current='page'] .finance-tab-label" });
           const platform = await send("CSS.getPlatformFontsForNode", { nodeId: heading.result.nodeId });
           const names = (platform.result?.fonts || []).map((item) => item.familyName);
           assert.ok(names.some((name) => /Outfit/i.test(name)), `platform fonts ${JSON.stringify(platform.result?.fonts)}`);
@@ -231,7 +233,7 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
         await send("Runtime.evaluate", {
           expression: "document.querySelector(\"[aria-label='Finance sections'] a\").focus()",
         });
-        const expected = ["Overview", "Spending", "Goals", "Accounts"];
+        const expected = ["Now", "Plan", "Activity", "Wealth"];
         for (let step = 0; step < expected.length; step += 1) {
           if (step > 0) {
             await send("Input.dispatchKeyEvent", {

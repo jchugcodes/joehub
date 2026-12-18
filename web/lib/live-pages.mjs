@@ -1,5 +1,5 @@
 /**
- * Production shows only the live primary tabs (Tasks, Grocery, Finance, Jobs, Journal) and the live Finance subtabs.
+ * Production shows only the live primary tabs (Tasks, Grocery, Finance, Jobs, Journal) and the live Finance tabs.
  * Preview and local dev keep the full nav. Flip a Finance subtab on by setting live: true.
  * The Debts page is retired (SA): debts live on Accounts. The old path stays gated in production.
  * Settings is the one production page outside those tabs: Appearance, About, and the read-only Data viewer (DV).
@@ -23,12 +23,37 @@ export const LIVE_PRIMARY = [
   { href: "/journal", label: "Journal", icon: "journal" },
 ];
 
+/**
+ * FV: Finance is one row of four names, and the names are the page title. Until Plan, Activity and Wealth are
+ * rebuilt they open today's screens: Plan is Spending (with Bills beside it), Activity is Transactions, Wealth is
+ * Accounts (with Goals beside it). `also` lists the other paths a tab stays selected on; `sub` is the quiet row of
+ * links under the tabs on those screens, so Bills and Goals stay one tap away.
+ */
 export const FINANCE_TABS = [
-  { href: "/finance", label: "Overview", live: true, shipped: true },
-  { href: "/finance/spending", label: "Spending", live: true, shipped: true },
-  { href: "/finance/goals", label: "Goals", live: true, shipped: true },
-  { href: "/finance/accounts", label: "Accounts", live: true, shipped: true },
-  { href: "/finance/bills", label: "Bills", live: true, shipped: true },
+  { href: "/finance", label: "Now", live: true, shipped: true, also: [] },
+  {
+    href: "/finance/spending",
+    label: "Plan",
+    live: true,
+    shipped: true,
+    also: ["/finance/categories", "/finance/caps", "/finance/bills"],
+    sub: [
+      { href: "/finance/spending", label: "Spending", also: ["/finance/categories", "/finance/caps"] },
+      { href: "/finance/bills", label: "Bills", also: [] },
+    ],
+  },
+  { href: "/finance/transactions", label: "Activity", live: true, shipped: true, also: [] },
+  {
+    href: "/finance/accounts",
+    label: "Wealth",
+    live: true,
+    shipped: true,
+    also: ["/finance/goals", "/finance/investments"],
+    sub: [
+      { href: "/finance/accounts", label: "Accounts", also: [] },
+      { href: "/finance/goals", label: "Goals", also: [] },
+    ],
+  },
 ];
 
 const LIVE_PREFIXES = ["/tasks", "/grocery", "/finance", "/jobs", "/journal"];
