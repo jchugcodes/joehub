@@ -167,7 +167,7 @@ function setText(id, value) {
 
 const still = "!document.getAnimations().some((animation) => animation.playState === 'running' && animation.effect && animation.effect.getTiming().iterations !== Infinity)";
 const panelSettled = `(() => {
-  const panel = document.querySelector("[data-overlay='panel'][data-state='open']");
+  const panel = document.querySelector("[data-txn-sheet] [role=dialog]");
   if (!panel || !(${still})) return "";
   const box = panel.getBoundingClientRect();
   return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : "";
@@ -225,12 +225,12 @@ test("history by name: panel link, figure and chart, grouped rows, retry, and a 
     const overflow = await evalPage(send, "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'yes' : 'no'");
     assert.equal(overflow, "yes");
 
-    // Tapping the older row opens that transaction on its own week.
+    // Tapping the older row opens that transaction's sheet.
     await pointerClick(send, evalPage, "document.querySelector('[data-month-group] [data-txn=\"fin-sweetgreen-8\"]')");
     await waitFor(send, "location.pathname === '/finance/transactions' && location.search.includes('txn=fin-sweetgreen-8') ? 'yes' : ''", "opened url");
     await waitFor(send, panelSettled, "panel after row");
     await waitFor(send, "document.querySelector('[data-txn-detail=\"fin-sweetgreen-8\"]') ? 'yes' : ''", "opened detail");
-    assert.match(await evalPage(send, "document.querySelector('[data-txn-detail]').innerText"), /28\.00/);
+    assert.match(await evalPage(send, "document.querySelector('[data-sheet-amount]').innerText"), /28\.00/);
 
     // An unknown name is an honest empty state, and desktop width has no overflow.
     await send("Page.navigate", { url: `${base()}/finance/transactions/history?name=${encodeURIComponent("No Such Place")}` });

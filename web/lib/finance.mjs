@@ -1978,7 +1978,7 @@ export function matchesSearch(presented, query) {
 
 /**
  * Search across all time (FE): q matches the name (renames applied), note, tags and amount, case ignored;
- * bucket (a slug, or "uncategorized") and kind narrow it. Newest first, capped at SEARCH_LIMIT.
+ * bucket (a slug, or "uncategorized"; spending rows only) and kind narrow it. Newest first, capped at SEARCH_LIMIT.
  * Excluded rows are listed, as everywhere; the screen leaves them out of its figures.
  */
 export function searchTransactions(rows, now = Date.now(), filters = {}, categories = CATEGORIES) {
@@ -1990,7 +1990,8 @@ export function searchTransactions(rows, now = Date.now(), filters = {}, categor
   for (const row of Array.isArray(rows) ? rows : []) {
     const shown = presentTransaction(row, categories);
     if (kind && shown.type !== kind) continue;
-    if (bucket && (bucket === "uncategorized" ? shown.category : shown.category !== bucket)) continue;
+    // A bucket is spending only, the same rule as Activity's chips: "uncategorized" is an expense or refund with no bucket.
+    if (bucket && (!(shown.type === "expense" || shown.type === "refund") || (bucket === "uncategorized" ? shown.category : shown.category !== bucket))) continue;
     if (!matchesSearch(shown, q)) continue;
     found.push({ shown, createdAt: row.createdAt || 0 });
   }

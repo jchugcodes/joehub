@@ -1,27 +1,59 @@
 "use client";
 
-import { ExportCsv } from "./ExportCsv";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { cadence, billDay, nextAutopay } from "../lib/bills-view.mjs";
-import { isRealYmd, money, weekStart } from "../lib/finance.mjs";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import {
+  filterRows,
+  filtersOn,
+  groupByDay,
+  isUnsorted,
+  earlierEnd,
+  laterEnd,
+  rowAmount,
+  sortFan,
+  weekBars,
+  windowDates,
+  windowEnd,
+  windowLabel,
+  windowRows,
+  windowWeeks,
+} from "../lib/activity.mjs";
+import { billDay, cadence, nextAutopay } from "../lib/bills-view.mjs";
+import { addDays, isRealYmd, money, weekStart } from "../lib/finance.mjs";
+import { historyHref } from "../lib/history-view.mjs";
+import { bucketColors, bucketIcon } from "../lib/now.mjs";
 import { readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
-import { dayLabel, hasConflict, transactionsSummary, transactionsView, txnAmount, txnLine } from "../lib/transactions-view.mjs";
-import { FactRow, FieldGroup } from "./FieldGroup";
+import { bucketFor, createDeck, keepCard, keepPatch, lastEntry, laterCard, pickBucket, undoEntry, undoRequests } from "../lib/sort-deck.mjs";
+import { dayLabel, hasConflict, txnAmount, txnLine } from "../lib/transactions-view.mjs";
+import { Wordmark } from "./Brand";
+import { ExportCsv } from "./ExportCsv";
 import { FinanceTabs } from "./FinanceTabs";
 import { Icon } from "./Icon";
+import { ListRow } from "./ListRow";
 import { useOverlayHolds, useSkeletonHolds, useSkeletons } from "./LivePages";
-import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
-import { Sheet } from "./Sheet";
+import { Money } from "./Money";
+import { Notice } from "./Notice";
+import { ConfirmDialog } from "./OverlayPanel";
+import { Segmented } from "./Segmented";
+import { SettingsLink } from "./SettingsLink";
 import { useSkeletonPhase } from "./SkeletonHold";
-import { LoadError, RefreshBar, TextLine, TransactionsSkeleton } from "./Skeleton";
-import { Wordmark } from "./Brand";
-import Link from "next/link";
-import { historyHref } from "../lib/history-view.mjs";
-import { searchActive, TransactionSearch } from "./TransactionSearch";
+import { overlayKeyboard, placeOnVisualViewport } from "./Sheet";
+import { RefreshBar, TextLine, TransactionsSkeleton } from "./Skeleton";
+import { SortCard } from "./SortCard";
 import { SortDeck, type Deck, type DeckRow } from "./SortDeck";
-import { bucketFor, createDeck, keepCard, keepPatch, lastEntry, laterCard, pickBucket, undoEntry, undoRequests } from "../lib/sort-deck.mjs";
+import { WeekBars, type WeekBar } from "./WeekBars";
+
+/**
+ * FX Finance Activity: "What happened, and is it sorted?"
+ *
+ * The last seven days as bars (tap one to filter to that day), the Sort card when Ledger rows wait to be sorted,
+ * bucket chips and search, and every row grouped by day. A row opens one sheet that fixes it: kind, bucket,
+ * repeating, left out of spending, note and tags, and the Ledger correction. Saving also counts as sorting it.
+ * The window, the picked day, the bucket, the search and the open row all live in the URL. The logic is in
+ * lib/activity.mjs.
+ */
 
 type LedgerValue = { amountCents: number; category: string | null; payee?: string };
 
@@ -35,7 +67,7 @@ type Row = {
   source: string;
   meta: string;
   corrected: boolean;
-  uncategorized: boolean;
+  uncategorized?: boolean;
   original: LedgerValue | null;
   latest: LedgerValue | null;
   correction: LedgerValue | null;
@@ -44,36 +76,28 @@ type Row = {
   tags?: string[];
   excluded?: boolean;
   reviewed?: boolean;
+  guess?: string | null;
   /** Set on screen from Bills: how often the bill made from this row repeats ("Monthly"). */
   recurring?: string;
 };
+
+/** A week as the server answers it; the screen reads the one or two weeks its seven days touch. */
+type Page = { weekStart: string; today: string; hidden?: string[]; rows: Row[] };
+type Win = { end: string; today: string; hidden: string[]; rows: Row[] };
+type Found = { key: string; total: number; rows: Row[] };
 
 /** A bill as Bills lists it; txnId names the transaction it was made from (FN-8). */
 type Bill = { id: string; name: string; dueDate: string; recurrence: string; txnId: string | null };
 type PayFrom = { id: string; name: string };
 type Recur = { name: string; amount: string; recurrence: string; dueDate: string; accountId: string };
+type Bucket = { slug: string; name: string; hidden: boolean };
+type Draft = { payee: string; amount: string; date: string; kind: string; category: string; tags: string; note: string; excluded: boolean };
 
 const RECURRENCES: [string, string][] = [
   ["weekly", "Weekly"],
   ["monthly", "Monthly"],
   ["yearly", "Yearly"],
 ];
-
-type Week = {
-  weekStart: string;
-  label: string;
-  daysLeft: number | null;
-  today: string;
-  previousWeek: string;
-  nextWeek: string | null;
-  /** Slugs of hidden buckets, from the same read as the rows, so the figure never counts them. */
-  hidden?: string[];
-  rows: Row[];
-};
-
-type Bucket = { slug: string; name: string; hidden: boolean };
-
-type Draft = { payee: string; amount: string; date: string; kind: string; category: string; tags: string; note: string; excluded: boolean };
 
 // Fallback when the live bucket list can't load. The server still rejects a removed bucket.
 const CATEGORIES: Bucket[] = [
@@ -89,15 +113,11 @@ const CATEGORIES: Bucket[] = [
   ["other", "Other"],
 ].map(([slug, name]) => ({ slug, name, hidden: false }));
 
-const KINDS: [string, string][] = [
-  ["expense", "Expense"],
-  ["income", "Income"],
-  ["transfer", "Transfer"],
-  ["refund", "Refund"],
-];
+const KINDS = ["Expense", "Income", "Transfer", "Refund"] as const;
+type KindLabel = (typeof KINDS)[number];
 
-const FIELD = "mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
-const CHIP = "min-h-11 min-w-11 rounded-full px-3 text-meta";
+const FIELD = "mt-1.5 min-h-12 w-full min-w-0 rounded-[14px] bg-well px-3.5 text-base text-ink outline-none focus:outline focus:outline-2 focus:outline-ink disabled:opacity-50";
+const PICK = "ds-chip ds-focus";
 
 const BLANK: Draft = { payee: "", amount: "", date: "", kind: "expense", category: "", tags: "", note: "", excluded: false };
 
@@ -143,6 +163,7 @@ function spends(type: string) {
 function hrefWith(search: URLSearchParams, patch: (next: URLSearchParams) => void) {
   const next = new URLSearchParams(search.toString());
   patch(next);
+  for (const key of ["q", "bucket", "day", "end"]) if (!next.get(key)) next.delete(key);
   const query = next.toString();
   return query ? `/finance/transactions?${query}` : "/finance/transactions";
 }
@@ -150,34 +171,43 @@ function hrefWith(search: URLSearchParams, patch: (next: URLSearchParams) => voi
 export function FinanceTransactions() {
   const search = useSearchParams();
   const asOf = search.get("asOf") || "";
+  const endParam = search.get("end") || "";
   const weekParam = search.get("week") || "";
   const selectedId = search.get("txn") || "";
-  const searchQ = search.get("q") || "";
-  const searchBucket = search.get("bucket") || "";
-  const searchKind = search.get("kind") || "";
-  const searching = searchActive(searchQ, searchBucket, searchKind);
+  const searchQ = (search.get("q") || "").trim();
+  const bucketParam = search.get("bucket") || "";
+  const dayParam = search.get("day") || "";
   const review = search.get("review") === "1";
   const skeletonOn = useSkeletons();
   const holdsOn = useSkeletonHolds();
   const hold = readSkeletonHold(search, holdsOn);
   const overlayHold = readOverlayHold(search, useOverlayHolds());
-  const [week, setWeek] = useState<Week | null>(null);
+  const [win, setWin] = useState<Win | null>(null);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [buckets, setBuckets] = useState<Bucket[]>(CATEGORIES);
   const [wide, setWide] = useState(false);
   const [tone, setTone] = useState("");
-  const [mode, setMode] = useState<"" | "add" | "edit" | "recur">("");
-  // Bills, read for the Recurring line. null until read; a failed read hides Recurring (no control that can't work).
+  // The sheet: a row's sheet opens from the URL (?txn=); Add and the Repeats step are modes on top of it.
+  const [mode, setMode] = useState<"" | "add" | "recur">("");
+  const [draft, setDraft] = useState<Draft>(BLANK);
+  const [draftFor, setDraftFor] = useState("");
+  // Bills, read for Repeats. null until read; a failed read hides Repeats (no control that can't work).
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [payFrom, setPayFrom] = useState<PayFrom[]>([]);
   const [recur, setRecur] = useState<Recur>({ name: "", amount: "", recurrence: "monthly", dueDate: "", accountId: "" });
   const [stopping, setStopping] = useState(false);
-  const [draft, setDraft] = useState<Draft>(BLANK);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState("");
+  // Search across all time (FE): the words go to the server once typing settles; chips and the day narrow the answer.
+  const [text, setText] = useState(searchQ);
+  const committed = useRef(searchQ);
+  const [found, setFound] = useState<Found | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchRevision, setSearchRevision] = useState(0);
+  const searchTicket = useRef(0);
   // FI + SD2: the review queue (newest first) and the sort deck made from it when Sort opens; whether a keep is saving.
   // `seq` numbers each queue load; a deck is dealt only from a load that started after Sort opened (`dealFrom`),
   // so closing and reopening never deals cards that were already kept. 0 means Sort is not open.
@@ -190,6 +220,7 @@ export function FinanceTransactions() {
   const queueSeq = useRef(0);
   const wasReview = useRef<boolean | null>(null);
   const deckTouched = useRef(false);
+  const hadWindow = useRef(false);
   // Read by the deck's handlers so a quick second swipe or Undo sees the latest state, not a stale closure.
   const deckRef = useRef<Deck | null>(null);
   deckRef.current = deck;
@@ -198,28 +229,55 @@ export function FinanceTransactions() {
   const savingRef = useRef(false);
   const ticket = useRef(0);
   const opened = useRef(false);
+  // The asOf-aware today from the last answer, so a link to a future week can skip the read that would fail.
+  const knownToday = useRef("");
+  // The open row as of now, read after an await so a slow save never closes a sheet opened since.
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
   const offline = tone === "offline";
   const panelOffline = overlayHold === "offline" || offline;
 
-  const pending = !week && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
-  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(week) || hold === "refresh" || hold === "empty", failed && !week);
+  const pending = !win && !failed && hold !== "refresh" && hold !== "empty" && hold !== "error" && hold !== "skel";
+  const { phase, refreshing, restart } = useSkeletonPhase(skeletonOn, hold, pending, Boolean(win) || hold === "refresh" || hold === "empty", failed && !win);
   const bones = skeletonOn && (hold === "skel" || phase === "skeleton");
-  const showError = !offline && ((skeletonOn && hold === "error") || (failed && !week && !(skeletonOn && phase === "skeleton")));
+  const showError = !offline && ((skeletonOn && hold === "error") || (failed && !win && !(skeletonOn && phase === "skeleton")));
   const showEmptyHold = skeletonOn && hold === "empty";
 
+  // The window: read the week holding its last day (this week by default), then the week before when the seven
+  // days reach into it. The first answer says what today is (an asOf pin included), so the window follows it.
   const load = useCallback(async () => {
     const mine = ++ticket.current;
-    const params = new URLSearchParams();
-    if (asOf) params.set("asOf", asOf);
-    if (weekParam) params.set("week", weekParam);
-    const response = await fetch(`/api/finance/transactions${params.size ? `?${params.toString()}` : ""}`, { cache: "no-store" });
-    if (!response.ok) throw new Error("transactions");
-    const body = (await response.json()) as Week;
+    const read = async (week: string) => {
+      const params = new URLSearchParams();
+      if (asOf) params.set("asOf", asOf);
+      if (week) params.set("week", week);
+      const response = await fetch(`/api/finance/transactions${params.size ? `?${params.toString()}` : ""}`, { cache: "no-store" });
+      if (!response.ok) throw Object.assign(new Error("transactions"), { status: response.status });
+      return (await response.json()) as Page;
+    };
+    const wanted = isRealYmd(endParam) ? endParam : isRealYmd(weekParam) ? addDays(weekStart(weekParam), 6) : "";
+    // A link to a week that has not started (the server says 400) shows the current week instead: skip straight to
+    // it when today is known, otherwise ask once more without the week.
+    const known = knownToday.current;
+    const ahead = Boolean(wanted) && isRealYmd(known) && weekStart(wanted) > weekStart(known);
+    let first: Page;
+    try {
+      first = await read(wanted && !ahead ? weekStart(wanted) : "");
+    } catch (failure) {
+      if (!wanted || ahead || (failure as { status?: number }).status !== 400) throw failure;
+      first = await read("");
+    }
+    knownToday.current = first.today;
+    const end = windowEnd({ today: first.today, end: endParam, week: weekParam }) as string;
+    const rest = (windowWeeks(end) as string[]).filter((week) => week !== first.weekStart);
+    const pages = [first, ...(await Promise.all(rest.map(read)))];
     if (mine !== ticket.current) return null;
-    setWeek(body);
+    const next: Win = { end, today: first.today, hidden: Array.isArray(first.hidden) ? first.hidden : [], rows: windowRows(pages, end) as Row[] };
+    setWin(next);
+    hadWindow.current = true;
     setFailed(false);
-    return body;
-  }, [asOf, weekParam]);
+    return next;
+  }, [asOf, endParam, weekParam]);
 
   const loadQueue = useCallback(async () => {
     const mine = ++queueSeq.current;
@@ -229,6 +287,7 @@ export function FinanceTransactions() {
       if (!response.ok) throw new Error("review");
       const body = (await response.json()) as { rows: Row[]; count: number; today?: string };
       if (mine !== queueSeq.current) return;
+      if (isRealYmd(body.today || "") && !knownToday.current) knownToday.current = body.today as string;
       setQueue({ rows: body.rows, count: body.count, today: body.today, seq: mine });
       setQueueFailed(false);
     } catch {
@@ -240,8 +299,8 @@ export function FinanceTransactions() {
     void loadQueue();
   }, [loadQueue]);
 
-  // SD2: opening Sort (the Sort button, a link, or browser Forward) asks for a fresh queue; closing it (Close, Done
-  // or browser Back) drops the deck and reloads the queue, and the week when something was saved.
+  // SD2: opening Sort (the Sort card, a link, or browser Forward) asks for a fresh queue; closing it (Close, Done
+  // or browser Back) drops the deck and reloads the queue, and the window when something was saved.
   useEffect(() => {
     const was = wasReview.current;
     wasReview.current = review;
@@ -255,7 +314,8 @@ export function FinanceTransactions() {
       setDealFrom(0);
       setReviewError("");
       void loadQueue();
-      if (deckTouched.current) void load().catch(() => null);
+      // A window that was never read loads on its own once Sort closes; one already shown is read again.
+      if (deckTouched.current && hadWindow.current) void load().catch(() => null);
       deckTouched.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -290,7 +350,7 @@ export function FinanceTransactions() {
       setBills(Array.isArray(body.bills) ? body.bills : []);
       setPayFrom(Array.isArray(body.accounts) ? body.accounts : []);
     } catch {
-      // Recurring stays hidden; the rest of the screen is unaffected.
+      // Repeats stays hidden; the rest of the screen is unaffected.
     }
   }, [asOf]);
 
@@ -298,8 +358,11 @@ export function FinanceTransactions() {
     void loadBills();
   }, [loadBills]);
 
+  // While Sort is open the deck has its own queue; the window waits until it closes (one budget of 60 reads a minute).
+  const deferWindow = review && !win;
   useEffect(() => {
     if (skeletonOn && (hold === "skel" || hold === "error")) return;
+    if (deferWindow) return;
     let gone = false;
     setFailed(false);
     void load().catch(() => {
@@ -310,7 +373,49 @@ export function FinanceTransactions() {
     return () => {
       gone = true;
     };
-  }, [load, revision, skeletonOn, hold]);
+  }, [load, revision, skeletonOn, hold, deferWindow]);
+
+  // Back and forward change the URL; the field follows unless the change is our own.
+  useEffect(() => {
+    if (searchQ !== committed.current.trim()) {
+      committed.current = searchQ;
+      setText(searchQ);
+    }
+  }, [searchQ]);
+
+  // Typing settles for a moment before the URL (and the search) follow.
+  useEffect(() => {
+    if (text === committed.current) return;
+    const timer = window.setTimeout(() => {
+      committed.current = text;
+      go((next) => next.set("q", text.trim()), true);
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+
+  const searchKey = JSON.stringify([asOf, searchQ, bucketParam]);
+  useEffect(() => {
+    if (!searchQ) {
+      searchTicket.current += 1;
+      return;
+    }
+    const mine = ++searchTicket.current;
+    setSearchFailed(false);
+    const params = new URLSearchParams();
+    if (asOf) params.set("asOf", asOf);
+    params.set("q", searchQ);
+    if (bucketParam) params.set("bucket", bucketParam);
+    fetch(`/api/finance/transactions?${params.toString()}`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("search");
+        const body = (await response.json()) as { total: number; rows: Row[] };
+        if (mine === searchTicket.current) setFound({ key: searchKey, total: body.total, rows: body.rows });
+      })
+      .catch(() => {
+        if (mine === searchTicket.current) setSearchFailed(true);
+      });
+  }, [asOf, searchQ, bucketParam, searchKey, searchRevision]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -333,73 +438,105 @@ export function FinanceTransactions() {
   }, []);
 
   const billFor = new Map((bills || []).filter((bill) => bill.txnId).map((bill) => [bill.txnId as string, bill]));
-  const rows = (week?.rows || []).map((row) => {
+  const withBill = (row: Row) => {
     const bill = billFor.get(row.id);
     return bill ? { ...row, recurring: cadence(bill.recurrence) } : row;
-  });
-  const selected = rows.find((row) => row.id === selectedId) || (review ? queue?.rows.find((row) => row.id === selectedId) : undefined) || null;
-  // Edit from the deck opens the edit sheet on a row that may be in another week; saving it keeps the card.
+  };
+  const rows = (win?.rows || []).map(withBill);
+  const current = found && found.key === searchKey ? found : null;
+  const foundRows = (current?.rows || []).map(withBill);
+  const selected =
+    rows.find((row) => row.id === selectedId) ||
+    foundRows.find((row) => row.id === selectedId) ||
+    (review ? queue?.rows.find((row) => row.id === selectedId) : undefined) ||
+    null;
+  // Edit from the deck opens the sheet on a row that may be outside the window; saving it keeps the card.
   const fixing = review && Boolean(selected) && Boolean(deck && deck.order.includes(selectedId));
 
-  // Old links: ?edit=<id> (a bucket's transaction list) opens that row's edit; ?add=1 opens Add. Once.
+  // A row's sheet starts from the row as saved. Moving to another row starts over; closing drops the draft.
   useEffect(() => {
-    if (!week || opened.current) return;
-    opened.current = true;
-    const edit = search.get("edit");
-    const add = search.get("add");
-    if (!edit && add !== "1") return;
-    const row = edit ? week.rows.find((item) => item.id === edit) : undefined;
-    go((next) => {
-      next.delete("edit");
-      next.delete("add");
-      if (row) next.set("txn", row.id);
-    }, true);
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    if (row) {
-      setDraft(draftFrom(row));
-      setError("");
-      setMode("edit");
-    } else if (add === "1") {
-      openAdd();
+    if (!selectedId) {
+      if (draftFor) setDraftFor("");
+      setMode((now) => (now === "recur" ? "" : now));
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [week]);
+    if (selected && draftFor !== selectedId) {
+      setDraft(draftFrom(selected));
+      setDraftFor(selectedId);
+      setError("");
+      setMode((now) => (now === "add" ? now : ""));
+      idem.current = "";
+    }
+  }, [selectedId, selected, draftFor]);
 
-  // Moving to a different row (or closing the panel) ends an edit. An edit opened from an old link starts
-  // with no row in the URL, so it survives the URL catching up.
-  const lastSelected = useRef(selectedId);
   useEffect(() => {
-    if (lastSelected.current && lastSelected.current !== selectedId) setMode((current) => (current === "edit" || current === "recur" ? "" : current));
-    lastSelected.current = selectedId;
     setResetting(false);
     setResetError("");
     setStopping(false);
   }, [selectedId]);
 
-  // The panel and the week live in the URL, so back closes the panel or steps back a week. Native history
-  // keeps it in the browser: no server round trip, and a row still opens while offline.
+  // Old links: ?edit=<id> (a bucket's transaction list) opens that row's sheet; ?add=1 opens Add. Once.
+  useEffect(() => {
+    if (!win || opened.current) return;
+    opened.current = true;
+    const edit = search.get("edit");
+    const add = search.get("add");
+    if (!edit && add !== "1") return;
+    const row = edit ? win.rows.find((item) => item.id === edit) : undefined;
+    go((next) => {
+      next.delete("edit");
+      next.delete("add");
+      if (row) next.set("txn", row.id);
+    }, true);
+    if (!row && add === "1") openAdd();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [win]);
+
+  // The URL holds the window, the filters and the open row. Native history keeps it in the browser: no server
+  // round trip, and a row still opens while offline.
   function go(patch: (next: URLSearchParams) => void, replace = false) {
     const href = hrefWith(new URLSearchParams(window.location.search), patch);
     if (replace) window.history.replaceState(null, "", href);
     else window.history.pushState(null, "", href);
   }
 
-  function stepWeek(target: string) {
-    setMode((current) => (current === "add" ? current : ""));
+  function stepWindow(target: string) {
     go((next) => {
-      next.set("week", target);
+      next.delete("week");
+      next.delete("day");
       next.delete("txn");
+      if (target) next.set("end", target);
+      else next.delete("end");
     });
+  }
+
+  function pickDay(date: string) {
+    go((next) => next.set("day", date), true);
+  }
+
+  function pickBucketChip(slug: string) {
+    go((next) => next.set("bucket", slug), true);
+  }
+
+  function clearFilters() {
+    committed.current = "";
+    setText("");
+    go((next) => {
+      next.delete("q");
+      next.delete("bucket");
+      next.delete("day");
+      next.delete("kind");
+    }, true);
   }
 
   function retry() {
     setFailed(false);
-    if (!week) restart();
+    if (!win) restart();
     setRevision((value) => value + 1);
   }
 
-  function visibleBuckets(current = "") {
-    return buckets.filter((item) => !item.hidden || item.slug === current);
+  function visibleBuckets(keep = "") {
+    return buckets.filter((item) => !item.hidden || item.slug === keep);
   }
 
   function openAdd() {
@@ -407,24 +544,22 @@ export function FinanceTransactions() {
     const list = visibleBuckets();
     const fallback = list.some((item) => item.slug === "dining-out") ? "dining-out" : list[0]?.slug || "";
     idem.current = "";
-    setDraft({ ...BLANK, date: week?.today || "", category: fallback });
+    setDraft({ ...BLANK, date: win?.today || "", category: fallback });
     setError("");
     if (selectedId) go((next) => next.delete("txn"), true);
     setMode("add");
   }
 
-  function openEdit() {
-    if (!selected || panelOffline) return;
-    setDraft(draftFrom(selected));
-    setError("");
-    setMode("edit");
+  function openRow(row: Row) {
+    if (mode === "add") setMode("");
+    go((next) => next.set("txn", row.id), Boolean(selectedId));
   }
 
-  // Make recurring: a bill seeded from the row (name, amount, the next date on the row's day, the row's account
-  // when Bills can pay from it). Joe confirms; nothing is written until Save.
+  // Repeats: a bill seeded from the row (name, amount, the next date on the row's day, the row's account when
+  // Bills can pay from it). Joe confirms; nothing is written until Save.
   function openRecur() {
     if (!selected || panelOffline) return;
-    const today = week?.today || "";
+    const today = win?.today || "";
     idem.current = "";
     setRecur({
       name: selected.payee,
@@ -438,10 +573,10 @@ export function FinanceTransactions() {
   }
 
   function changeRecur(partial: Partial<Recur>) {
-    setRecur((current) => {
-      const next = { ...current, ...partial };
+    setRecur((now) => {
+      const next = { ...now, ...partial };
       // A new cadence moves the suggested date to match, from the row's own date.
-      if (partial.recurrence && selected) next.dueDate = nextAutopay({ dueDate: selected.date, recurrence: partial.recurrence }, week?.today || "") || current.dueDate;
+      if (partial.recurrence && selected) next.dueDate = nextAutopay({ dueDate: selected.date, recurrence: partial.recurrence }, win?.today || "") || now.dueDate;
       return next;
     });
     setError("");
@@ -477,6 +612,7 @@ export function FinanceTransactions() {
         return;
       }
       await loadBills();
+      idem.current = "";
       setMode("");
     } catch {
       setError("Couldn’t save.");
@@ -511,17 +647,16 @@ export function FinanceTransactions() {
     }
   }
 
-  function closeForm() {
-    setMode("");
-    setError("");
-  }
-
-  function closePanel() {
+  // Cancel changes nothing: the draft goes with the sheet.
+  function closeSheet() {
+    // A save in flight holds the sheet (scrim, Escape and X wait), so it can't later close another row's sheet.
+    if (savingRef.current) return;
     setMode("");
     setError("");
     setResetting(false);
     setStopping(false);
-    go((next) => next.delete("txn"));
+    setDraftFor("");
+    if (selectedId) go((next) => next.delete("txn"), true);
   }
 
   function markBusy(on: boolean) {
@@ -529,40 +664,37 @@ export function FinanceTransactions() {
     setReviewBusy(on);
   }
 
-  const deckKeep = useCallback(
-    async (row: DeckRow): Promise<boolean> => {
-      const current = deckRef.current;
-      if (reviewBusyRef.current || !current || !current.order.includes(row.id)) return false;
-      const bucket = bucketFor(current, current.rows[row.id] || row) as string | null;
-      markBusy(true);
-      setReviewError("");
-      try {
-        const response = await fetch(`/api/finance/transactions/${encodeURIComponent(row.id)}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(keepPatch(row, bucket)),
-        });
-        if (!response.ok) throw new Error("keep");
-        deckTouched.current = true;
-        setDeck((now) => (now ? (keepCard(now, row.id, Date.now(), { bucket }) as Deck) : now));
-        return true;
-      } catch {
-        setReviewError("Couldn’t save. Nothing changed.");
-        return false;
-      } finally {
-        markBusy(false);
-      }
-    },
-    [],
-  );
+  const deckKeep = useCallback(async (row: DeckRow): Promise<boolean> => {
+    const now = deckRef.current;
+    if (reviewBusyRef.current || !now || !now.order.includes(row.id)) return false;
+    const bucket = bucketFor(now, now.rows[row.id] || row) as string | null;
+    markBusy(true);
+    setReviewError("");
+    try {
+      const response = await fetch(`/api/finance/transactions/${encodeURIComponent(row.id)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(keepPatch(row, bucket)),
+      });
+      if (!response.ok) throw new Error("keep");
+      deckTouched.current = true;
+      setDeck((latest) => (latest ? (keepCard(latest, row.id, Date.now(), { bucket }) as Deck) : latest));
+      return true;
+    } catch {
+      setReviewError("Couldn’t save. Nothing changed.");
+      return false;
+    } finally {
+      markBusy(false);
+    }
+  }, []);
 
   const deckLater = useCallback((row: DeckRow) => {
     setReviewError("");
-    setDeck((current) => (current ? (laterCard(current, row.id, Date.now()) as Deck) : current));
+    setDeck((now) => (now ? (laterCard(now, row.id, Date.now()) as Deck) : now));
   }, []);
 
   const deckPick = useCallback((row: DeckRow, slug: string) => {
-    setDeck((current) => (current ? (pickBucket(current, row.id, slug) as Deck) : current));
+    setDeck((now) => (now ? (pickBucket(now, row.id, slug) as Deck) : now));
   }, []);
 
   const deckEdit = useCallback(
@@ -570,8 +702,9 @@ export function FinanceTransactions() {
       if (panelOffline) return;
       const full = queue?.rows.find((item) => item.id === row.id) || (row as unknown as Row);
       setDraft(draftFrom({ ...full, ...row } as Row));
+      setDraftFor(row.id);
       setError("");
-      setMode("edit");
+      setMode("");
       go((next) => next.set("txn", row.id));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -595,7 +728,7 @@ export function FinanceTransactions() {
         done += 1;
       }
       deckTouched.current = true;
-      setDeck((current) => (current ? (undoEntry(current, entry) as Deck) : current));
+      setDeck((now) => (now ? (undoEntry(now, entry) as Deck) : now));
     } catch {
       setReviewError(done ? "Undo half done. Try again." : "Couldn’t undo.");
     } finally {
@@ -612,26 +745,31 @@ export function FinanceTransactions() {
   }
 
   function change(partial: Partial<Draft>) {
-    setDraft((current) => ({ ...current, ...partial }));
+    setDraft((now) => ({ ...now, ...partial }));
     setError("");
   }
 
+  const editing = mode !== "add" && selected && draftFor === selected.id ? selected : null;
+  const today = win?.today || queue?.today || "";
   const amountCents = parseAmount(draft.amount);
   const nextPayee = draft.payee.trim().replace(/\s+/g, " ");
-  const nextCategory = draft.kind === "expense" || draft.kind === "refund" ? draft.category || null : null;
+  const nextCategory = spends(draft.kind) ? draft.category || null : null;
   const nextTags = tagList(draft.tags);
   const nextNote = draft.note.trim();
   const coreChanged =
-    mode === "edit" && Boolean(selected) &&
-    (nextPayee !== selected?.payee || amountCents !== Math.abs(selected?.amountCents || 0) || draft.date !== selected?.date || draft.kind !== selected?.type || nextCategory !== (selected?.category || null));
-  const notesChanged = mode === "edit" && Boolean(selected) && (nextNote !== (selected?.note || "") || nextTags.join("\n") !== (selected?.tags || []).join("\n"));
-  const excludedChanged = mode === "edit" && Boolean(selected) && draft.excluded !== (selected?.excluded === true);
-  const canSave = !saving && !panelOffline && (mode === "add" || mode === "recur" || coreChanged || notesChanged || excludedChanged);
-  const saveLabel = saving ? "Saving…" : mode === "edit" && selected?.source === "ledger" && coreChanged ? "Save correction" : "Save";
+    Boolean(editing) &&
+    (nextPayee !== editing?.payee || amountCents !== Math.abs(editing?.amountCents || 0) || draft.date !== editing?.date || draft.kind !== editing?.type || nextCategory !== (editing?.category || null));
+  const notesChanged = Boolean(editing) && (nextNote !== (editing?.note || "") || nextTags.join("\n") !== (editing?.tags || []).join("\n"));
+  const excludedChanged = Boolean(editing) && draft.excluded !== (editing?.excluded === true);
+  // Saving counts as sorting: an unsorted row (the deck's rule, last 30 days) can be saved as it is, which marks it
+  // sorted. Older Ledger rows are not in the deck, so saving one never sends reviewed.
+  const sorting = Boolean(editing) && (fixing || isUnsorted(editing, today));
+  const canSave = !saving && !panelOffline && (mode === "add" || coreChanged || notesChanged || excludedChanged || sorting);
+  const saveLabel = saving ? "Saving…" : editing?.source === "ledger" && coreChanged ? "Save correction" : "Save";
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (savingRef.current) return;
+  async function save(event?: FormEvent) {
+    event?.preventDefault();
+    if (savingRef.current || !canSave) return;
     if (panelOffline) {
       setError("Can’t edit offline");
       return;
@@ -646,43 +784,51 @@ export function FinanceTransactions() {
       document.getElementById("txn-amount")?.focus();
       return;
     }
-    const editing = mode === "edit" ? selected : null;
-    if (mode === "edit" && (!editing || (!coreChanged && !notesChanged && !excludedChanged))) return;
+    const row = mode === "add" ? null : editing;
+    if (mode !== "add" && !row) return;
     const core = { payee: nextPayee, amountCents, date: draft.date, type: draft.kind, category: nextCategory };
     // On an edit, send the core fields only when one changed, so a note or tags edit is never a correction.
-    const payload = editing
-      ? { ...(coreChanged ? core : {}), ...(notesChanged ? { note: nextNote, tags: nextTags } : {}), ...(excludedChanged ? { excluded: draft.excluded } : {}), ...(fixing ? { reviewed: true } : {}) }
+    const payload = row
+      ? { ...(coreChanged ? core : {}), ...(notesChanged ? { note: nextNote, tags: nextTags } : {}), ...(excludedChanged ? { excluded: draft.excluded } : {}), ...(sorting ? { reviewed: true } : {}) }
       : core;
     savingRef.current = true;
     setSaving(true);
     setError("");
     try {
       if (!idem.current) idem.current = crypto.randomUUID();
-      const response = await fetch(editing ? `/api/finance/transactions/${editing.id}` : "/api/finance/transactions", {
-        method: editing ? "PATCH" : "POST",
-        headers: { "content-type": "application/json", ...(editing ? {} : { "idempotency-key": idem.current }) },
+      const response = await fetch(row ? `/api/finance/transactions/${row.id}` : "/api/finance/transactions", {
+        method: row ? "PATCH" : "POST",
+        headers: { "content-type": "application/json", ...(row ? {} : { "idempotency-key": idem.current }) },
         body: JSON.stringify(payload),
       });
       const body = (await response.json().catch(() => ({}))) as { detail?: string; field?: string; id?: string };
       if (!response.ok) {
-        setError(body.detail || "Couldn’t save.");
+        // A failed save keeps the sheet and the draft; nothing on the list moved.
+        setError(body.detail || "Couldn’t save. Nothing changed.");
         if (body.field === "payee") document.getElementById("txn-payee")?.focus();
         if (body.field === "amount") document.getElementById("txn-amount")?.focus();
         return;
       }
       const fresh = await load().catch(() => null);
-      setMode("");
-      if (fixing && editing) {
+      if (searchQ) setSearchRevision((value) => value + 1);
+      if (fixing && row) {
         // An edited card counts as kept; Undo brings it back (the edit itself stays), so the deck holds the saved row.
-        const saved = (body.id === editing.id ? body : fresh?.rows.find((row) => row.id === editing.id)) as DeckRow | undefined;
+        const saved = (body.id === row.id ? body : fresh?.rows.find((item) => item.id === row.id)) as DeckRow | undefined;
         deckTouched.current = true;
-        setDeck((current) => (current ? (keepCard(current, editing.id, Date.now(), { bucket: nextCategory, edited: true, row: saved }) as Deck) : current));
-        go((next) => next.delete("txn"), true);
+        setDeck((now) => (now ? (keepCard(now, row.id, Date.now(), { bucket: nextCategory, edited: true, row: saved }) as Deck) : now));
+      } else if (sorting) {
+        void loadQueue();
       }
-      // A date moved out of this week takes the row with it; its panel closes.
-      if (editing && fresh && !fresh.rows.some((row) => row.id === editing.id)) go((next) => next.delete("txn"), true);
+      idem.current = "";
+      // Close only the sheet this save was for: Joe may have opened another row while it ran.
+      const still = row ? selectedRef.current === row.id : !selectedRef.current;
+      if (still) {
+        setMode("");
+        setDraftFor("");
+        if (row) go((next) => next.delete("txn"), true);
+      }
     } catch {
-      setError("Couldn’t save.");
+      setError("Couldn’t save. Nothing changed.");
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -706,6 +852,9 @@ export function FinanceTransactions() {
       }
       setResetting(false);
       await load().catch(() => null);
+      if (searchQ) setSearchRevision((value) => value + 1);
+      // The sheet starts again from the row as Ledger has it.
+      setDraftFor("");
     } catch {
       setResetError("Couldn’t reset.");
     } finally {
@@ -724,447 +873,562 @@ export function FinanceTransactions() {
     return `${value.category ? bucketName(value.category) : "Uncategorized"} · ${txnAmount(value.amountCents)}`;
   }
 
-  const hidden = new Set(Array.isArray(week?.hidden) ? week.hidden : []);
-  const view = transactionsView(rows, hidden, week?.today || "");
-  const isCurrent = Boolean(week) && !week?.nextWeek;
-  // Any day of a week asks for that week; the server answers with its Monday.
-  const wantedWeek = isRealYmd(weekParam) ? weekStart(weekParam) : "";
-  const weekPending = Boolean(week) && Boolean(wantedWeek) && week?.weekStart !== wantedWeek && !failed;
-  const weekFailed = Boolean(week) && failed && !offline;
-  const showBody = Boolean(week) && !bones && !showError && !showEmptyHold;
+  const hidden = new Set(win?.hidden || []);
+  const colors = bucketColors(buckets.map((item) => item.slug)) as Record<string, string>;
+  const colorOf = (slug: string | null) => `var(--data-${(slug && colors[slug]) || "slate"})`;
+  const looks = (row: Row) => {
+    if (row.type === "income") return { icon: "income", color: "var(--gain)" };
+    if (row.type === "transfer") return { icon: "swipe", color: "var(--data-slate)" };
+    return row.category ? { icon: bucketIcon(row.category), color: colorOf(row.category) } : { icon: "list", color: "var(--data-slate)" };
+  };
+  // The row's one line: what it is, a question mark while it is a guess, then Excluded, Monthly, Corrected.
+  const subOf = (row: Row) => {
+    const parts = txnLine(row, hidden).split(" · ");
+    if (isUnsorted(row, today)) parts[0] = `${parts[0]}?`;
+    return parts.join(" · ");
+  };
 
-  // One form for Add and Edit. Edit adds Tags and Note; Add stays the four things a new row needs.
-  const form = (
-    <form id="txn-form" data-edit={mode || undefined} onSubmit={(event) => void save(event)} className={`space-y-5 ${mode === "edit" ? "px-5 py-4" : ""}`}>
-      <label className="block text-meta text-muted" htmlFor="txn-payee">
-        Name
-        <input id="txn-payee" value={draft.payee} disabled={panelOffline} data-autofocus={mode === "add" ? "true" : undefined} maxLength={80} inputMode="text" enterKeyHint="next" autoComplete="off" className={FIELD} onChange={(event) => change({ payee: event.target.value })} />
-      </label>
-      <div className="flex gap-3">
-        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="txn-amount">
-          Amount
-          <input id="txn-amount" inputMode="decimal" enterKeyHint="next" autoComplete="off" value={draft.amount} disabled={panelOffline} className={FIELD} onChange={(event) => change({ amount: event.target.value })} />
-        </label>
-        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="txn-date">
-          Date
-          <input id="txn-date" type="date" enterKeyHint="done" value={draft.date} disabled={panelOffline} className={FIELD} onChange={(event) => change({ date: event.target.value })} />
-        </label>
-      </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Kind">
-        {KINDS.map(([kind, label]) => (
-          <button key={kind} type="button" aria-pressed={draft.kind === kind} className={`${CHIP} ${draft.kind === kind ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => change({ kind })}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {draft.kind === "expense" || draft.kind === "refund" ? (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Bucket">
-          {visibleBuckets(draft.category).map((item) => (
-            <button key={item.slug} type="button" aria-pressed={draft.category === item.slug} className={`${CHIP} ${draft.category === item.slug ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => change({ category: item.slug })}>
-              {item.name}
-            </button>
-          ))}
-          <button type="button" aria-pressed={!draft.category} className={`${CHIP} ${!draft.category ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => change({ category: "" })}>
-            Uncategorized
-          </button>
-        </div>
-      ) : null}
-      {mode === "edit" ? (
-        <>
-          {spends(draft.kind) ? (
-            <div className="flex min-h-14 items-center justify-between gap-3 rounded-[20px] border border-line px-4" data-txn-exclude="">
-              <span className="min-w-0">
-                <span className="block text-body font-medium text-ink">Exclude from spending</span>
-                <span className="block text-meta text-muted">Stays listed; left out of every spending total</span>
-              </span>
-              <button type="button" role="switch" aria-checked={draft.excluded} aria-label="Exclude from spending" disabled={panelOffline} onClick={() => change({ excluded: !draft.excluded })} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end disabled:opacity-40">
-                <span className={`relative h-[31px] w-[51px] rounded-full transition-colors duration-base ${draft.excluded ? "bg-brand" : "bg-subtle-border"}`}>
-                  <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow transition-[left] duration-base ${draft.excluded ? "left-[22px]" : "left-[2px]"}`} />
-                </span>
-              </button>
-            </div>
-          ) : null}
-          <label className="block text-meta text-muted" htmlFor="txn-tags">
-            Tags
-            <input id="txn-tags" value={draft.tags} placeholder="Separate with commas" enterKeyHint="done" autoComplete="off" autoCapitalize="none" disabled={panelOffline} className={FIELD} onChange={(event) => change({ tags: event.target.value })} />
-          </label>
-          <label className="block text-meta text-muted" htmlFor="txn-note">
-            Note
-            <textarea id="txn-note" value={draft.note} rows={3} maxLength={500} disabled={panelOffline} className="mt-1.5 w-full min-w-0 resize-y rounded-xl border border-line bg-page px-3 py-2.5 text-base text-ink outline-none focus:border-2 focus:border-ink" onChange={(event) => change({ note: event.target.value })} />
-          </label>
-        </>
-      ) : null}
-      {error ? (
-        <p role="alert" className="text-body text-warn">
-          {error}
-        </p>
-      ) : null}
-      {panelOffline ? <p className="text-body text-muted">Can’t edit offline</p> : null}
-    </form>
-  );
+  const dates = win ? (windowDates(win.end) as string[]) : [];
+  const day = dates.includes(dayParam) ? dayParam : "";
+  const bucket = bucketParam;
+  const chart = win ? (weekBars(win.rows, win.end, hidden) as { bars: WeekBar[]; totalCents: number; totalDollars: number }) : null;
+  const picked = chart && day ? chart.bars.find((bar) => bar.date === day) || null : null;
+  const figureDollars = picked ? picked.dollars : chart?.totalDollars || 0;
+  const filters = { day, bucket, q: searchQ };
+  const anyFilter = filtersOn(filters) as boolean;
+  const searching = Boolean(searchQ);
+  const searchState = !searching ? "idle" : searchFailed ? "error" : !current ? "loading" : current.rows.length ? "results" : "empty";
+  // A search already comes back narrowed to the bucket (across all time); only the day is applied here.
+  const listed = filterRows(searching ? foundRows : rows, searching ? { day } : { day, bucket }) as Row[];
+  const groups = groupByDay(listed, hidden, today) as { date: string; rows: Row[]; spentCents: number; inCents: number; unsorted: number }[];
+  const names = Object.fromEntries(dates.map((date) => [date, dayLabel(date, win?.today || "")]));
+  const chipBuckets = visibleBuckets(bucket);
+  const showUncategorized = bucket === "uncategorized" || rows.some((row) => spends(row.type) && !row.category);
+  const fan = queue ? (sortFan(queue.rows) as string[]).map((slug) => (slug === "income" ? { icon: "income", color: "var(--gain)" } : slug === "uncategorized" ? { icon: "list", color: "var(--data-slate)" } : { icon: bucketIcon(slug), color: colorOf(slug) })) : [];
+  const showBody = Boolean(win) && !bones && !showError && !showEmptyHold;
+  // The arrows step from the window the URL asks for, so a step whose read failed can still be stepped past.
+  const wantEnd = win ? ((windowEnd({ today: win.today, end: endParam, week: weekParam }) as string) || win.end) : "";
+  const later = win ? (laterEnd(wantEnd, win.today) as string) : "";
+  const isLatest = Boolean(win) && wantEnd === win?.today;
 
   const selectedBill = selected ? billFor.get(selected.id) || null : null;
+  const sheetOpen = mode === "add" || Boolean(selectedId);
 
-  // Make recurring: the bill Bills will list, seeded from the row. Name, amount, how often, the next autopay, and
-  // the account it is paid from (Bills' own rule: a cash account, not a card or a loan).
-  const recurForm = (
-    <form id="txn-recur-form" data-recur="" onSubmit={(event) => void saveRecur(event)} className="space-y-5 px-5 py-4">
-      <label className="block text-meta text-muted" htmlFor="recur-name">
-        Name
-        <input id="recur-name" value={recur.name} maxLength={80} disabled={panelOffline} autoComplete="off" className={FIELD} onChange={(event) => changeRecur({ name: event.target.value })} />
-      </label>
-      <div className="flex gap-3">
-        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="recur-amount">
-          Amount
-          <input id="recur-amount" inputMode="decimal" autoComplete="off" value={recur.amount} disabled={panelOffline} className={FIELD} onChange={(event) => changeRecur({ amount: event.target.value })} />
-        </label>
-        <label className="block min-w-0 flex-1 text-meta text-muted" htmlFor="recur-date">
-          Next autopay
-          <input id="recur-date" type="date" value={recur.dueDate} disabled={panelOffline} className={FIELD} onChange={(event) => changeRecur({ dueDate: event.target.value })} />
-        </label>
-      </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="How often">
-        {RECURRENCES.map(([value, label]) => (
-          <button key={value} type="button" aria-pressed={recur.recurrence === value} className={`${CHIP} ${recur.recurrence === value ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => changeRecur({ recurrence: value })}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div>
-        <p className="text-meta text-muted">Paid from</p>
-        {payFrom.length ? (
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Paid from">
-            {payFrom.map((account) => (
-              <button key={account.id} type="button" aria-pressed={recur.accountId === account.id} className={`${CHIP} ${recur.accountId === account.id ? "bg-ink text-page" : "border border-line text-ink"}`} onClick={() => changeRecur({ accountId: account.id })}>
-                {account.name}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-1.5 text-body text-muted">Add a checking or savings account on Accounts first.</p>
-        )}
-      </div>
-      <p className="text-meta text-muted">It shows on Bills. Stop recurring removes it again.</p>
-      {error ? (
-        <p role="alert" className="text-body text-warn">
-          {error}
+  const bars = chart ? (
+    <section className="rounded-card bg-surface px-4 pb-3 pt-4 shadow-raised" data-headline="transactions" data-spent={chart.totalCents} data-count={rows.length} data-figure={picked ? picked.cents : chart.totalCents} aria-label="Spending">
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-muted" data-window-label="">
+          {picked ? names[picked.date] : windowLabel(win?.end, win?.today)}
         </p>
+        <div className="-my-2 -mr-2 flex shrink-0" data-week-nav="true">
+          <button type="button" aria-label="Earlier days" className="ds-focus grid h-11 w-11 place-items-center rounded-pill text-muted-strong" onClick={() => win && stepWindow(earlierEnd(wantEnd) as string)}>
+            <Icon name="back" size={18} />
+          </button>
+          <button type="button" aria-label={isLatest ? "Later days, unavailable" : "Later days"} disabled={isLatest} className="ds-focus grid h-11 w-11 place-items-center rounded-pill text-muted-strong disabled:opacity-30" onClick={() => stepWindow(later)}>
+            <Icon name="chevron" size={18} />
+          </button>
+        </div>
+      </div>
+      <p className="mb-2.5 mt-0.5 whitespace-nowrap text-[48px] font-semibold leading-[50px] tracking-[-0.05em] tabular-nums" data-figure-dollars={figureDollars}>
+        <Money value={figureDollars} />
+      </p>
+      <WeekBars bars={chart.bars} sel={day} onSel={pickDay} names={names} />
+    </section>
+  ) : null;
+
+  const searchField = (
+    <label className="ds-field" data-raised="" htmlFor="txn-search">
+      <Icon name="search" size={20} />
+      <input
+        id="txn-search"
+        type="search"
+        value={text}
+        aria-label="Search transactions"
+        placeholder="Search"
+        enterKeyHint="search"
+        autoComplete="off"
+        autoCapitalize="none"
+        maxLength={80}
+        disabled={offline}
+        data-search-input=""
+        onChange={(event) => setText(event.target.value)}
+      />
+      {text ? (
+        <button
+          type="button"
+          aria-label="Clear search"
+          data-search-clear=""
+          className="ds-focus grid h-11 w-11 shrink-0 place-items-center rounded-pill"
+          onClick={() => {
+            committed.current = "";
+            setText("");
+            go((next) => next.delete("q"), true);
+          }}
+        >
+          <Icon name="close" size={18} />
+        </button>
       ) : null}
-      {panelOffline ? <p className="text-body text-muted">Can’t edit offline</p> : null}
-    </form>
+    </label>
   );
 
-  // The Recurring line shows only once Bills has been read, for spending rows.
-  const recurringSection =
-    selected && bills && spends(selected.type) ? (
-      <section className="mt-6" data-recurring={selectedBill ? "on" : "off"}>
-        <h3 className="text-meta text-muted">Recurring</h3>
-        {selectedBill ? (
-          <>
-            <p className="mt-1 text-body text-ink" data-recurring-line="">
-              {cadence(selectedBill.recurrence)} · next autopay {billDay(nextAutopay(selectedBill, week?.today || "") || selectedBill.dueDate, week?.today || "")}
+  const chips = (
+    <div className="ds-chips" role="group" aria-label="Filter" data-chips="">
+      {anyFilter ? (
+        <button type="button" className={PICK} data-pill="" data-chip="clear" aria-label="Clear filters" onClick={clearFilters}>
+          <Icon name="close" size={16} />
+          Clear
+        </button>
+      ) : null}
+      <button type="button" className={PICK} data-pill="" data-chip="all" aria-pressed={!bucket} onClick={() => pickBucketChip("")}>
+        All
+      </button>
+      {chipBuckets.map((item) => (
+        <button
+          key={item.slug}
+          type="button"
+          className={PICK}
+          data-pill=""
+          data-chip={item.slug}
+          aria-pressed={bucket === item.slug}
+          onClick={() => pickBucketChip(bucket === item.slug ? "" : item.slug)}
+          style={{ "--c": colorOf(item.slug) } as CSSProperties}
+        >
+          <Icon name={bucketIcon(item.slug)} size={18} />
+          {item.name}
+        </button>
+      ))}
+      {showUncategorized ? (
+        <button type="button" className={PICK} data-pill="" data-chip="uncategorized" aria-pressed={bucket === "uncategorized"} onClick={() => pickBucketChip(bucket === "uncategorized" ? "" : "uncategorized")}>
+          <Icon name="list" size={18} />
+          Uncategorized
+        </button>
+      ) : null}
+    </div>
+  );
+
+  const list = (
+    <div data-search={searchState} data-results={searching ? current?.total ?? "" : undefined}>
+      {searchState === "loading" ? (
+        <p className="py-10 text-center text-muted" role="status" aria-busy="true">
+          Searching…
+        </p>
+      ) : searchState === "error" ? (
+        <div data-state="error">
+          <Notice tone="warn" icon="alert" title="Search didn’t load" body="Your data is safe." action="Retry" onAction={() => setSearchRevision((value) => value + 1)} />
+        </div>
+      ) : !searching && !rows.length && !anyFilter ? (
+        <div data-state="empty">
+          <Notice icon="list" title={isLatest ? "Nothing in the last 7 days" : "Nothing these 7 days"} body="Ledger rows land here as they come in." />
+        </div>
+      ) : !groups.length ? (
+        <div data-state="empty">
+          <Notice icon="search" title="No matches" body={searching ? "Nothing you’ve spent fits." : isLatest ? "Nothing in the last 7 days fits." : "Nothing these 7 days fits."} action="Clear filters" onAction={clearFilters} />
+        </div>
+      ) : (
+        <div className="space-y-1" data-list="">
+          {searching && current && current.total > current.rows.length ? (
+            <p className="text-meta text-muted" data-search-count="">
+              {day ? `${listed.length} from the newest ${current.rows.length} of ${current.total}` : `Newest ${current.rows.length} of ${current.total}`}
             </p>
-            {!panelOffline ? (
-              <button type="button" data-txn-action="stop-recurring" className="mt-1 inline-flex min-h-11 items-center text-body font-medium text-accent" onClick={() => { setResetError(""); setStopping(true); }}>
-                Stop recurring…
-              </button>
-            ) : null}
-          </>
-        ) : !panelOffline ? (
-          <button type="button" data-txn-action="recur" className="mt-1 inline-flex min-h-11 items-center text-body font-medium text-accent" onClick={openRecur}>
-            Make recurring…
-          </button>
-        ) : (
-          <p className="mt-1 text-body text-muted">Not recurring</p>
-        )}
-      </section>
-    ) : null;
+          ) : null}
+          {groups.map((group) => (
+            <section key={group.date} data-day={group.date} data-day-cents={group.spentCents}>
+              <div className="flex min-h-tap items-center justify-between gap-3">
+                <h3 className="text-section font-semibold">{dayLabel(group.date, win?.today || "")}</h3>
+                <span className="font-medium tabular-nums text-muted-strong">{money(group.spentCents)}</span>
+              </div>
+              <div className="rounded-card bg-surface px-4 py-1 shadow-raised">
+                {group.rows.map((row) => {
+                  const look = looks(row);
+                  const unsorted = isUnsorted(row, today);
+                  const quiet = row.excluded === true || Boolean(row.category && hidden.has(row.category));
+                  return (
+                    <ListRow
+                      key={row.id}
+                      title={row.payee}
+                      label={row.payee}
+                      icon={look.icon}
+                      color={look.color}
+                      ask={unsorted}
+                      sub={subOf(row)}
+                      value={rowAmount(row)}
+                      valueClass={row.amountCents > 0 ? "gain" : undefined}
+                      muted={quiet}
+                      onClick={() => openRow(row)}
+                      data={{
+                        "data-txn": row.id,
+                        "data-unsorted": unsorted ? "true" : "false",
+                        "data-excluded": quiet ? "true" : "false",
+                        ...(row.id === selectedId ? { "data-current": "true" } : {}),
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 
   const offlineNote = panelOffline ? (
-    <p role="status" data-state="offline" className="mt-4 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+    <p role="status" data-state="offline" className="mt-3 flex items-center gap-2 rounded-[14px] bg-well px-4 py-3 font-medium">
+      <Icon name="offline" size={18} />
       Can’t edit offline
     </p>
   ) : null;
 
-  const detail =
-    overlayHold === "error" ? (
-      <LoadError onRetry={retry} />
-    ) : !week && failed ? (
-      <LoadError onRetry={retry} />
-    ) : overlayHold === "skel" || !week ? (
-      <div data-skeleton="transaction" aria-busy="true" className="px-5 py-4">
-        <TextLine height={24} width={120} />
-        <TextLine height={12} width={160} className="mt-3" />
-      </div>
-    ) : mode === "edit" && selected ? (
-      form
-    ) : mode === "recur" && selected ? (
-      recurForm
-    ) : selected ? (
-      <div className="px-5 py-4" data-txn-detail={selected.id}>
-        <p className={`text-title font-medium tabular-nums ${selected.amountCents > 0 ? "text-gain" : "text-ink"}`}>{txnAmount(selected.amountCents)}</p>
-        <p className="mt-1 text-meta text-muted">{txnLine(selected, hidden)}</p>
-        <FieldGroup label="facts" className="mt-5">
-          <FactRow icon="calendar" label="Date" fact="date">
-            {dayLabel(selected.date)}
-          </FactRow>
-          {selected.type === "expense" || selected.type === "refund" ? (
-            <FactRow icon="list" label="Bucket" fact="bucket">
-              <span className="truncate">{bucketName(selected.category)}</span>
-            </FactRow>
-          ) : (
-            <FactRow icon="status" label="Kind" fact="kind">
-              {selected.type === "income" ? "Income" : "Transfer"}
-            </FactRow>
-          )}
-          {selected.accountMask && /^\d{4}$/.test(selected.accountMask) ? (
-            <FactRow icon="finance" label="Account" fact="account">
-              <span className="tabular-nums">•••• {selected.accountMask}</span>
-            </FactRow>
-          ) : null}
-          {selected.tags && selected.tags.length ? (
-            <FactRow icon="hash" label="Tags" fact="tags">
-              <span className="truncate" data-txn-tags="">
-                {selected.tags.join(", ")}
-              </span>
-            </FactRow>
-          ) : null}
-        </FieldGroup>
-        <Link href={historyHref(selected.payee, asOf)} data-txn-action="history" className="mt-1 inline-flex min-h-11 items-center text-body font-medium text-accent">
-          History for {selected.payee}
-        </Link>
-        {selected.note ? (
-          <p className="mt-4 whitespace-pre-wrap break-words text-body text-ink" data-txn-note="">
-            {selected.note}
-          </p>
-        ) : null}
-        {recurringSection}
-        {selected.original ? (
-          <section className="mt-6" data-ledger={hasConflict(selected) ? "conflict" : "corrected"}>
-            <h3 className="text-meta text-muted">From Ledger</h3>
-            <dl className="mt-1 border-t border-line text-body">
-              <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line py-2">
-                <dt className="text-muted">Original from Ledger</dt>
-                <dd className="text-right tabular-nums">{ledgerLine(selected.original)}</dd>
-              </div>
-              {selected.correction ? (
-                <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line py-2">
-                  <dt className="text-muted">Your correction</dt>
-                  <dd className="text-right tabular-nums">{ledgerLine(selected.correction)}</dd>
-                </div>
-              ) : null}
-              {hasConflict(selected) ? (
-                <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line py-2">
-                  <dt className="text-muted">Latest Ledger import</dt>
-                  <dd className="text-right tabular-nums">{ledgerLine(selected.latest)}</dd>
-                </div>
-              ) : null}
-            </dl>
-            {hasConflict(selected) ? (
-              <button type="button" disabled={panelOffline} className="mt-3 inline-flex min-h-11 items-center text-body font-medium text-accent disabled:opacity-40" onClick={() => { setResetError(""); setResetting(true); }}>
-                Reset to Ledger…
+  const errorLine = error ? (
+    <p className="mb-2 flex items-center gap-1.5 font-medium text-warn" role="alert">
+      <Icon name="alert" size={18} />
+      {error}
+    </p>
+  ) : null;
+
+  const kindValue = (KINDS.find((label) => label.toLowerCase() === draft.kind) || "Expense") as KindLabel;
+
+  // Kind and bucket: the two things a row most often needs. The bucket picks sit three across.
+  const kindAndBucket = (
+    <>
+      <Segmented label="Kind" options={KINDS} value={kindValue} onChange={(label) => change({ kind: label.toLowerCase() })} />
+      {spends(draft.kind) ? (
+        <section className="mt-5">
+          <h3 className="mb-2 text-section font-semibold">Bucket</h3>
+          <div className="ds-dock" role="group" aria-label="Bucket" data-sheet-buckets="">
+            {visibleBuckets(draft.category).map((item) => (
+              <button
+                key={item.slug}
+                type="button"
+                className={PICK}
+                aria-pressed={draft.category === item.slug}
+                aria-label={item.name}
+                title={item.name}
+                data-sheet-bucket={item.slug}
+                disabled={panelOffline}
+                onClick={() => change({ category: item.slug })}
+                style={{ "--c": colorOf(item.slug) } as CSSProperties}
+              >
+                <Icon name={bucketIcon(item.slug)} size={16} />
+                <span className="truncate">{item.name}</span>
               </button>
-            ) : null}
-          </section>
-        ) : null}
-        {offlineNote}
-      </div>
-    ) : (
-      <p className="px-5 py-16 text-center text-body text-muted">That transaction is not here.</p>
-    );
-
-  const panelAction =
-    (mode === "edit" || mode === "recur") && selected ? (
-      <button type="submit" form={mode === "recur" ? "txn-recur-form" : "txn-form"} disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
-        <span className="inline-flex h-8 items-center justify-center rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">{saveLabel}</span>
-      </button>
-    ) : selected && !panelOffline ? (
-      <button type="button" data-txn-action="edit" onClick={openEdit} className="inline-flex h-11 items-center px-2 text-body font-medium text-accent">
-        Edit
-      </button>
-    ) : null;
-
-  function panel(panelWide: boolean) {
-    const editing = (mode === "edit" || mode === "recur") && Boolean(selected);
-    return (
-      <OverlayPanel
-        wide={panelWide}
-        depth={editing ? 1 : 0}
-        title={editing ? (mode === "recur" ? "Make recurring" : "Edit transaction") : selected?.payee || "Transaction"}
-        onClose={closePanel}
-        onBack={editing ? (fixing ? closePanel : closeForm) : undefined}
-        form={editing}
-        slim={editing}
-        sheet={editing}
-        confirming={resetting || stopping}
-        action={panelAction}
-      >
-        {detail}
-      </OverlayPanel>
-    );
-  }
-
-  const addSheet = (sheetWide: boolean) => (
-    <Sheet
-      title="Add expense or income"
-      dock={sheetWide ? "panel" : "sheet"}
-      header="slim"
-      formId="txn-form"
-      saveLabel={saveLabel}
-      saveDisabled={!canSave}
-      onClose={closeForm}
-      titleClassName="finance-type text-section font-medium"
-    >
-      <div className={sheetWide ? "" : "pt-3"}>{form}</div>
-    </Sheet>
+            ))}
+            <button type="button" className={PICK} aria-pressed={!draft.category} aria-label="Uncategorized" data-sheet-bucket="" disabled={panelOffline} onClick={() => change({ category: "" })}>
+              <Icon name="list" size={16} />
+              <span className="truncate">None</span>
+            </button>
+          </div>
+        </section>
+      ) : null}
+    </>
   );
 
-  const panelOpen = Boolean(selectedId);
-  const sideOpen = wide && (panelOpen || mode === "add");
+  const nameAmountDate = (
+    <>
+      <label className="block text-meta text-muted-strong" htmlFor="txn-payee">
+        Name
+        <input id="txn-payee" value={draft.payee} disabled={panelOffline} data-autofocus={mode === "add" ? "true" : undefined} maxLength={80} inputMode="text" enterKeyHint="next" autoComplete="off" className={FIELD} onChange={(event) => change({ payee: event.target.value })} />
+      </label>
+      <div className="flex gap-3">
+        <label className="block min-w-0 flex-1 text-meta text-muted-strong" htmlFor="txn-amount">
+          Amount
+          <input id="txn-amount" inputMode="decimal" enterKeyHint="next" autoComplete="off" value={draft.amount} disabled={panelOffline} className={`${FIELD} tabular-nums`} onChange={(event) => change({ amount: event.target.value })} />
+        </label>
+        <label className="block min-w-0 flex-1 text-meta text-muted-strong" htmlFor="txn-date">
+          Date
+          <input id="txn-date" type="date" enterKeyHint="done" value={draft.date} disabled={panelOffline} className={FIELD} onChange={(event) => change({ date: event.target.value })} />
+        </label>
+      </div>
+    </>
+  );
+
+  const switchRow = (label: string, on: boolean, onToggle: () => void, line: ReactNode, attrs: Record<string, string>) => (
+    <div className="flex min-h-row items-center gap-3 border-t border-line py-2 first:border-t-transparent" {...attrs}>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{label}</span>
+        {line}
+      </span>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={panelOffline} className="ds-switch ds-focus" onClick={onToggle} />
+    </div>
+  );
+
+  const editBody = editing ? (
+    <form id="txn-form" onSubmit={(event) => void save(event)} data-edit="edit" data-txn-detail={editing.id}>
+      <div className="mb-4">
+        <p className="mb-1 text-section font-semibold" data-sheet-payee="">
+          {editing.payee}
+        </p>
+        <p className="text-muted">
+          {dayLabel(editing.date)}
+          {editing.accountMask && /^\d{4}$/.test(editing.accountMask) ? <span className="tabular-nums">{`, •••• ${editing.accountMask}`}</span> : null}
+        </p>
+        <Link href={historyHref(editing.payee, asOf)} data-txn-action="history" className="ds-focus -mb-2 inline-flex min-h-11 items-center font-medium text-accent">
+          History for {editing.payee}
+        </Link>
+      </div>
+      {kindAndBucket}
+      <div className="mt-4">
+        {bills && spends(editing.type)
+          ? switchRow(
+              "Repeats",
+              Boolean(selectedBill),
+              () => {
+                if (selectedBill) {
+                  setResetError("");
+                  setStopping(true);
+                } else openRecur();
+              },
+              selectedBill ? (
+                <span className="block text-meta text-muted" data-recurring-line="">
+                  {cadence(selectedBill.recurrence)} · next autopay {billDay(nextAutopay(selectedBill, win?.today || "") || selectedBill.dueDate, win?.today || "")}
+                </span>
+              ) : null,
+              { "data-recurring": selectedBill ? "on" : "off" },
+            )
+          : null}
+        {spends(draft.kind) ? switchRow("Leave out of spending", draft.excluded, () => change({ excluded: !draft.excluded }), null, { "data-txn-exclude": draft.excluded ? "on" : "off" }) : null}
+      </div>
+      <div className="mt-3 space-y-2">
+        <label className="ds-field" htmlFor="txn-note">
+          <Icon name="pencil" size={20} />
+          <textarea id="txn-note" value={draft.note} rows={1} maxLength={500} placeholder="Add a note" aria-label="Note" disabled={panelOffline} onChange={(event) => change({ note: event.target.value })} />
+        </label>
+        <label className="ds-field" htmlFor="txn-tags">
+          <Icon name="hash" size={20} />
+          <input id="txn-tags" value={draft.tags} placeholder="Tags, with commas" aria-label="Tags" enterKeyHint="done" autoComplete="off" autoCapitalize="none" disabled={panelOffline} onChange={(event) => change({ tags: event.target.value })} />
+        </label>
+      </div>
+      <section className="mt-6 space-y-4" data-txn-details="">
+        <h3 className="text-section font-semibold">Details</h3>
+        {nameAmountDate}
+      </section>
+      {editing.original ? (
+        <section className="mt-6" data-ledger={hasConflict(editing) ? "conflict" : "corrected"}>
+          <h3 className="text-section font-semibold">From Ledger</h3>
+          <dl className="mt-1">
+            <div className="flex min-h-11 items-center justify-between gap-3 py-2">
+              <dt className="text-muted">Original from Ledger</dt>
+              <dd className="text-right font-medium tabular-nums">{ledgerLine(editing.original)}</dd>
+            </div>
+            {editing.correction ? (
+              <div className="flex min-h-11 items-center justify-between gap-3 border-t border-line py-2">
+                <dt className="text-muted">Your correction</dt>
+                <dd className="text-right font-medium tabular-nums">{ledgerLine(editing.correction)}</dd>
+              </div>
+            ) : null}
+            {hasConflict(editing) ? (
+              <div className="flex min-h-11 items-center justify-between gap-3 border-t border-line py-2">
+                <dt className="text-muted">Latest Ledger import</dt>
+                <dd className="text-right font-medium tabular-nums">{ledgerLine(editing.latest)}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {hasConflict(editing) ? (
+            <button type="button" disabled={panelOffline} className="ds-focus mt-1 inline-flex min-h-11 items-center font-medium text-accent disabled:opacity-40" onClick={() => { setResetError(""); setResetting(true); }}>
+              Reset to Ledger…
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+      {offlineNote}
+    </form>
+  ) : null;
+
+  const addBody = (
+    <form id="txn-form" onSubmit={(event) => void save(event)} data-edit="add" className="space-y-5 pt-1">
+      {nameAmountDate}
+      {kindAndBucket}
+      {offlineNote}
+    </form>
+  );
+
+  // Repeats: the bill Bills will list, seeded from the row. Name, amount, how often, the next autopay, and the
+  // account it is paid from (Bills' own rule: a cash account, not a card or a loan).
+  const recurBody = (
+    <form id="txn-recur-form" data-recur="" onSubmit={(event) => void saveRecur(event)} className="space-y-5 pt-1">
+      <label className="block text-meta text-muted-strong" htmlFor="recur-name">
+        Name
+        <input id="recur-name" value={recur.name} maxLength={80} disabled={panelOffline} autoComplete="off" className={FIELD} onChange={(event) => changeRecur({ name: event.target.value })} />
+      </label>
+      <div className="flex gap-3">
+        <label className="block min-w-0 flex-1 text-meta text-muted-strong" htmlFor="recur-amount">
+          Amount
+          <input id="recur-amount" inputMode="decimal" autoComplete="off" value={recur.amount} disabled={panelOffline} className={`${FIELD} tabular-nums`} onChange={(event) => changeRecur({ amount: event.target.value })} />
+        </label>
+        <label className="block min-w-0 flex-1 text-meta text-muted-strong" htmlFor="recur-date">
+          Next autopay
+          <input id="recur-date" type="date" value={recur.dueDate} disabled={panelOffline} className={FIELD} onChange={(event) => changeRecur({ dueDate: event.target.value })} />
+        </label>
+      </div>
+      <Segmented label="How often" options={RECURRENCES.map(([, label]) => label)} value={(RECURRENCES.find(([value]) => value === recur.recurrence) || RECURRENCES[1])[1]} onChange={(label) => changeRecur({ recurrence: (RECURRENCES.find(([, name]) => name === label) || RECURRENCES[1])[0] })} />
+      <div>
+        <h3 className="mb-2 text-section font-semibold">Paid from</h3>
+        {payFrom.length ? (
+          <div className="ds-dock" role="group" aria-label="Paid from">
+            {payFrom.map((account) => (
+              <button key={account.id} type="button" className={PICK} aria-pressed={recur.accountId === account.id} onClick={() => changeRecur({ accountId: account.id })}>
+                <span className="truncate">{account.name}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-muted">Add a checking or savings account on Accounts first.</p>
+        )}
+      </div>
+      {offlineNote}
+    </form>
+  );
+
+  let sheetTitle = "Add expense or income";
+  let sheetBody: ReactNode = addBody;
+  let sheetForm = "txn-form";
+  let sheetSave = canSave;
+  let sheetLabel = saveLabel;
+  if (mode !== "add") {
+    if (mode === "recur" && selected) {
+      sheetTitle = "Repeats";
+      sheetBody = recurBody;
+      sheetForm = "txn-recur-form";
+      sheetSave = !saving && !panelOffline;
+      sheetLabel = saving ? "Saving…" : "Save";
+    } else {
+      sheetTitle = selected?.payee || "Transaction";
+      sheetForm = "txn-form";
+      sheetBody =
+        overlayHold === "error" || (!win && failed && !selected) ? (
+          <div data-state="error">
+            <Notice tone="warn" icon="alert" title="Didn’t load" body="Your data is safe." action="Retry" onAction={retry} />
+          </div>
+        ) : overlayHold === "skel" || (!win && !selected) ? (
+          <div data-skeleton="transaction" aria-busy="true">
+            <TextLine height={24} width={120} />
+            <TextLine height={12} width={160} className="mt-3" />
+          </div>
+        ) : editBody ? (
+          editBody
+        ) : selected ? (
+          <div data-skeleton="transaction" aria-busy="true">
+            <TextLine height={24} width={120} />
+          </div>
+        ) : (
+          <p className="py-16 text-center text-muted">That transaction is not here.</p>
+        );
+    }
+  }
+
+  const sheet = sheetOpen ? (
+    <TxnSheet
+      title={sheetTitle}
+      big={mode !== "recur" && mode !== "add" && editing ? rowAmount(editing) : ""}
+      gain={Boolean(editing && editing.amountCents > 0)}
+      onClose={closeSheet}
+      onBack={mode === "recur" ? () => { setMode(""); setError(""); } : undefined}
+      confirming={resetting || stopping}
+      foot={
+        mode === "add" || mode === "recur" || editing ? (
+          <>
+            {errorLine}
+            <button type="submit" form={sheetForm} disabled={!sheetSave} data-txn-save="" className="ds-focus inline-flex min-h-[56px] w-full items-center justify-center rounded-pill bg-brand text-[17px] font-semibold text-on-brand disabled:opacity-40">
+              {sheetLabel}
+            </button>
+          </>
+        ) : null
+      }
+    >
+      {sheetBody}
+    </TxnSheet>
+  ) : null;
 
   return (
     <main
-      className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] text-ink"
-      data-ready={showError ? "error" : week && !bones ? "true" : undefined}
-      data-transactions={showError ? "error" : bones ? "skeleton" : !week ? "loading" : rows.length ? "list" : "empty"}
+      className="finance-type relative mx-auto w-full min-w-0 max-w-[1080px] font-outfit text-ink"
+      data-ready={showError ? "error" : win && !bones ? "true" : undefined}
+      data-transactions={showError ? "error" : bones ? "skeleton" : !win ? "loading" : rows.length ? "list" : "empty"}
       data-layout={wide ? "panel" : "sheet"}
     >
-      <header className="relative flex items-end justify-between gap-3 px-5 pt-2 lg:max-w-[600px]">
-        {skeletonOn && refreshing && week ? <RefreshBar /> : null}
-        <div className="min-w-0">
-          <p className="text-meta text-muted"><Wordmark /></p>
-          <h1 className="sr-only">Transactions</h1>
-        </div>
-        {queue && queue.count > 0 && !review ? (
-          <button type="button" data-txn-action="review" onClick={() => go((next) => next.set("review", "1"))} className="mb-1 ml-auto mr-3 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-body font-medium text-accent">
-            Sort {queue.count}
+      <header className="relative flex items-center justify-between gap-2 px-5 pb-1 pt-2">
+        {skeletonOn && refreshing && win ? <RefreshBar /> : null}
+        <p className="min-w-0 text-meta text-muted">
+          <Wordmark />
+        </p>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Add expense or income"
+            disabled={offline || !win}
+            onClick={openAdd}
+            className="ds-focus grid h-11 w-11 place-items-center rounded-pill text-ink transition-opacity duration-base ease-fade disabled:opacity-40"
+          >
+            <Icon name="plus" size={22} />
           </button>
-        ) : null}
-        <button
-          type="button"
-          aria-label="Add expense or income"
-          disabled={offline || !week}
-          onClick={openAdd}
-          className="mb-1 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-body font-medium text-accent transition-opacity duration-base ease-fade disabled:opacity-40"
-        >
-          Add
-        </button>
+          <SettingsLink />
+        </div>
       </header>
-      <div className="mt-3">
-        <FinanceTabs />
-      </div>
-      <div className={sideOpen ? "flex min-w-0 items-start gap-6" : "min-w-0"}>
-        <div className="min-w-0 flex-1 pb-10 lg:max-w-[600px]">
-          {offline ? (
-            <p role="status" data-state="offline" className="mx-5 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
-              Can’t edit offline
-            </p>
-          ) : null}
-          {review ? null : <TransactionSearch q={searchQ} bucket={searchBucket} kind={searchKind} asOf={asOf} buckets={buckets} offline={offline} />}
-          {bones && !searching && !review ? <TransactionsSkeleton /> : null}
-          {showError && !searching && !review ? <LoadError onRetry={retry} /> : null}
-          {showEmptyHold && !searching && !review ? <p className="px-5 py-16 text-center text-body" data-state="empty">No transactions this week</p> : null}
-          {!week && !skeletonOn && !failed && !searching && !review ? <p className="px-5 py-8 text-body text-muted">Loading…</p> : null}
-          {review ? (
-            <SortDeck
-              deck={deck}
-              loaded={Boolean(queue)}
-              failed={queueFailed && !deck}
-              busy={reviewBusy}
-              error={reviewError}
-              paused={mode === "edit" || mode === "add" || Boolean(selectedId)}
-              offline={offline}
-              buckets={buckets}
-              today={queue?.today || week?.today || ""}
-              onKeep={deckKeep}
-              onLater={deckLater}
-              onPick={deckPick}
-              onUndo={() => void deckUndo()}
-              onEdit={deckEdit}
-              onRetry={() => void loadQueue()}
-              onClose={leaveReview}
-            />
-          ) : null}
-          {showBody && week && !searching && !review ? (
-            <div className="reveal px-5" data-reveal="transactions" data-week={week.weekStart}>
-              <div className="-mx-3 mt-3 flex items-center justify-between gap-2" data-week-nav="true">
-                <button type="button" aria-label="Previous week" className="grid h-11 w-11 shrink-0 place-items-center" onClick={() => stepWeek(week.previousWeek)}>
-                  <Icon name="back" size={18} />
-                </button>
-                <div className="min-w-0 text-center">
-                  <h2 className="text-body font-medium">{week.label}</h2>
-                  {week.daysLeft != null ? <p className="text-meta text-muted">{week.daysLeft} days left</p> : null}
-                </div>
-                <button type="button" aria-label={week.nextWeek ? "Next week" : "Next week, unavailable"} disabled={!week.nextWeek} className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-40" onClick={() => week.nextWeek && stepWeek(week.nextWeek)}>
-                  <Icon name="chevron" size={18} />
-                </button>
-              </div>
-              {weekFailed ? (
-                <LoadError onRetry={retry} />
-              ) : (
-                <div className={weekPending ? "opacity-50" : undefined} aria-busy={weekPending || undefined}>
-                  <section className="pt-3" data-headline="transactions" data-spent={view.spentCents} data-in={view.inCents} data-count={view.count}>
-                    <p className="text-meta text-muted">{isCurrent ? "Spent this week" : "Spent"}</p>
-                    <p className="mt-2 leading-none tabular-nums text-ink">
-                      <span className="text-ui-40 font-normal tracking-tight">{money(view.spentCents)}</span>
-                    </p>
-                    <p className="mt-2 text-meta text-muted" data-summary="">
-                      {transactionsSummary(view)}
-                    </p>
-                  </section>
-                  {rows.length === 0 ? (
-                    <p className="py-16 text-center text-body" data-state="empty">
-                      No transactions this week
-                    </p>
-                  ) : (
-                    view.days.map((day) => (
-                      <section key={day.date} className="mt-6" data-day={day.date}>
-                        <h3 className="text-meta text-muted">{day.label}</h3>
-                        <ul className="mt-1 border-t border-line">
-                          {day.rows.map((row: Row) => {
-                            const current = row.id === selectedId;
-                            return (
-                              <li key={row.id} className={`border-b border-line ${current ? "row-selected -mx-3 rounded-xl px-3" : ""}`}>
-                                <button
-                                  type="button"
-                                  aria-label={row.payee}
-                                  aria-current={current ? "true" : undefined}
-                                  data-txn={row.id}
-                                  className="flex min-h-[60px] w-full min-w-0 items-center gap-3 py-2.5 text-left text-ink"
-                                  onClick={() => {
-                                    if (mode === "add") setMode("");
-                                    go((next) => next.set("txn", row.id), Boolean(selectedId));
-                                  }}
-                                >
-                                  <span className="min-w-0 flex-1">
-                                    <span className="flex items-baseline justify-between gap-3">
-                                      <span className="min-w-0 truncate text-body">{row.payee}</span>
-                                      <span className={`shrink-0 text-body font-medium tabular-nums ${row.amountCents > 0 ? "text-gain" : ""}`}>{txnAmount(row.amountCents)}</span>
-                                    </span>
-                                    <span className="mt-0.5 block truncate text-meta text-muted" data-txn-line="">
-                                      {txnLine(row, hidden)}
-                                    </span>
-                                  </span>
-                                  <Icon name="chevron" size={16} className="shrink-0 text-inactive" />
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </section>
-                    ))
-                  )}
-                </div>
-              )}
-              <ExportCsv offline={offline} />
+      <h1 className="sr-only">Activity</h1>
+      <FinanceTabs />
+      {review ? (
+        <div className="px-5 pb-10 lg:max-w-[600px]">
+          <SortDeck
+            deck={deck}
+            loaded={Boolean(queue)}
+            failed={queueFailed && !deck}
+            busy={reviewBusy}
+            error={reviewError}
+            paused={mode === "add" || Boolean(selectedId)}
+            offline={offline}
+            buckets={buckets}
+            today={queue?.today || win?.today || ""}
+            onKeep={deckKeep}
+            onLater={deckLater}
+            onPick={deckPick}
+            onUndo={() => void deckUndo()}
+            onEdit={deckEdit}
+            onRetry={() => void loadQueue()}
+            onClose={leaveReview}
+          />
+        </div>
+      ) : (
+        <>
+          {bones ? <TransactionsSkeleton /> : null}
+          {showError ? (
+            <div className="reveal px-5 pb-10 lg:max-w-[600px]" data-state="error">
+              <Notice tone="warn" icon="alert" title="Activity didn’t load" body="Your data is safe. Try again in a moment." action="Retry" onAction={retry} />
             </div>
           ) : null}
-        </div>
-        {wide && panelOpen && mode !== "add" ? panel(true) : null}
-        {wide && mode === "add" ? addSheet(true) : null}
-      </div>
-      {!wide && panelOpen && mode !== "add" ? panel(false) : null}
-      {!wide && mode === "add" ? addSheet(false) : null}
+          {showEmptyHold ? (
+            <div className="px-5 pb-10 lg:max-w-[600px]" data-state="empty">
+              <Notice icon="list" title="Nothing in the last 7 days" body="Ledger rows land here as they come in." />
+            </div>
+          ) : null}
+          {!win && !skeletonOn && !failed ? <p className="px-5 py-8 text-muted">Loading…</p> : null}
+          {showBody && win ? (
+            <div className="reveal px-5 pb-10 lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start lg:gap-6" data-reveal="transactions" data-end={win.end} data-week={weekStart(win.end)}>
+              <div className="space-y-3 lg:sticky lg:top-3">
+                {offline ? (
+                  <p role="status" data-state="offline" className="flex min-h-tap items-center gap-3 rounded-card bg-surface px-4 py-3 font-medium shadow-raised">
+                    <Icon name="offline" />
+                    Can’t edit offline
+                  </p>
+                ) : null}
+                {failed && !offline ? (
+                  <div data-state="error" data-step-error="">
+                    <Notice tone="warn" icon="alert" title="Those days didn’t load" body="Your data is safe." action="Retry" onAction={retry} />
+                  </div>
+                ) : null}
+                {bars}
+                {queue && queue.count > 0 ? <SortCard count={queue.count} fan={fan} onOpen={() => go((next) => next.set("review", "1"))} /> : null}
+              </div>
+              <div className="mt-3 min-w-0 space-y-3 lg:mt-0">
+                {searchField}
+                {chips}
+                {list}
+                <ExportCsv offline={offline} />
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
+      {sheet}
       {stopping && selected && selectedBill ? (
         <ConfirmDialog
           title="Stop recurring?"
@@ -1189,5 +1453,128 @@ export function FinanceTransactions() {
         />
       ) : null}
     </main>
+  );
+}
+
+/**
+ * The transaction sheet (design system Sheet): it rises from the bottom on a phone and slides in from the right on
+ * desktop. Tapping outside or Escape closes it and changes nothing; Tab stays inside. The amount leads, big.
+ */
+function TxnSheet({
+  title,
+  big,
+  gain,
+  onClose,
+  onBack,
+  confirming,
+  foot,
+  children,
+}: {
+  title: string;
+  big: string;
+  gain: boolean;
+  onClose: () => void;
+  onBack?: () => void;
+  confirming: boolean;
+  foot: ReactNode;
+  children: ReactNode;
+}) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const backRef = useRef(onBack);
+  backRef.current = onBack;
+  const confirmingRef = useRef(confirming);
+  confirmingRef.current = confirming;
+
+  useEffect(() => {
+    const node = sheetRef.current;
+    const previous = document.activeElement as HTMLElement | null;
+    const focusable = () => [...(node?.querySelectorAll<HTMLElement>("button, input, textarea, select, a[href]") ?? [])].filter((el) => !el.hasAttribute("disabled"));
+    const preferred = node?.querySelector<HTMLElement>("[data-autofocus]");
+    // The sheet takes focus itself unless a field asks for it, so no control shows a ring before Joe reaches for one.
+    (preferred || node)?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      if (confirmingRef.current) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (backRef.current) backRef.current();
+        else closeRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === node)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
+  // On a phone the sheet sits above the on-screen keyboard, so the field being typed in stays in view.
+  useEffect(() => {
+    const node = sheetRef.current;
+    const media = window.matchMedia("(min-width: 1024px)");
+    if (!node) return;
+    const place = () => {
+      if (!media.matches) return placeOnVisualViewport(node, 0.92);
+      node.style.removeProperty("bottom");
+      node.style.removeProperty("height");
+      node.style.removeProperty("max-height");
+    };
+    place();
+    const viewport = window.visualViewport;
+    const keyboard = overlayKeyboard();
+    const previousOverlay = keyboard?.overlaysContent;
+    if (keyboard) keyboard.overlaysContent = true;
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    keyboard?.addEventListener("geometrychange", place);
+    window.addEventListener("resize", place);
+    return () => {
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+      keyboard?.removeEventListener("geometrychange", place);
+      window.removeEventListener("resize", place);
+      if (keyboard) keyboard.overlaysContent = previousOverlay ?? false;
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-40 font-outfit" data-txn-sheet="">
+      <button type="button" className="scrim scrim-enter absolute inset-0 cursor-default" aria-label={`Close ${title}`} tabIndex={-1} onClick={onClose} />
+      <div ref={sheetRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="ds-sheet text-ink outline-none" data-sheet="form">
+        <div className="flex min-h-[52px] shrink-0 items-start justify-between gap-3 px-5 pt-3">
+          {onBack ? (
+            <button type="button" className="ds-focus -ml-2.5 grid h-11 w-11 place-items-center rounded-pill" aria-label="Back" onClick={onBack}>
+              <Icon name="back" size={20} />
+            </button>
+          ) : null}
+          {big ? (
+            <p className={`min-w-0 whitespace-nowrap text-[56px] font-semibold leading-[56px] tracking-[-0.05em] tabular-nums ${gain ? "text-gain" : ""}`} data-sheet-amount="">
+              {big}
+            </p>
+          ) : (
+            <h2 className={`min-w-0 flex-1 truncate pt-2 text-section font-semibold ${onBack ? "text-center" : ""}`}>{title}</h2>
+          )}
+          <button type="button" className="ds-focus -mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-pill bg-well" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-3 pt-3">{children}</div>
+        {foot ? <div className="shrink-0 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">{foot}</div> : null}
+      </div>
+    </div>
   );
 }

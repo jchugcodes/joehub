@@ -56,6 +56,18 @@ test("bucket and kind narrow the search, and they combine with text", () => {
   assert.equal(searchTransactions(SEED_TRANSACTIONS, NOW, { kind: "bogus" }).status, 400);
 });
 
+test("a bucket narrows to spending rows, the same rule as Activity's chips", () => {
+  const rows = [
+    { id: "x1", payee: "Corner Cafe", date: "2026-11-02", type: "expense", amountCents: -900, category: null },
+    { id: "x2", payee: "Corner Cafe refund", date: "2026-11-03", type: "refund", amountCents: 400, category: null },
+    { id: "x3", payee: "Payroll", date: "2026-11-04", type: "income", amountCents: 150000, category: null },
+    { id: "x4", payee: "To savings", date: "2026-11-05", type: "transfer", amountCents: -5000, category: null },
+  ];
+  const none = find(rows, { bucket: "uncategorized" });
+  assert.deepEqual(none.rows.map((row) => row.id).sort(), ["x1", "x2"]);
+  assert.equal(none.total, 2);
+});
+
 test("no match is an empty list, and the result is capped but still counted", () => {
   const empty = find(SEED_TRANSACTIONS, { q: "no such thing" });
   assert.deepEqual(empty.rows, []);

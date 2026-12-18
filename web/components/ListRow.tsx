@@ -16,6 +16,9 @@ export function ListRow({
   valueClass,
   chevron = false,
   onClick,
+  label,
+  muted = false,
+  data,
   children,
 }: {
   title: string;
@@ -27,6 +30,12 @@ export function ListRow({
   valueClass?: "gain" | "warn";
   chevron?: boolean;
   onClick?: () => void;
+  /** The row's accessible name when the title alone is not enough. */
+  label?: string;
+  /** Quiet a row that counts for nothing, such as a transaction left out of spending. */
+  muted?: boolean;
+  /** data-* attributes for the row (tests and styling hooks). */
+  data?: Record<`data-${string}`, string>;
   children?: ReactNode;
 }) {
   const valueColor = valueClass === "gain" ? "text-gain" : valueClass === "warn" ? "text-warn" : "";
@@ -48,13 +57,14 @@ export function ListRow({
       {chevron ? <Icon name="chevron" size={18} className="shrink-0 text-muted" /> : null}
     </>
   );
-  const className =
-    "ds-focus flex min-h-row w-full items-center gap-3 border-t border-line py-2 text-left font-outfit text-ui-16 leading-[22px] tabular-nums first:border-t-transparent";
+  const className = `ds-focus flex min-h-row w-full items-center gap-3 border-t border-line py-2 text-left font-outfit text-ui-16 leading-[22px] tabular-nums first:border-t-transparent${muted ? " opacity-55" : ""}`;
   return onClick ? (
-    <button type="button" className={className} onClick={onClick}>
+    <button type="button" className={className} onClick={onClick} aria-label={label} {...data}>
       {body}
     </button>
   ) : (
-    <div className={className}>{body}</div>
+    <div className={className} aria-label={label} {...data}>
+      {body}
+    </div>
   );
 }

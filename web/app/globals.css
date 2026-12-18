@@ -959,9 +959,10 @@ html {
   color: color-mix(in srgb, var(--c) 78%, var(--ink));
 }
 
+/* A guess waiting for Joe: the icon sits in a dashed outline instead of its wash (FX). */
 .ds-ico[data-ask="true"] {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  border: 1.5px dashed var(--line-strong);
 }
 
 /* FW: a switch between two to four views of the same thing. The selected one is ink. */
@@ -1139,7 +1140,10 @@ html {
 
   .ds-seg > button,
   .ds-check,
-  .ds-ring .ds-ring-v {
+  .ds-ring .ds-ring-v,
+  .ds-wbars > button > i,
+  .ds-switch,
+  .ds-switch::after {
     transition-duration: 0ms;
   }
 }
@@ -1374,4 +1378,181 @@ html[data-launch="skip"] .launch-screen {
   clip-path: none;
   background: var(--surface);
   color: var(--ink);
+}
+
+/* FX Activity: seven bars of spending. Today (or the picked day) is ink; the rest a soft ink. Each bar leans like
+   the Ticks. The bars always sum to the figure, in cents. */
+.ds-wbars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  height: 156px;
+}
+
+.ds-wbars > button {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--muted-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-wbars > button > i {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--ink) 26%, var(--surface));
+  transform: skewX(-6deg);
+  transform-origin: bottom;
+  transition: background-color var(--motion-quick) var(--ease-fade), height var(--motion-slow) var(--ease-standard);
+}
+
+.ds-wbars > button[data-on="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ds-wbars > button[data-on="true"] > i {
+  background: var(--ink);
+}
+
+/* FX: the filter chips scroll sideways, edge to edge on a phone. The picked one is ink. */
+.ds-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -20px;
+  padding: 2px 20px;
+}
+
+.ds-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.ds-chip[data-pill] {
+  flex: none;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+/* FX: the search field, raised on the page; a plain well inside a sheet. */
+.ds-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 4px 0 14px;
+  border-radius: 14px;
+  background: var(--well);
+  color: var(--muted-strong);
+}
+
+.ds-field[data-raised] {
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.ds-field:focus-within {
+  outline: 2px solid var(--ink);
+}
+
+.ds-field > input,
+.ds-field > textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  border: 0;
+  background: none;
+  outline: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.ds-field > textarea {
+  padding: 12px 0;
+  resize: none;
+}
+
+.ds-field > input::placeholder,
+.ds-field > textarea::placeholder {
+  color: var(--muted-strong);
+  opacity: 1;
+}
+
+/* FX: an on/off switch. Off is line-strong, on is brand. A 44px target around the 52 by 32 track. */
+.ds-switch {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background-color var(--motion-quick);
+}
+
+.ds-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #fff;
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+
+.ds-switch::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.ds-switch[aria-checked="true"] {
+  background: var(--brand);
+}
+
+.ds-switch[aria-checked="true"]::after {
+  transform: translateX(20px);
+  background: var(--on-brand);
+}
+
+.ds-switch:disabled {
+  opacity: 0.4;
+}
+
+/* FX: the Sort card's two buckets, fanned like cards. */
+.ds-fan {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.ds-fan > span {
+  position: absolute;
+  inset: 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--c);
+  color: #fff;
+}
+
+.ds-fan > span:nth-child(1) {
+  transform: rotate(-14deg) translateX(-5px);
+}
+
+.ds-fan > span:nth-child(2) {
+  transform: rotate(10deg) translateX(5px);
+  box-shadow: 0 0 0 2px var(--surface);
 }

@@ -10,18 +10,18 @@ type OverlayKeyboard = {
   removeEventListener(type: "geometrychange", listener: () => void): void;
 };
 
-function overlayKeyboard() {
+export function overlayKeyboard() {
   return (navigator as Navigator & { virtualKeyboard?: OverlayKeyboard }).virtualKeyboard;
 }
 
-function placeOnVisualViewport(node: HTMLElement) {
+export function placeOnVisualViewport(node: HTMLElement, cap = 1) {
   const viewport = window.visualViewport;
   const keyboard = overlayKeyboard()?.boundingRect;
   const overlay = keyboard && keyboard.height > 0 ? Math.round(keyboard.height) : 0;
   const fromViewport = viewport ? Math.max(0, Math.round(window.innerHeight - viewport.offsetTop - viewport.height)) : 0;
   const bottom = Math.max(fromViewport, overlay);
   const visible = viewport ? Math.round(viewport.height) : window.innerHeight;
-  const height = Math.max(180, Math.min(visible, window.innerHeight - bottom));
+  const height = Math.max(180, Math.min(visible, window.innerHeight - bottom, Math.round(window.innerHeight * cap)));
   node.style.bottom = `${bottom}px`;
   node.style.height = `${height}px`;
   node.style.maxHeight = `${height}px`;

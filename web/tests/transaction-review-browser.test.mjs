@@ -144,18 +144,16 @@ async function attach(cookie) {
 }
 
 const still = "!document.getAnimations().some((animation) => animation.playState === 'running' && animation.effect && animation.effect.getTiming().iterations !== Infinity)";
-// The transaction's panel is up and still. With a form (Edit), the [data-sheet] box must be on screen too:
-// the panel can report open while the sheet is still parked off-screen.
-const panelSettled = (form) => `(() => {
-  const panel = document.querySelector("[data-overlay='panel'][data-state='open']${form ? "[data-sheet]" : ""}");
+// FX: the transaction's sheet is up and still, on screen.
+const panelSettled = () => `(() => {
+  const panel = document.querySelector("[data-txn-sheet] [role=dialog]");
   if (!panel || !(${still})) return "";
   const box = panel.getBoundingClientRect();
-  // The edit slides in over the detail a frame after the panel says open: wait until the form sits inside the panel.
-  const form = ${form ? "document.getElementById('txn-form')?.getBoundingClientRect()" : "null"};
-  if (${form ? "!form || form.left < box.left - 1 || form.right > box.right + 1" : "false"}) return "";
   return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : "";
 })()`;
-const closed = "!document.querySelector(\"[data-overlay='panel']\") && !location.search.includes('txn=') ? 'yes' : ''";
+const closed = "!document.querySelector('[data-txn-sheet]') && !location.search.includes('txn=') ? 'yes' : ''";
+// FX: the Sort card on Activity carries the count and opens the deck.
+const sortCard = (count) => `document.querySelector('[data-sort-card]')?.getAttribute('data-sort-card') === '${count}' ? 'yes' : ''`;
 const api = (path) => `fetch(${JSON.stringify(path)}, { cache: 'no-store' }).then((response) => response.json())`;
 
 const count = "(document.querySelector('[data-review-count]')?.innerText.trim() || '')";
@@ -200,9 +198,9 @@ test("sort deck: guess, change the bucket, keep, Later, Undo, swipes, keys, the 
     const { send, ws } = await attach(cookie);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.navigate", { url: `${base()}/finance/transactions` });
-    await waitFor(send, "document.querySelector('[data-txn-action=\"review\"]')?.innerText.trim() === 'Sort 2' ? 'yes' : ''", "sort entry with a count");
+    await waitFor(send, sortCard(2), "sort entry with a count");
     await fit(send, 390, 844);
-    await pressLabel(send, evalPage, "Sort 2");
+    await pointerClick(send, evalPage, "document.querySelector('[data-sort-card]')");
     await showsCard(send, "fin-shell", 2);
     // The card guesses the bucket used last time for the name, and a corrected row shows what Ledger had.
     assert.equal(await evalPage(send, cardBucket), "transport");
@@ -278,8 +276,8 @@ test("sort deck: guess, change the bucket, keep, Later, Undo, swipes, keys, the 
     // The pencil opens the existing edit sheet on this row; Cancel changes nothing.
     await pointerClick(send, evalPage, action("edit"));
     await waitFor(send, "document.getElementById('txn-payee')?.value === 'Shell (example)' ? 'yes' : ''", "edit form");
-    await waitFor(send, panelSettled(true), "edit sheet");
-    await pressLabel(send, evalPage, "Cancel");
+    await waitFor(send, panelSettled(), "edit sheet");
+    await pressLabel(send, evalPage, "Close", "document.querySelector('[data-txn-sheet]')");
     await waitFor(send, `${closed}`, "sheet closed");
     await showsCard(send, "fin-shell", 2);
     assert.equal(await queued(send), 2);
@@ -289,8 +287,8 @@ test("sort deck: guess, change the bucket, keep, Later, Undo, swipes, keys, the 
     await pointerClick(send, evalPage, action("keep"));
     await showsCard(send, "fin-payroll", 1);
     await pointerClick(send, evalPage, "document.querySelector('[data-review] button[aria-label=Close]')");
-    await waitFor(send, "!location.search.includes('review=1') && document.querySelector('[data-txn-action=\"review\"]')?.innerText.trim() === 'Sort 1' ? 'yes' : ''", "closed, one left to sort");
-    await pressLabel(send, evalPage, "Sort 1");
+    await waitFor(send, `!location.search.includes('review=1') && ${sortCard(1)} === 'yes' ? 'yes' : ''`, "closed, one left to sort");
+    await pointerClick(send, evalPage, "document.querySelector('[data-sort-card]')");
     await showsCard(send, "fin-payroll", 1);
     assert.equal(await evalPage(send, "document.querySelector('[data-review-card=\"fin-shell\"]') ? 'back' : 'gone'"), "gone");
     assert.equal(await evalPage(send, "document.querySelector('[data-deck-progress]').getAttribute('data-deck-progress')"), "0/1");
@@ -331,7 +329,7 @@ test("sort deck: guess, change the bucket, keep, Later, Undo, swipes, keys, the 
     assert.equal(await queued(send), 0);
     assert.equal(await shell(send), "transport|-2218|true|true");
     await pressLabel(send, evalPage, "Done");
-    await waitFor(send, "!location.search.includes('review=1') && !document.querySelector('[data-txn-action=\"review\"]') ? 'yes' : ''", "deck closed, nothing left to sort");
+    await waitFor(send, "!location.search.includes('review=1') && !document.querySelector('[data-sort-card]') ? 'yes' : ''", "deck closed, nothing left to sort");
 
     // With nothing queued, the deck says so.
     await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });

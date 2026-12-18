@@ -117,19 +117,24 @@ test("day labels read as dates past yesterday", () => {
   assert.equal(dayLabel("2026-11-09"), "Mon, Nov 9");
 });
 
-test("the screen keeps one row style, no category colors, and the panel holds rename, note, tags and the Ledger detail", () => {
+test("Activity keeps one row style and its colors from the bucket helpers, and the sheet holds every fix", () => {
   const source = readFileSync(new URL("../components/FinanceTransactions.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(source, /CategoryMark/);
   assert.doesNotMatch(source, /#[0-9A-Fa-f]{6}/);
   assert.match(source, /useSkeletonPhase\(/);
-  // The hidden set comes with the week, never from a separate read that could be late or fail.
-  assert.match(source, /new Set\(Array\.isArray\(week\?\.hidden\) \? week\.hidden : \[\]\)/);
-  assert.match(source, /<OverlayPanel/);
+  // Rows are the design system's ListRow; bucket colors and icons come from lib/now.mjs, as on Now and the deck.
+  assert.match(source, /<ListRow/);
+  assert.match(source, /bucketColors\(buckets\.map/);
+  assert.match(source, /<WeekBars /);
+  assert.match(source, /<SortCard /);
+  // The hidden set comes with the window's own read, never from a separate read that could be late or fail.
+  assert.match(source, /hidden: Array\.isArray\(first\.hidden\) \? first\.hidden : \[\]/);
   for (const id of ["txn-payee", "txn-amount", "txn-date", "txn-tags", "txn-note"]) assert.match(source, new RegExp(`id="${id}"`));
   assert.match(source, /Latest Ledger import/);
   assert.match(source, /<ConfirmDialog\s+title="Reset to Ledger\?"/);
-  // One header action, in the 600px column on desktop.
-  assert.match(source, /<header className="[^"]*lg:max-w-\[600px\]"/);
+  assert.match(source, /<ConfirmDialog\s+title="Stop recurring\?"/);
+  // Saving counts as sorting.
+  assert.match(source, /\.\.\.\(sorting \? \{ reviewed: true \} : \{\}\)/);
 });
 
 test("the category screen's Edit caps link opens Spending's week with the caps sheet", () => {
