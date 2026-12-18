@@ -8,7 +8,7 @@ import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./incom
 import { addFoundRoles, createJob, deleteJob, jobsSnapshot, patchJob } from "./jobs.mjs";
 import { createEntry, deleteEntry, journalSnapshot, patchEntry } from "./journal.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
-import { accountsSnapshot, addDays, applyMonthlyBudgets, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, moveAccountRefs, forgetAccount, skipGoneBalances, routeGoneTransactions, resetLedger, rollUpAccounts, saveLedgerAccounts, saveLedgerTransactions, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
+import { accountsSnapshot, addDays, applyMonthlyBudgets, applyPlanSave, bucketsSnapshot, categoriesFromCaps, categoriesSnapshot, categoryView, comparePeriods, createAccount, createBucket, createGoal, deleteGoal, patchBucket, patchGoal, createTransaction, debtById, debtsSnapshot, defaultCaps, envelopeTotal, normalizeCategories, overview, parseCaps, parseMonthlyBudgets, patchAccount, patchTransaction, presentAccount, presentTransaction, publicCategories, removeAccount, removeBucket, moveAccountRefs, forgetAccount, skipGoneBalances, routeGoneTransactions, resetLedger, rollUpAccounts, saveLedgerAccounts, saveLedgerTransactions, seedSnapshots, simulateLedgerRefresh, spendingMonth, transactionsForWeek, SEED_ACCOUNT_LINKS, SEED_ACCOUNTS, SEED_TRANSACTIONS, ACCOUNTS, GOALS, PLAN_CENTS } from "./finance.mjs";
 import { SEED_BILLS, billsSnapshot, createBill, deleteBill, importLedgerTransaction, patchBill, projectBills, setBillPaid, unlinkOwed } from "./bills.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
 import { performCheck as performGroceryCheck, performClear as performGroceryClear, performCreate as performGroceryCreate, performDelete as performGroceryDelete, performPatch as performGroceryPatch, SAMPLE_GROCERY } from "./grocery.mjs";
@@ -875,6 +875,23 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       await command(["SET", k("joehub:finance:plan"), JSON.stringify({ ...(plan || {}), cents: state.planCents, budgetsSaved: true })]);
       if (idemKey) await command(["SET", k(`joehub:finance:budget:idem:${idemKey}`), JSON.stringify(result), "EX", "86400"]);
       return result;
+    },
+    // FW Edit plan: every value is checked before anything is written, so a bad save changes nothing.
+    async financeSavePlan(body, idemKey) {
+      const state = await this.financeBundle();
+      if (idemKey) {
+        const prior = await readJson(k(`joehub:finance:plan:idem:${idemKey}`));
+        if (prior) return prior;
+      }
+      const result = applyPlanSave(state.categories, state.goals, body);
+      if (result.status !== 200) return { status: result.status, body: result.body };
+      const plan = await readJson(k("joehub:finance:plan"));
+      const stored = { status: 200, body: result.body };
+      await command(["SET", k("joehub:finance:categories"), JSON.stringify(publicCategories(result.categories))]);
+      await command(["SET", k("joehub:finance:goals"), JSON.stringify(result.goals)]);
+      await command(["SET", k("joehub:finance:plan"), JSON.stringify({ ...(plan || {}), cents: state.planCents, budgetsSaved: true })]);
+      if (idemKey) await command(["SET", k(`joehub:finance:plan:idem:${idemKey}`), JSON.stringify(stored), "EX", "86400"]);
+      return stored;
     },
     async financeBuckets(now = Date.now()) {
       const state = await this.financeBundle();

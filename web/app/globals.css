@@ -624,6 +624,11 @@ html {
   transform: skewX(-14deg);
 }
 
+.ds-legend b > i.ds-hatch {
+  background: repeating-linear-gradient(115deg, var(--c) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 1px var(--c);
+}
+
 .ds-stackbar {
   display: flex;
   gap: 2px;
@@ -957,6 +962,186 @@ html {
 .ds-ico[data-ask="true"] {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+/* FW: a switch between two to four views of the same thing. The selected one is ink. */
+.ds-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--well);
+}
+
+.ds-seg > button {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--muted-strong);
+  transition: background-color var(--motion-quick), color var(--motion-quick);
+}
+
+.ds-seg > button[aria-checked="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* FW: a goal's ring. The track is well, the arc the goal's data color, the percent in the middle. */
+.ds-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.ds-ring svg {
+  transform: rotate(-90deg);
+}
+
+.ds-ring circle {
+  fill: none;
+}
+
+.ds-ring .ds-ring-v {
+  transition: stroke-dashoffset var(--motion-slow) var(--ease-standard);
+}
+
+.ds-ring > span {
+  position: absolute;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* FW: a bill's paid check. Empty is a line-strong edge; paid is ink with the check in on-ink. */
+.ds-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 2px solid var(--line-strong);
+  color: transparent;
+  transition: background-color var(--motion-quick), border-color var(--motion-quick);
+}
+
+.ds-check[data-on="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+/* FW: Edit plan's sliders. The track fills with the bucket's color up to the value; the thumb is an ink bar. */
+.ds-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.ds-range::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--c) calc(var(--p) * 1%), var(--well) 0);
+}
+
+.ds-range::-moz-range-track {
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--c) calc(var(--p) * 1%), var(--well) 0);
+}
+
+.ds-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 34px;
+  margin-top: -12px;
+  border-radius: 6px;
+  background: var(--ink);
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.ds-range::-moz-range-thumb {
+  width: 12px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--ink);
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.ds-range:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* FW: the plan sheet. It rises from the bottom on a phone and slides in from the right on desktop (400px). */
+.ds-sheet {
+  position: fixed;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  height: 92dvh;
+  border-radius: var(--radius-hero) var(--radius-hero) 0 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+  animation: sheet-up var(--motion-slow) var(--ease-standard) backwards;
+}
+
+.ds-sheet::before {
+  content: "";
+  flex: none;
+  width: 36px;
+  height: 5px;
+  margin: 10px auto 0;
+  border-radius: 9px;
+  background: var(--line-strong);
+  opacity: 0.5;
+}
+
+@media (min-width: 1024px) {
+  .ds-sheet {
+    left: auto;
+    top: 0;
+    width: 400px;
+    height: 100dvh;
+    border-radius: 0;
+    animation-name: ds-slide-in;
+  }
+
+  .ds-sheet::before {
+    display: none;
+  }
+}
+
+@keyframes ds-slide-in {
+  from { transform: translate3d(100%, 0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-sheet {
+    animation-name: fade-in;
+    animation-duration: var(--motion-quick);
+  }
+
+  .ds-seg > button,
+  .ds-check,
+  .ds-ring .ds-ring-v {
+    transition-duration: 0ms;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

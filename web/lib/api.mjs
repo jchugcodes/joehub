@@ -5,6 +5,7 @@ import { StoreError } from "./store-upstash.mjs";
 import { forecastCashflow } from "./forecast.mjs";
 import { setAsideSnapshot } from "./set-asides.mjs";
 import { nowSnapshot } from "./now.mjs";
+import { planSnapshot } from "./plan.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
 import {
@@ -943,6 +944,62 @@ export async function handleFinanceBudgets(headers, env, store, limiter, now, ip
     return await store.financeSaveBudgets(body, idem.key);
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+/**
+ * FW: everything Finance Plan and Edit plan show, in one answer (lib/plan.mjs): the finance bundle (transactions,
+ * buckets, caps, goals), the bills and the recurring income. Any failed read fails the answer, so a figure is never
+ * shown short of a part. Nothing is written by this read beyond what reading bills already does.
+ */
+export async function handleFinancePlan(headers, env, store, limiter, now, ip, url = "") {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  try {
+    if (!store || typeof store.financeBundle !== "function" || typeof store.financeBills !== "function") return { status: 503, body: { detail: "unavailable" } };
+    const at = financeWhen(now, url).now;
+    const [bundle, bills, income] = await Promise.all([
+      store.financeBundle(),
+      store.financeBills(at),
+      typeof store.financeIncome === "function" ? store.financeIncome(at) : { income: [] },
+    ]);
+    return {
+      status: 200,
+      body: planSnapshot({
+        transactions: bundle.transactions,
+        categories: bundle.categories,
+        caps: bundle.caps,
+        saved: bundle.budgetsSaved === true,
+        goals: bundle.goals,
+        bills: bills.bills,
+        income: income.income,
+        now: at,
+      }),
+    };
+  } catch {
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+/** FW Edit plan: bucket budgets and goal monthly amounts in one save. A failed save changes nothing. */
+export async function handleFinanceSavePlan(headers, env, store, limiter, now, ip, request) {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  const idem = idempotencyKey(headers);
+  if (!idem.ok) return { status: 400, body: { detail: "Invalid Idempotency-Key" } };
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    return { status: 400, body: { detail: "Enter an amount.", field: "budgets" } };
+  }
+  try {
+    if (!store || typeof store.financeSavePlan !== "function") return { status: 503, body: { detail: "unavailable" } };
+    return await store.financeSavePlan(body, idem.key);
+  } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
 }
