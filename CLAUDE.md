@@ -10,8 +10,8 @@ joehub is Joe's personal hub: tasks, grocery lists, and finance today, with jobs
 
 ## Where things stand (Dec 16, 2026)
 
-- **Live in production with real data:** Tasks, Grocery, Finance (Overview, Accounts with debts, Bills, Goals, Spending), and Jobs.
-- **Built but hidden:** Journal (its composer saves) and Investments. The Debts page is retired; debts live on Accounts.
+- **Live in production with real data:** Tasks, Grocery, Finance (Overview, Accounts with debts, Bills, Goals, Spending), Jobs, and Journal (live Dec 17).
+- **Built but hidden:** Investments. The Debts page is retired; debts live on Accounts.
 - **Storage:** every area runs on Turso in production (`JOEHUB_BACKEND_*` = `sqlite`). Upstash still holds sessions, rate limits, and stale pre-cutover copies of the areas.
 - **Bots:** the Grok bots read and write through the JoeHub connector at `/api/mcp` (see `docs/BOTS.md`). Notion is a frozen archive.
 - **Resume point:** see "Up next" in `docs/STATUS.md`.
@@ -41,7 +41,7 @@ Don't add Claude attribution anywhere on GitHub: no "Co-Authored-By: Claude" or 
 
 - Merge to `main`. Merges auto-deploy to production.
 - Create accounts, set or change Vercel environment variables, or flip a `JOEHUB_BACKEND_*` flag.
-- Run a data cutover, import or change real data, or turn on a hidden area (Debts, Jobs, Journal).
+- Run a data cutover, import or change real data, or turn on a hidden area (such as Investments).
 - Spend money or pick a paid plan.
 
 ## Personal data

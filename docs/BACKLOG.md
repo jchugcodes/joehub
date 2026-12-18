@@ -87,7 +87,7 @@ Decided Nov 10, with status as of Nov 25, 2026, ET. Development paused Nov 24, 7
 | 2   | Finance                 | FA–FD, Accounts, Bills, Goals and Spending are live, with Categories folded into Spending (FN-6, PR #68). Speed polish (PR #71) and No estimate copy (PR #78) are live. Debts is built and stays hidden until the figures are refreshed and Joe approves. FN-7 Buckets is live (PR #82). Next: FN-8 transaction edits, history by name, AE, then FM. Investments VA–VD and the rest of later finance stay queued. Brand (v10) is designed, on hold until Joe approves. | In progress (FN) |
 | 3   | Development forecasting | Removed Dec 9 (DA–DF dropped)                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Queued         |
 | 4   | Jobs                    | JA and later Jobs stories, including Interviews and offers (IA, IB). Fixture-only and hidden; a demo-controls PR is queued before they go live.                                                                                                                                                                                                                                                                                                                                                     | Queued; hidden |
-| 5   | Journal                 | LA, LB, LC, LD. Built on real entries (Turso); the sample feed is removed and entries can be edited and deleted (Dec 17). Ready to go live, pending Joe's OK.                                                                                                                                                                                                                                                                                                                                                    | Built; hidden |
+| 5   | Journal                 | LA, LB, LC, LD. Built on real entries (Turso); the sample feed is removed and entries can be edited and deleted (Dec 17). Live in production since Dec 17 (Joe's OK).                                                                                                                                                                                                                                                                                                                                                    | Built; hidden |
 
 Home is in Later / undecided, which is unranked. Brand, RL, LS and XL were added to Proposed next on Nov 30. The dark mode option (UX) has shipped as v9 dark mode.
 Proposed next (updated Dec 7)
@@ -370,7 +370,7 @@ Each streak links to the entries it is based on.
 Cato reflections and summaries are labeled and kept separate from Joe's own entries, and never count toward streaks.
 5.
 An empty journal shows an empty state.
-Later journal stories in this epic. Dec 17: Joe asked for editing and deleting past entries (LD below); filtering stays not selected. With LD, Journal is ready to go live, pending Joe's OK.
+Later journal stories in this epic. Dec 17: Joe asked for editing and deleting past entries (LD below); filtering stays not selected. With LD, Journal went live Dec 17 on Joe's OK.
 
 | ID  | Story                           | Key acceptance (proposed)                                                                                                                                                                               |
 | --- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -655,6 +655,6 @@ Whether existing tasks have createdAt for backfill (TI).
 7.
 Goals is live (Nov 19). Joe will adjust a few goal statuses himself in the Goals UI. Debts stays hidden until the figures are refreshed and Joe approves.
 8.
-When Journal goes live. Jobs went live Dec 9. Journal is built on real entries with edit and delete (LD, Dec 17) and stays hidden until Joe says yes.
+When Journal goes live. Jobs went live Dec 9. Decided Dec 17: Journal went live on Joe's yes, built on real entries with edit and delete (LD).
 9.
 FN-6 and FN-7 were built from existing patterns, with no new Artie frames. Whether history-by-name needs Artie frames first is still open.
