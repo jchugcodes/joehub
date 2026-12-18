@@ -146,10 +146,11 @@ async function switchTab(page, href) {
     window.__xl.reveals = [];
     window.__xl.api = [];
     window.__xl.errors = [];
-    // Finance's four names, or the quiet row under Plan and Wealth; from Now, Bills opens from the hero's legend (FV).
+    // Finance's four names, or the quiet row under Wealth. Spending and Bills sit one tap in from Plan since FW, so
+    // they open with the app router's client navigation, the same one a link tap makes (window.nd is dev only).
     const link = document.querySelector("nav[aria-label='Finance sections'] a[href='${href}'], nav[aria-label$=' screens'] a[href='${href}']");
     if (link) link.click();
-    else if ("${href}" === "/finance/bills") document.querySelector('[data-legend="Bills first"]').click();
+    else if (window.nd && window.nd.router) window.nd.router.push("${href}");
     else throw new Error("no way to ${href}");
     return "yes";
   })()`);
@@ -252,14 +253,13 @@ test("skeletons wait, then hold their minimum; content arrives in one reveal per
       await page.waitFor("document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "overview before the return");
       await settings(page, { delay: 900 });
       await page.evaluate("window.__xl.skeletons = []; window.__xl.api = []; window.__xl.errors = []; 'yes'");
-      await page.waitFor("document.querySelector(\"nav[aria-label='Finance sections'] a[href='/finance/spending']\") && document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "spending tab");
+      await page.waitFor("window.nd && window.nd.router && document.querySelector('[data-reveal=\"now\"]') ? 'yes' : ''", "spending route");
       const back = await probe(page, `new Promise((resolve) => {
-        const link = document.querySelector("nav[aria-label='Finance sections'] a[href='/finance/spending']");
-        if (!link) {
+        if (!window.nd || !window.nd.router) {
           resolve(JSON.stringify({ path: location.pathname, nolink: true }));
           return;
         }
-        link.click();
+        window.nd.router.push("/finance/spending");
         const started = performance.now();
         let left = null;
         const tick = () => {

@@ -70,7 +70,7 @@ export function countsInTotals(row, hidden) {
 }
 
 /** Lead with the original screen order, then every other category. Hidden and removed buckets stay out of totals. */
-function pageCategories(categories = CATEGORIES, options = {}) {
+export function pageCategories(categories = CATEGORIES, options = {}) {
   const includeHidden = options.includeHidden === true;
   const source = (Array.isArray(categories) ? categories : CATEGORIES).filter(
     (item) => item && item.slug && item.slug !== "uncategorized" && item.removed !== true && (includeHidden || item.hidden !== true),
@@ -1105,6 +1105,54 @@ export function applyMonthlyBudgets(categories, budgets) {
       ? { ...category, monthlyCapCents: budgets[category.slug] }
       : category
   ));
+}
+
+/** The most a bucket budget or a goal's monthly amount can be in Edit plan, in cents. */
+export const PLAN_MAX_CENTS = 100_000_000_00;
+
+/**
+ * FW: the goal monthly amounts Edit plan sends, as { slug: cents }. Every slug must be a goal that is here, and every
+ * amount whole cents from $0 up. Leaving goals out changes none.
+ */
+export function parsePlanGoals(input, goals) {
+  if (input == null) return { ok: true, monthly: {} };
+  if (typeof input !== "object" || Array.isArray(input)) return { ok: false, field: "goals", detail: "Enter a monthly amount." };
+  const known = new Set((Array.isArray(goals) ? goals : []).map((goal) => goal && goal.slug));
+  const monthly = {};
+  for (const [slug, raw] of Object.entries(input)) {
+    if (!known.has(slug)) return { ok: false, field: `goal-${slug}`, detail: "That goal is not here." };
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw > PLAN_MAX_CENTS) return { ok: false, field: `goal-${slug}`, detail: "Enter a monthly amount." };
+    if (raw < 0) return { ok: false, field: `goal-${slug}`, detail: "Can’t be negative." };
+    monthly[slug] = raw;
+  }
+  return { ok: true, monthly };
+}
+
+/**
+ * FW Edit plan: the bucket budgets and the goal monthly amounts in one save. Both are checked before either is
+ * applied, so a bad value changes nothing. Saving marks the budgets saved, as the Spending budget sheet does.
+ */
+export function applyPlanSave(categories, goals, body) {
+  const source = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  // Unknown fields are refused by name only; their values are never echoed back.
+  const stray = Object.keys(source).filter((key) => key !== "budgets" && key !== "goals");
+  if (stray.length) return { status: 400, body: { detail: `Unknown field: ${stray.join(", ")}.`, field: stray[0] } };
+  if (source.budgets && typeof source.budgets === "object" && !Array.isArray(source.budgets)) {
+    const listed = new Set(pageCategories(categories).map((category) => category.slug));
+    const unknown = Object.keys(source.budgets).filter((slug) => !listed.has(slug));
+    if (unknown.length) return { status: 400, body: { detail: `Not a bucket: ${unknown.join(", ")}.`, field: unknown[0] } };
+    const big = Object.keys(source.budgets).find((slug) => typeof source.budgets[slug] === "number" && source.budgets[slug] > PLAN_MAX_CENTS);
+    if (big) return { status: 400, body: { detail: "Enter an amount.", field: big } };
+  }
+  const budgets = parseMonthlyBudgets(source.budgets, categories);
+  if (!budgets.ok) return { status: 400, body: { detail: budgets.detail, field: budgets.field } };
+  const parsed = parsePlanGoals(source.goals, goals);
+  if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field } };
+  const nextCategories = applyMonthlyBudgets(categories, budgets.budgets);
+  const nextGoals = (Array.isArray(goals) ? goals : []).map((goal) =>
+    goal && Object.prototype.hasOwnProperty.call(parsed.monthly, goal.slug) ? { ...goal, monthlyCents: parsed.monthly[goal.slug] } : goal,
+  );
+  return { status: 200, body: { saved: true }, categories: nextCategories, goals: nextGoals };
 }
 
 export function defaultCaps(categories = CATEGORIES) {
@@ -2803,6 +2851,17 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (key) idem.set(`budgets:${key}`, result);
     return result;
   };
+  store.financeSavePlan = async (body, key) => {
+    if (key && idem.has(`plan:${key}`)) return idem.get(`plan:${key}`);
+    const result = applyPlanSave(categoryRows, goals, body);
+    if (result.status !== 200) return { status: result.status, body: result.body };
+    categoryRows = result.categories;
+    goals = result.goals;
+    budgetsSaved = true;
+    const stored = { status: 200, body: result.body };
+    if (key) idem.set(`plan:${key}`, stored);
+    return stored;
+  };
   store.financeBuckets = async (now = Date.now()) => bucketsSnapshot(categoryRows, rows, now, caps);
   store.financeCreateCategory = async (body, key = "") => {
     if (key && idem.has(`category:${key}`)) return idem.get(`category:${key}`);
@@ -2951,7 +3010,7 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
     if (accountId && !knownIds().has(accountId)) return { status: 400, body: { detail: "Choose an account.", field: "accountId" } };
     return transactionsForWeek(rows, now, week, accountId, categoryRows, name, filters);
   };
-  store.financeBundle = async () => ({ transactions: rows, categories: categoryRows, manualAccounts });
+  store.financeBundle = async () => ({ transactions: rows, categories: categoryRows, manualAccounts, caps, budgetsSaved, goals });
   store.financeTransaction = async (id) => {
     const row = rows.find((item) => item.id === id);
     return row ? { status: 200, body: presentTransaction(row, categoryRows) } : { status: 404, body: { detail: "That transaction is not here." } };

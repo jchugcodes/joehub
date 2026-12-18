@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 
-type LegendItem = { name: string; value: ReactNode; color: string; onClick?: () => void; label?: string };
+type LegendItem = { name: string; value: ReactNode; color: string; hatch?: boolean; onClick?: () => void; label?: string };
 
 /**
  * The key under a three-part gauge: a slanted swatch, the value, then the name. An item with `onClick` is a button
@@ -13,7 +13,7 @@ export function Legend({ items }: { items: LegendItem[] }) {
         const body = (
           <>
             <b>
-              <i aria-hidden="true" style={{ "--c": item.color } as CSSProperties} />
+              <i aria-hidden="true" className={item.hatch ? "ds-hatch" : undefined} style={{ "--c": item.color } as CSSProperties} />
               {item.value}
             </b>
             {item.name}

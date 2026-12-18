@@ -12,17 +12,17 @@ const root = new URL("..", import.meta.url);
 test("spending is live in production", () => {
   assert.equal(isGatedPath("/finance/spending"), false);
   assert.equal(isGatedPath("/finance/spending/more"), false);
-  assert.equal(financeTabs({}).some((tab) => tab.href === "/finance/spending" && tab.shipped === true && tab.live === true), true);
   assert.deepEqual(
     financeTabs({ VERCEL_ENV: "production" }).map((tab) => tab.label),
     ["Now", "Plan", "Activity", "Wealth"],
   );
-  assert.equal(financeTabs({ NEXT_PUBLIC_VERCEL_ENV: "production" }).some((tab) => tab.href === "/finance/spending" && tab.live === true), true);
-  // Plan opens Spending until Plan is rebuilt; Categories and Caps keep it selected, Bills sits beside it.
+  // FW: Plan is its own screen. Spending, Categories, Caps and Bills stay one tap in and keep Plan selected.
   const plan = financeTabs({}).find((tab) => tab.label === "Plan");
-  assert.equal(plan.href, "/finance/spending");
-  assert.ok(plan.also.includes("/finance/categories"));
-  assert.deepEqual(plan.sub.map((item) => item.label), ["Spending", "Bills"]);
+  assert.equal(plan.href, "/finance/plan");
+  assert.equal(plan.live, true);
+  for (const path of ["/finance/spending", "/finance/categories", "/finance/caps", "/finance/bills"]) assert.ok(plan.also.includes(path), path);
+  assert.equal(plan.sub, undefined);
+  assert.equal(isGatedPath("/finance/plan"), false);
   assert.equal(financeTabs({}).some((tab) => tab.label === "Categories"), false);
   assert.equal(financeTabs({}).findIndex((tab) => tab.label === "Plan"), 1);
 });

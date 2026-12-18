@@ -1,5 +1,6 @@
 import {
   applyMonthlyBudgets,
+  applyPlanSave,
   categoriesFromCaps,
   createAccount,
   createBucket,
@@ -130,6 +131,27 @@ export function createFinanceWrites(transact, { allowSeed = false, env = {} } = 
         await writeFinanceBundle(db, raw);
         await saveIdem(db, key, result, now);
         return result;
+      });
+    },
+    // FW Edit plan: budgets and goal monthly amounts in one transaction, so a failed save changes neither.
+    async financeSavePlan(body, idemKey) {
+      return inTx(async (db) => {
+        const now = Date.now();
+        const raw = await loadFinanceRaw(db, { allowSeed, env });
+        const key = idemKey ? `joehub:finance:plan:idem:${idemKey}` : "";
+        const prior = await readIdem(db, key, now);
+        if (prior) return prior;
+        const view = viewOf(raw);
+        const result = applyPlanSave(view.categories, raw.goals, body);
+        if (result.status !== 200) return { status: result.status, body: result.body };
+        raw.categories = publicCategories(result.categories);
+        raw.fullCategories = result.categories;
+        raw.goals = result.goals;
+        raw.plan = { ...(raw.plan || {}), cents: raw.plan.cents, budgetsSaved: true };
+        const stored = { status: 200, body: result.body };
+        await writeFinanceBundle(db, raw);
+        await saveIdem(db, key, stored, now);
+        return stored;
       });
     },
     async financeCreateCategory(body, key = "") {

@@ -24,23 +24,19 @@ export const LIVE_PRIMARY = [
 ];
 
 /**
- * FV: Finance is one row of four names, and the names are the page title. Until Plan, Activity and Wealth are
- * rebuilt they open today's screens: Plan is Spending (with Bills beside it), Activity is Transactions, Wealth is
- * Accounts (with Goals beside it). `also` lists the other paths a tab stays selected on; `sub` is the quiet row of
- * links under the tabs on those screens, so Bills and Goals stay one tap away.
+ * FV: Finance is one row of four names, and the names are the page title. `also` lists the other paths a tab stays
+ * selected on; `sub` is the quiet row of links under the tabs on those screens.
+ * FW: Plan is its own screen (/finance/plan). Spending (buckets, caps and history) and Bills (adding and editing
+ * bills) stay one tap in from Plan, and keep Plan selected. Wealth still holds Accounts with Goals beside it.
  */
 export const FINANCE_TABS = [
   { href: "/finance", label: "Now", live: true, shipped: true, also: [] },
   {
-    href: "/finance/spending",
+    href: "/finance/plan",
     label: "Plan",
     live: true,
     shipped: true,
-    also: ["/finance/categories", "/finance/caps", "/finance/bills"],
-    sub: [
-      { href: "/finance/spending", label: "Spending", also: ["/finance/categories", "/finance/caps"] },
-      { href: "/finance/bills", label: "Bills", also: [] },
-    ],
+    also: ["/finance/spending", "/finance/categories", "/finance/caps", "/finance/bills"],
   },
   { href: "/finance/transactions", label: "Activity", live: true, shipped: true, also: [] },
   {

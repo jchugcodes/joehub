@@ -59,6 +59,7 @@ const FINANCE_METHODS = [
   "financeBundle",
   "financeSaveCaps",
   "financeSaveBudgets",
+  "financeSavePlan",
   "financeBuckets",
   "financeCreateCategory",
   "financePatchCategory",
