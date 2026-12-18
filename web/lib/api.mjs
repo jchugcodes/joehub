@@ -456,10 +456,10 @@ export async function handleFinanceAccounts(headers, env, store, limiter, now, i
     if (!store || typeof store.financeAccounts !== "function") return { status: 503, body: { detail: "unavailable" } };
     const query = financeWhen(now, url);
     const includeClosed = url ? new URL(url).searchParams.get("includeClosed") === "1" : false;
-    const body = await store.financeAccounts(query.now, { includeClosed });
-    // FR: the first recorded day of balance history, for the "since" line. Best-effort: a failed read, or a first
-    // day that is not before today, leaves it out and the screen shows no line.
-    const first = typeof store.financeBalanceFirst === "function" ? await store.financeBalanceFirst().catch(() => null) : null;
+    // FR: the first recorded day of balance history, for the "since" line, read alongside the accounts. Best-effort:
+    // a failed read (rejected or thrown), or a first day that is not before today, leaves it out and the screen shows no line.
+    const firstRead = typeof store.financeBalanceFirst === "function" ? Promise.resolve().then(() => store.financeBalanceFirst()).catch(() => null) : null;
+    const [body, first] = await Promise.all([store.financeAccounts(query.now, { includeClosed }), firstRead]);
     const today = detroitYmd(query.now);
     if (body && typeof body === "object" && first && typeof first.date === "string" && first.date < today) {
       body.balanceSince = { date: first.date, netWorthCents: first.netWorthCents, cashCents: first.cashCents, debtCents: first.debtCents };

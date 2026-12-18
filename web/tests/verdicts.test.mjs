@@ -227,3 +227,17 @@ test("the week's answer carries the day it was read for", () => {
   assert.equal(body.today, "2026-11-12");
   assert.equal(body.weekStart, "2026-11-09");
 });
+
+test("the accounts read still answers when the first balance day can't be read", async () => {
+  for (const broken of [() => Promise.reject(new Error("down")), () => { throw new Error("down"); }]) {
+    const store = installMemoryFinance(createStore());
+    store.financeBalanceFirst = broken;
+    const env = { NODE_ENV: "development", JOEHUB_DEV_AUTH: "1", JOEHUB_SESSION_SECRET: "verdicts-secret-value" };
+    const now = Date.parse("2026-11-10T15:00:00Z");
+    const session = login({ username: "synthetic", password: "synthetic", device_label: "verdicts" }, env, store, now);
+    const headers = new Headers({ cookie: `joehub_session=${session.cookie}` });
+    const answer = await handleFinanceAccounts(headers, env, store, createLimiter(60), now, "direct", "http://127.0.0.1/api/finance/accounts");
+    assert.equal(answer.status, 200);
+    assert.equal(answer.body.balanceSince, undefined);
+  }
+});

@@ -42,6 +42,7 @@ function shortDay(ymd, today) {
 /** About this much a day: whole dollars (rounded down, so it never promises more), cents under $1. */
 function perDay(cents, days) {
   const each = Math.floor(cents / days);
+  if (each < 1) return null;
   return each >= 100 ? dollars(Math.floor(each / 100) * 100) : money(each, true);
 }
 
@@ -68,7 +69,8 @@ export function weekVerdict({ capsCents, cappedSpentCents, weekStart: start, tod
   // Days left through Sunday, today included.
   const days = daysBetween(today, addDays(start, 6)) + 1;
   if (days <= 1) return { tone: "plain", text: `${money(left)} left this week, all for today` };
-  return { tone: "plain", text: `${money(left)} left this week, about ${perDay(left, days)} a day` };
+  const each = perDay(left, days);
+  return { tone: "plain", text: each ? `${money(left)} left this week, about ${each} a day` : `${money(left)} left this week` };
 }
 
 /**
@@ -88,14 +90,13 @@ export function monthVerdict(month, planOn = true) {
   const left = plan - spent;
   const lead = check.tone === "ahead" ? "Ahead of pace" : "On pace";
   if (left === 0) return { tone: "plain", text: `${lead}: the plan is all spent` };
-  const rest = daysLeft === 1 ? `${money(left)} left for today, the last day` : `${money(left)} left, about ${perDay(left, daysLeft)} a day for the rest of the month`;
+  const rest = daysLeft === 1 ? `${money(left)} left for today, the last day` : perDay(left, daysLeft) ? `${money(left)} left, about ${perDay(left, daysLeft)} a day for the rest of the month` : `${money(left)} left for the rest of the month`;
   return { tone: "plain", text: `${lead}: ${rest}` };
 }
 
 function moved(label, cents, up, down) {
-  const rounded = Math.round(cents / 100);
   if (cents === 0) return `${label} unchanged`;
-  if (rounded === 0) return `${label} about the same`;
+  if (Math.abs(cents) < 100) return `${label} about the same`;
   return `${label} ${cents > 0 ? up : down} ${dollars(Math.abs(cents))}`;
 }
 
