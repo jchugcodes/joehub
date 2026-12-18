@@ -201,7 +201,7 @@ test("finance now, goals, caps, and offline at 390 and 1280", { skip }, async ()
       // The calendar strip: tapping a day names what is due.
       await pointerClick(send, evalPage, "document.querySelector('[data-day=\"2026-11-12\"]')");
       await waitFor(send, "document.querySelector('[data-day=\"2026-11-12\"]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-day-events]')?.innerText.includes('Streaming Club (example)') ? 'yes' : ''", `day ${width}`);
-      assert.equal(await evalPage(send, "document.querySelectorAll('[data-calendar] [data-day]').length"), 8);
+      assert.equal(await evalPage(send, "document.querySelectorAll('[data-calendar] [data-day]').length"), 15, "no income in the synthetic data: the strip runs two weeks and a day");
       if (width === 390) {
         // The hero's arrow opens the forecast; it lives in the URL, so history back (the iPhone back swipe) closes it.
         await pressLabel(send, evalPage, "Open forecast", "document.querySelector('[data-hero]')");

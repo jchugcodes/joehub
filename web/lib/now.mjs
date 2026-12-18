@@ -21,6 +21,7 @@ import { charges, forecastCashflow, isCash } from "./forecast.mjs";
 
 export const NO_INCOME_DAYS = 14;
 export const STRIP_DAYS = 8;
+export const MAX_STRIP_DAYS = 15;
 export const RUNWAY_DAYS = 30;
 export const SPENDABLE_TYPES = ["checking", "cash"];
 
@@ -229,7 +230,8 @@ export function nowSnapshot({ accounts, bills, income, setAsideCents = 0, caps =
     payday: reach.payday ? reach.payday.date : null,
     paydayName: reach.payday ? reach.payday.name : null,
     stale: stale.length > 0,
-    calendar: calendarDays(today, bills, income),
+    // Today through payday, so payday is always on the strip: eight days at least, two weeks and a day at most.
+    calendar: calendarDays(today, bills, income, Math.min(MAX_STRIP_DAYS, Math.max(STRIP_DAYS, reach.days + 1))),
     runway: forecast.empty ? null : runway(forecast),
     move: nextMove({ today, caps, bills, accounts }),
     reviewCount: Number.isInteger(reviewCount) && reviewCount > 0 ? reviewCount : 0,

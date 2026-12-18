@@ -228,10 +228,20 @@ test("overview carries Now only when asked, in one answer", async () => {
   assert.equal(part.today, "2026-11-10");
   assert.ok(Number.isInteger(part.safeCents));
   assert.equal(part.safeCents, part.cashCents - part.billsCents - part.setAsideCents);
-  assert.equal(part.calendar.length, 8);
+  assert.equal(part.calendar.length, 15, "no income yet: two weeks and a day");
   assert.ok(Number.isInteger(part.reviewCount));
   // The synthetic savings accounts are not in cash.
   const accounts = (await store.financeAccounts(now)).accounts;
   const checking = accounts.filter((account) => isSpendable(account)).reduce((sum, account) => sum + account.balanceCents, 0);
   assert.equal(part.cashCents, checking);
+});
+
+test("the strip runs from today through payday, eight days at least and fifteen at most", () => {
+  const near = nowSnapshot({ accounts: ACCOUNTS, bills: BILLS, income: [{ ...PAY, nextDate: "2026-12-20" }], now: NOW });
+  assert.equal(near.calendar.length, 8);
+  const far = nowSnapshot({ accounts: ACCOUNTS, bills: BILLS, income: [{ ...PAY, nextDate: "2026-12-29" }], now: NOW });
+  assert.equal(far.calendar.length, 12);
+  assert.equal(far.calendar.at(-1).date, "2026-12-29");
+  const none = nowSnapshot({ accounts: ACCOUNTS, bills: BILLS, income: [], now: NOW });
+  assert.equal(none.calendar.length, 15);
 });
