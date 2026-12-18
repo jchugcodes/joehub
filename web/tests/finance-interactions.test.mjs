@@ -11,6 +11,7 @@ const skip = chromeBin ? false : "google-chrome is not installed";
 const AS_OF = "2026-11-10T15:00:00-05:00";
 // The caps sheet is up and still: open, no finite animation running, the sheet on screen, and the fields filled.
 const capsSettled = `(() => { const panel = document.querySelector("[data-overlay='panel'][data-state='open'][data-sheet]"); if (!panel || !document.querySelector("[data-caps='sheet']") || !document.getElementById('cap-dining-out')?.value) return ""; if (document.getAnimations().some((animation) => animation.playState === "running" && animation.effect && animation.effect.getTiming().iterations !== Infinity)) return ""; const box = panel.getBoundingClientRect(); return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : ""; })()`;
+const NOW_READY = "document.querySelector('main[data-ready=\"true\"] [data-reveal=\"now\"] [data-hero=\"safe\"]') && document.querySelector('[data-buckets]') ? 'yes' : ''";
 const panelSettled = `(() => { const panel = document.querySelector("[data-overlay='panel'][data-state='open']"); if (!panel) return ""; const box = panel.getBoundingClientRect(); return box.width > 200 && box.right <= window.innerWidth + 2 && Math.abs(new DOMMatrix(getComputedStyle(panel).transform).m41) < 1 ? "yes" : ""; })()`;
 
 // A transaction's panel is up and still: open, no finite animation running, and on screen. With a form sheet
@@ -150,7 +151,7 @@ async function replaceCap(send, id, value) {
   throw new Error(`cap ${id} reset to ${stuck}`);
 }
 
-test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", { skip }, async () => {
+test("finance now, goals, caps, and offline at 390 and 1280", { skip }, async () => {
   const cookie = await boot();
   try {
     const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
@@ -180,74 +181,43 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
     for (const width of [390, 1280]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
       await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
-      await waitFor(send, "document.body && document.body.innerText.includes('Dining Out $') && document.body.innerText.includes('This week') ? 'yes' : ''", `overview ${width}`);
-      if (width === 390) assert.equal(await evalPage(send, "document.querySelector('[data-row=\"week\"]')?.innerText.includes('Dining Out $12 over') ? 'yes' : 'no'"), "yes");
-      // The calm Overview: one swipeable headline of five cards and seven rows (the quiet Next 30 days and Available to spend rows are the sixth and seventh), no caps grid on the surface.
-      assert.equal(await evalPage(send, "document.querySelectorAll('[data-row]').length"), 7);
-      assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-carousel=\"headline\"] [data-card]')].map((node) => node.getAttribute('data-card')).join(',')"), "netWorth,cash,debt,spent,income");
-      assert.equal(await evalPage(send, "document.querySelector('[data-flow]') ? 'yes' : 'no'"), "no");
-      await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('next Streaming Club (example), Nov 12') ? 'yes' : ''", `bills row ${width}`);
+      await waitFor(send, NOW_READY, `now ${width}`);
+      // FV: Finance Now in its fixed order: number, next move, (sort), days, buckets, forecast.
+      const order = String(await evalPage(send, "[...document.querySelectorAll('[data-reveal=\"now\"] > *')].map((node) => node.getAttribute('data-hero') ? 'hero' : node.getAttribute('data-next-move') ? 'move' : node.hasAttribute('data-sort-card') ? 'sort' : node.hasAttribute('data-calendar') ? 'days' : node.hasAttribute('data-buckets') ? 'buckets' : node.hasAttribute('data-runway-card') ? 'forecast' : 'other').join(',')"));
+      assert.match(order, /^hero,move,(sort,)?days,buckets,forecast$/);
+      // The hero matches the API's Safe to spend: checking plus wallet, less bills before payday and set-asides.
+      const api = JSON.parse(String(await evalPage(send, `fetch('/api/finance/overview?now=1&asOf=${encodeURIComponent(AS_OF)}', { cache: 'no-store' }).then((r) => r.json()).then((body) => JSON.stringify(body.now))`)));
+      assert.equal(api.safeCents, api.cashCents - api.billsCents - api.setAsideCents);
+      assert.equal(Number(await evalPage(send, "document.querySelector('[data-hero=\"safe\"]').getAttribute('data-safe-cents')")), api.safeCents);
+      const hero = String(await evalPage(send, "document.querySelector('[data-hero=\"safe\"]').innerText.replace(/\\s+/g, ' ')"));
+      assert.ok(hero.includes("Safe to spend") && hero.includes("Bills first") && hero.includes("Set aside"), hero);
+      assert.ok(api.payday ? hero.includes("to payday") : hero.includes("no payday"), hero);
+      // The next move: Dining Out is over its cap, one tap from Spending's week.
+      assert.equal(await evalPage(send, "document.querySelector('[data-next-move]')?.getAttribute('data-next-move')"), "caps");
+      assert.match(String(await evalPage(send, "document.querySelector('[data-next-move]').innerText")), /Dining Out is over its cap/);
+      assert.match(String(await evalPage(send, "document.querySelector('[data-next-move]').getAttribute('href')")), /^\/finance\/spending\?period=week&asOf=/);
+      // The Dining Out tile is over, in warn with the alert icon (its cap moves at 390, below); the others fill with their bucket color.
+      assert.match(String(await evalPage(send, "[...document.querySelectorAll('[data-buckets] .fill-tile[data-over=\"true\"]')].map((node) => node.innerText.replace(/\\s+/g, ' ')).join('|')")), width === 390 ? /Dining Out \$12 over \$80/ : /Dining Out \$\d+ over \$\d+/);
+      // The calendar strip: tapping a day names what is due.
+      await pointerClick(send, evalPage, "document.querySelector('[data-day=\"2026-11-12\"]')");
+      await waitFor(send, "document.querySelector('[data-day=\"2026-11-12\"]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-day-events]')?.innerText.includes('Streaming Club (example)') ? 'yes' : ''", `day ${width}`);
+      assert.equal(await evalPage(send, "document.querySelectorAll('[data-calendar] [data-day]').length"), 8);
       if (width === 390) {
-        await pointerClick(send, evalPage, "document.querySelector('[data-row=\"flow\"] button')");
-        await waitFor(send, panelSettled, "flow panel open");
-        await waitFor(send, "document.querySelector('[data-flow]')?.getAttribute('data-period') === 'Month' && document.querySelector('[data-flow-net]')?.getAttribute('data-income') === '235000' && document.querySelector('[data-flow-net]')?.textContent.includes('+$1,224') ? 'yes' : ''", "november totals");
-        await pointerClick(send, evalPage, "document.querySelector('[data-flow-card=\"2026-10\"]')");
-        await waitFor(send, "document.querySelector('[data-flow-net]')?.textContent.includes('$420 over') && document.querySelector('[data-flow-net]')?.getAttribute('data-spent') === '512000' ? 'yes' : ''", "october totals");
-        assert.equal(await evalPage(send, "document.querySelector('[data-flow-card=\"2026-10\"]')?.getAttribute('data-over')"), "true");
-        assert.equal(await evalPage(send, "document.querySelector('[data-flow-card=\"2026-10\"]')?.getAttribute('aria-pressed')"), "true");
-        await pressLabel(send, evalPage, "Week");
-        await waitFor(send, "document.querySelector('[data-flow]')?.getAttribute('data-period') === 'Week' && document.querySelector('[data-flow-card=\"2026-10-26\"]')?.getAttribute('data-over') === 'true' && document.querySelector('[data-flow-net]')?.textContent.includes('+$1,224') ? 'yes' : ''", "week totals");
-        assert.equal(await evalPage(send, "document.querySelector('[data-flow-card=\"2026-11-09\"]')?.getAttribute('aria-pressed')"), "true");
-        await pressLabel(send, evalPage, "Quarter");
-        await waitFor(send, "document.querySelector('[data-flow]')?.getAttribute('data-period') === 'Quarter' && document.querySelector('[data-flow-net]')?.textContent.includes('+$804') ? 'yes' : ''", "quarter totals");
-        await pressLabel(send, evalPage, "Year");
-        await waitFor(send, "document.querySelector('[data-flow]')?.getAttribute('data-period') === 'Year' && document.querySelector('[data-flow-card=\"2025\"]')?.getAttribute('data-over') === 'true' ? 'yes' : ''", "year totals");
-        await pressLabel(send, evalPage, "Month");
-        await pointerClick(send, evalPage, "document.querySelector('[data-flow-card=\"2026-11\"]')");
-        await pressLabel(send, evalPage, "Close");
-        await waitFor(send, "!document.querySelector('[data-flow]') ? 'yes' : ''", `flow closed ${width}`);
-        // The open panel lives in the URL, so history back (the iPhone back swipe) closes it and stays on Overview.
-        await pointerClick(send, evalPage, "document.querySelector('[data-row=\"flow\"] button')");
-        await waitFor(send, panelSettled, "flow panel reopened");
-        assert.match(String(await evalPage(send, "location.search")), /(^\?|&)panel=flow(&|$)/);
+        // The hero's arrow opens the forecast; it lives in the URL, so history back (the iPhone back swipe) closes it.
+        await pressLabel(send, evalPage, "Open forecast", "document.querySelector('[data-hero]')");
+        await waitFor(send, panelSettled, "forecast panel open");
+        assert.match(String(await evalPage(send, "location.search")), /(^\?|&)panel=forecast(&|$)/);
         await evalPage(send, "history.back(); 'yes'");
-        await waitFor(send, "!document.querySelector('[data-flow]') && !document.querySelector(\"[data-overlay='panel']\") && location.pathname === '/finance' && !location.search.includes('panel=') && document.querySelector('[data-row=\"flow\"]') ? 'yes' : ''", "flow closed on back");
-      }
-      const weekHref = String(await evalPage(send, "document.querySelector('[data-row=\"week\"] a')?.getAttribute('href') || ''"));
-      assert.match(weekHref, /^\/finance\/spending\?period=week&asOf=/);
-      // The API allows 60 calls a minute, so the heavier page hops run once, at phone width.
-      if (width === 390) {
-        await pointerClick(send, evalPage, "document.querySelector('[data-row=\"week\"] a')");
-        await waitFor(send, "document.querySelector('[data-period-option=\"week\"]')?.getAttribute('aria-pressed') === 'true' && document.body.innerText.includes('Dining Out') && document.body.innerText.includes('Edit caps') ? 'yes' : ''", `week row ${width}`);
+        await waitFor(send, "!document.querySelector(\"[data-overlay='panel']\") && location.pathname === '/finance' && !location.search.includes('panel=') ? 'yes' : ''", "forecast closed on back");
+        // A tile opens its bucket on Spending's week.
+        await pointerClick(send, evalPage, "[...document.querySelectorAll('[data-buckets] .fill-tile')].find((node) => node.innerText.includes('Dining Out'))");
+        await waitFor(send, "location.pathname === '/finance/spending' && new URLSearchParams(location.search).get('cat') === 'dining-out' && new URLSearchParams(location.search).get('period') === 'week' ? 'yes' : ''", `tile ${width}`);
         await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
+        await waitFor(send, NOW_READY, `back ${width}`);
       }
-      // The net worth card: the shared pills move its chart, and its change line follows the period.
-      await waitFor(send, "document.querySelector('[data-dot=\"netWorth\"]') ? 'yes' : ''", `back ${width}`);
-      await pointerClick(send, evalPage, "document.querySelector('[data-dot=\"netWorth\"]')");
-      await waitFor(send, "document.querySelector(\"[data-headline='netWorth'] [data-card='netWorth'] [data-chart='YTD']\") ? 'yes' : ''", `net worth card ${width}`);
-      const NW = "[data-card='netWorth']";
-      await pressLabel(send, evalPage, "1W");
-      // The chart animates for 300ms between periods; read it only once it has settled on the new points.
-      await waitFor(send, `document.querySelector("${NW} [data-chart='1W'][data-settled='true']") ? 'yes' : ''`, `pill ${width}`);
-      const weekPoints = String(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-points') || ''`));
-      assert.equal(weekPoints, "-12941000,-12936000,-12930000,-12924000,-12919164");
-      await waitFor(send, `document.querySelector("${NW} [data-change]")?.innerText.includes('+$218.36 (+0.2%)') ? 'yes' : ''`, `week change ${width}`);
-      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-change]")?.getAttribute('data-tone') || ''`), "good");
-      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-baseline') || ''`), "false");
-      await pressLabel(send, evalPage, "All");
-      await waitFor(send, `document.querySelector("${NW} [data-chart='All'][data-settled='true']") ? 'yes' : ''`, `all ${width}`);
-      const allPoints = String(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-points') || ''`)).split(",");
-      assert.equal(allPoints[0], "2240000");
-      assert.equal(allPoints.at(-1), "-12919164");
-      assert.equal(allPoints.includes("0"), false);
-      await waitFor(send, `(() => { const node = document.querySelector("${NW} [data-change]"); return node && node.innerText.includes('\\u2212$151,591.64') && !node.innerText.includes('%') && node.getAttribute('data-tone') === 'bad' ? 'yes' : ''; })()`, `all change ${width}`);
-      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]")?.getAttribute('data-baseline') || ''`), "true");
-      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart] [data-zero]")?.textContent || ''`), "0");
-      // The number opens Accounts; there is no separate net worth panel any more.
-      assert.match(String(await evalPage(send, "document.querySelector('[data-open=\"netWorth\"]')?.getAttribute('href') || ''")), /^\/finance\/accounts\?asOf=/);
-      assert.equal(await evalPage(send, "document.querySelector('[data-panel=\"net-worth\"]') ? 'yes' : 'no'"), "no");
-      await pressLabel(send, evalPage, "YTD");
-      await waitFor(send, `document.querySelector("${NW} [data-chart='YTD'][data-settled='true']") ? 'yes' : ''`, `ytd again ${width}`);
+      // Goals live under Wealth (FV).
+      await pointerClick(send, evalPage, "document.querySelector(\"nav[aria-label='Finance sections'] a[href='/finance/accounts']\")");
+      await waitFor(send, "document.querySelector(\"nav[aria-label='Wealth screens'] a[href='/finance/goals']\") ? 'yes' : ''", `wealth ${width}`);
       await pressLabel(send, evalPage, "Goals");
       await waitFor(send, "document.body.innerText.includes('Emergency fund') && document.body.innerText.includes('$8,400') ? 'yes' : ''", `goals ${width}`);
       await pointerClick(send, evalPage, "document.querySelector(\"a[href='/finance/goals/emergency-fund']\")");
@@ -268,10 +238,11 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await replaceCap(send, "cap-groceries", movedGroceries);
       await pressLabel(send, evalPage, "Save");
       const over = `$${92 - Number(movedDining)} over`;
-      // Save closes the sheet on Spending's week, which now shows the new cap; Overview's This week row agrees.
+      // Save closes the sheet on Spending's week, which now shows the new cap; Now's Dining Out tile agrees.
       await waitFor(send, `!document.querySelector('[data-caps]') && !location.search.includes('edit=') && document.querySelector("[data-rows='capped']")?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `saved ${width}`);
       await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
-      await waitFor(send, `document.querySelector('[data-row="week"]')?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `overview after save ${width}`);
+      const tileOver = `Dining Out $${92 - Number(movedDining)} over $${movedDining}`;
+      await waitFor(send, `[...document.querySelectorAll('[data-buckets] .fill-tile')].some((node) => node.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(tileOver)})) ? 'yes' : ''`, `now after save ${width}`);
       await navigateTo(send, `${base()}/finance/caps?asOf=${encodeURIComponent(AS_OF)}&week=2026-11-09`);
       await waitFor(send, capsSettled, `caps again ${width}`);
       await replaceCap(send, "cap-dining-out", String(Number(movedDining) + 20));
@@ -286,10 +257,11 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       await pressLabel(send, evalPage, "Cancel");
       await waitFor(send, `!document.querySelector('[data-caps]') && location.pathname === '/finance/spending' && !location.search.includes('edit=') && document.querySelector("[data-rows='capped']")?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `cancel ${width}`);
       await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
-      await waitFor(send, "document.querySelector('[data-ready=\"true\"]') && document.body.innerText.includes('Dining Out') ? 'yes' : ''", `overview again ${width}`);
+      await waitFor(send, NOW_READY, `now again ${width}`);
+      // Offline keeps the last numbers and says when they are from.
       await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
       await evalPage(send, "window.dispatchEvent(new Event('offline')); 'yes'");
-      await waitFor(send, "document.querySelector(\"[data-link='offline']\")?.textContent.includes('Offline') ? 'yes' : ''", `offline ${width}`);
+      await waitFor(send, "/^Offline\\. Showing \\d{1,2}:\\d{2}\\s?[AP]M\\.$/.test(document.querySelector(\"[data-offline='offline']\")?.innerText.trim() || '') && document.querySelector('[data-hero=\"safe\"]') ? 'yes' : ''", `offline ${width}`);
       await evalPage(
         send,
         `(() => {
@@ -304,8 +276,7 @@ test("finance week, chart, goals, caps, and offline reconnect at 390 and 1280", 
       );
       await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
       await evalPage(send, "window.dispatchEvent(new Event('online')); 'yes'");
-      await waitFor(send, "document.querySelector(\"[data-link='reconnecting']\") ? 'yes' : ''", `reconnecting ${width}`, 20000);
-      await waitFor(send, "document.querySelector(\"[data-link='back']\")?.innerText.includes('Back online') ? 'yes' : ''", `online ${width}`, 20000);
+      await waitFor(send, "!document.querySelector('[data-offline]') && document.querySelector('[data-hero=\"safe\"]') ? 'yes' : ''", `online ${width}`, 20000);
       assert.equal(await evalPage(send, "document.body.innerText.includes('Dining Out') ? 'yes' : 'no'"), "yes");
     }
     ws.close();
@@ -489,57 +460,7 @@ test("finance corrections survive a ledger refresh until reset at 390 and 1280",
   }
 });
 
-test("weekly ranges on a snapshot without series do not invent a net-worth change", { skip }, async () => {
-  const cookie = await boot({ JOEHUB_NET_WORTH_SERIES: "0" });
-  try {
-    const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
-    const ws = new WebSocket(created.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener("open", resolve);
-      ws.addEventListener("error", reject);
-    });
-    let seq = 0;
-    const pending = new Map();
-    ws.addEventListener("message", (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id && pending.has(message.id)) pending.get(message.id)(message);
-    });
-    const send = (method, params = {}) =>
-      new Promise((resolve) => {
-        const id = ++seq;
-        pending.set(id, resolve);
-        ws.send(JSON.stringify({ id, method, params }));
-      });
-    await send("Page.enable");
-    await send("Network.enable");
-    await send("Runtime.enable");
-    const cooked = await send("Network.setCookie", { name: "joehub_session", value: cookie, url: `${base()}/`, httpOnly: true });
-    assert.equal(cooked.result?.success, true);
-    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
-    await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
-    await waitFor(send, "document.querySelector('[data-ready=\"true\"]') ? 'yes' : ''", "weekly ready");
-    const NW = "[data-card='netWorth']";
-    await waitFor(send, `document.querySelector("${NW}") ? 'yes' : ''`, "net worth card");
-    for (const label of ["1W", "1M"]) {
-      await pressLabel(send, evalPage, label);
-      // Spent and income ignore the pills (FP): they always draw this month against last month.
-      await waitFor(send, `document.querySelector("${NW} [data-history-note]") && document.querySelector("[aria-pressed='true']")?.textContent === '${label}' ? 'yes' : ''`, label);
-      assert.ok(await evalPage(send, "document.querySelector(\"[data-card='spent'] [data-chart='month']\") ? 'yes' : ''"));
-      // Weekly spending is not net worth: with no recorded history the card shows the number and a quiet note, never a line.
-      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-chart]") ? 'yes' : 'no'`), "no");
-      assert.equal(await evalPage(send, `document.querySelector("${NW} [data-change]") ? 'yes' : 'no'`), "no");
-      assert.match(String(await evalPage(send, `document.querySelector("${NW} [data-history-note]")?.textContent || ''`)), /^History starts [A-Z][a-z]{2} \d{1,2}$/);
-      assert.equal(await evalPage(send, "document.body.innerText.includes('−$129,577.07') || document.body.innerText.includes('−$129,932.21') ? 'yes' : 'no'"), "no");
-    }
-    ws.close();
-  } finally {
-    await stopProcess(chrome);
-    await stopProcess(child);
-    await release();
-  }
-});
-
-test("overview ignores a week link, bills refresh on a later refresh, and spending steps back a week", { skip }, async () => {
+test("now ignores a week link, a changed bill shows on a later refresh, and spending steps back a week", { skip }, async () => {
   const cookie = await boot();
   try {
     const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
@@ -568,28 +489,19 @@ test("overview ignores a week link, bills refresh on a later refresh, and spendi
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
     const clock = encodeURIComponent(AS_OF);
 
-    // A stale week in the link (Caps and Spending used to send one) still shows this week.
+    // A stale week in the link (Caps and Spending used to send one) still shows this week on Now.
     await navigateTo(send, `${base()}/finance?week=2026-11-02&asOf=${clock}`);
-    await waitFor(send, "document.querySelector('[data-row=\"week\"]')?.innerText.includes('This week · Nov 9–15') ? 'yes' : ''", "current week despite link");
-    assert.equal(await evalPage(send, "document.querySelector('[data-row=\"transactions\"]')?.innerText.includes('15 this week') ? 'yes' : 'no'"), "yes");
+    await waitFor(send, NOW_READY, "now despite a week link");
+    assert.match(String(await evalPage(send, "[...document.querySelectorAll('[data-buckets] .fill-tile[data-over=\"true\"]')].map((node) => node.innerText.replace(/\\s+/g, ' ')).join('|')")), /Dining Out \$12 over \$80/);
     assert.equal(await evalPage(send, "document.body.innerText.includes('Nov 2–8') ? 'yes' : 'no'"), "no");
-    assert.doesNotMatch(String(await evalPage(send, "document.querySelector('[data-row=\"week\"] a')?.getAttribute('href') || ''")), /week=/);
-    assert.match(String(await evalPage(send, "document.querySelector('[data-row=\"transactions\"] a')?.getAttribute('href') || ''")), /week=2026-11-09/);
 
-    // Bills: the monthly cost of the recurring bills and the next autopay, as on Bills; nothing overdue or red.
-    // A later refresh picks up a bill changed elsewhere.
-    await waitFor(send, "(() => { const row = document.querySelector('[data-row=\"bills\"]')?.innerText || ''; return row.includes('$2,261.52') && row.includes('a month · next Streaming Club (example), Nov 12') ? 'yes' : ''; })()", "bills row");
-    assert.equal(await evalPage(send, "document.querySelector('[data-row=\"bills\"] [data-row-note]')?.getAttribute('data-row-note')"), "plain");
-    assert.doesNotMatch(String(await evalPage(send, "document.querySelector('[data-row=\"bills\"]').innerText")), /overdue/i);
+    // The calendar strip names the bill due on a day; a later refresh picks up a bill changed elsewhere.
+    await pointerClick(send, evalPage, "document.querySelector('[data-day=\"2026-11-12\"]')");
+    await waitFor(send, "(document.querySelector('[data-day-events]')?.innerText || '').replace(/\\s+/g, ' ').includes('Streaming Club (example) −$47') ? 'yes' : ''", "bill on its day");
     const changed = await evalPage(send, `fetch('/api/finance/bills/bill-stream?asOf=${clock}', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amountCents: 5_675 }) }).then((response) => response.status)`);
     assert.equal(changed, 200);
-    // Ten seconds on: Overview refreshes, but Bills was read under a minute ago, so it waits.
-    await evalPage(send, "(() => { const real = Date.now.bind(Date); window.__skew = 10_000; Date.now = () => real() + window.__skew; window.dispatchEvent(new Event('focus')); return 'yes'; })()");
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    assert.equal(await evalPage(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('$2,261.52') ? 'yes' : 'no'"), "yes");
-    // Past a minute, the next refresh reads Bills again: $10 more a month.
-    await evalPage(send, "(() => { window.__skew = 70_000; window.dispatchEvent(new Event('focus')); return 'yes'; })()");
-    await waitFor(send, "document.querySelector('[data-row=\"bills\"]')?.innerText.includes('$2,271.52') ? 'yes' : ''", "bills refreshed");
+    await evalPage(send, "(() => { const real = Date.now.bind(Date); Date.now = () => real() + 10_000; document.dispatchEvent(new Event('visibilitychange')); return 'yes'; })()");
+    await waitFor(send, "(document.querySelector('[data-day-events]')?.innerText || '').replace(/\\s+/g, ' ').includes('Streaming Club (example) −$57') ? 'yes' : ''", "bill refreshed");
 
     // Spending's week view steps back to a past week and shows that week against the caps.
     await navigateTo(send, `${base()}/finance/spending?period=week&asOf=${clock}`);

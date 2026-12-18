@@ -15,12 +15,16 @@ test("spending is live in production", () => {
   assert.equal(financeTabs({}).some((tab) => tab.href === "/finance/spending" && tab.shipped === true && tab.live === true), true);
   assert.deepEqual(
     financeTabs({ VERCEL_ENV: "production" }).map((tab) => tab.label),
-    ["Overview", "Spending", "Goals", "Accounts", "Bills"],
+    ["Now", "Plan", "Activity", "Wealth"],
   );
   assert.equal(financeTabs({ NEXT_PUBLIC_VERCEL_ENV: "production" }).some((tab) => tab.href === "/finance/spending" && tab.live === true), true);
-  assert.equal(financeTabs({}).filter((tab) => tab.label === "Spending").length, 1);
+  // Plan opens Spending until Plan is rebuilt; Categories and Caps keep it selected, Bills sits beside it.
+  const plan = financeTabs({}).find((tab) => tab.label === "Plan");
+  assert.equal(plan.href, "/finance/spending");
+  assert.ok(plan.also.includes("/finance/categories"));
+  assert.deepEqual(plan.sub.map((item) => item.label), ["Spending", "Bills"]);
   assert.equal(financeTabs({}).some((tab) => tab.label === "Categories"), false);
-  assert.equal(financeTabs({}).findIndex((tab) => tab.label === "Spending"), 1);
+  assert.equal(financeTabs({}).findIndex((tab) => tab.label === "Plan"), 1);
 });
 
 test("the spending page reads this month from the finance APIs and edits through the existing patch", () => {
@@ -178,9 +182,9 @@ test("category urls redirect onto spending and keep the query", () => {
   assert.equal(dining.searchParams.get("period"), "month");
   assert.equal(dining.searchParams.get("xe"), "offline");
   assert.equal(spendingPath({}), "/finance/spending");
-  const overview = readFileSync(new URL("components/FinanceOverview.tsx", root), "utf8");
-  assert.match(overview, /\/finance\/spending\?period=/);
-  assert.doesNotMatch(overview, /\/finance\/categories/);
+  const now = readFileSync(new URL("components/FinanceNow.tsx", root), "utf8");
+  assert.match(now, /\/finance\/spending\?period=week&cat=/);
+  assert.doesNotMatch(now, /\/finance\/categories/);
 });
 
 test("this month's spending rows reconcile with the month total", async () => {

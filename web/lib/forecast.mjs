@@ -30,7 +30,7 @@ export function isCash(account) {
  * An installment stops at its end date or after its remaining payments (nextAutopay returns null past the date). A
  * paid installment's current period is already counted in endsAfter, so that date is skipped.
  */
-function charges(bill, today, end) {
+export function charges(bill, today, end) {
   const out = [];
   let date = nextAutopay(bill, today);
   if (Number.isInteger(bill.endsAfter) && bill.paid && date === bill.dueDate) date = nextAutopay(bill, addDays(date, 1));

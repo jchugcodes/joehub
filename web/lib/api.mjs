@@ -4,6 +4,7 @@ import { accountInRollup, detroitYmd, isLiabilityType } from "./finance.mjs";
 import { StoreError } from "./store-upstash.mjs";
 import { forecastCashflow } from "./forecast.mjs";
 import { setAsideSnapshot } from "./set-asides.mjs";
+import { nowSnapshot } from "./now.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
 import {
@@ -396,21 +397,22 @@ function financeWhen(now, url) {
 }
 
 /**
- * FQ: what the check-in needs beyond the overview, carried on the same answer (`?checkin=1`) so Overview makes
- * no extra requests: each listed account's stale flag and balance date (Accounts' own flag), and the swipe-review
- * queue's count (FI). Either part is null when its read fails; the check-in then leaves that item out.
+ * FV: what Finance Now needs beyond the overview, carried on the same answer (`?now=1`) so the screen makes one
+ * request: accounts, bills, income and the set-asides feed Safe to spend, the calendar strip, the runway and the
+ * next move (lib/now.mjs); the swipe-review queue's count feeds the Sort card. The review count is optional (null
+ * when its read fails); any other failed read fails the answer, so a figure is never shown short of a part.
  */
-async function overviewCheckin(store, at) {
-  const [accounts, queue] = await Promise.all([
-    typeof store.financeAccounts === "function" ? store.financeAccounts(at).catch(() => null) : null,
+async function overviewNow(store, at, caps) {
+  const [accounts, bills, income, rows, queue] = await Promise.all([
+    store.financeAccounts(at),
+    store.financeBills(at),
+    typeof store.financeIncome === "function" ? store.financeIncome(at) : { income: [] },
+    typeof store.financeSetAsideRows === "function" ? store.financeSetAsideRows() : { setAsides: [], income: [] },
     typeof store.financeTransactions === "function" ? store.financeTransactions(at, "", "", "", { q: "", bucket: "", kind: "", review: true }).catch(() => null) : null,
   ]);
-  const list = accounts && Array.isArray(accounts.accounts) ? accounts.accounts : null;
   const count = queue && queue.status === 200 && queue.body && Number.isInteger(queue.body.count) ? queue.body.count : null;
-  return {
-    accounts: list ? list.map((account) => ({ stale: Boolean(account.stale), closed: Boolean(account.closed), balanceAsOf: account.balanceAsOf || null })) : null,
-    reviewCount: count,
-  };
+  const setAsideCents = setAsideSnapshot(rows.setAsides, rows.income, accounts.accounts, at).totals.setAsideCents;
+  return nowSnapshot({ accounts: accounts.accounts, bills: bills.bills, income: income.income, setAsideCents, caps, reviewCount: count, now: at });
 }
 
 export async function handleFinanceOverview(headers, env, store, limiter, now, ip, url = "") {
@@ -422,9 +424,10 @@ export async function handleFinanceOverview(headers, env, store, limiter, now, i
     const query = financeWhen(now, url);
     // The daily balance snapshot is dated by the real clock, never by an asOf.
     const result = await store.financeOverview(query.now, query.week, query.range, now);
-    const wantsCheckin = url ? new URL(url).searchParams.get("checkin") === "1" : false;
-    if (wantsCheckin && result && result.status === 200 && result.body) {
-      return { ...result, body: { ...result.body, checkin: await overviewCheckin(store, query.now) } };
+    const wantsNow = url ? new URL(url).searchParams.get("now") === "1" : false;
+    if (wantsNow && result && result.status === 200 && result.body) {
+      if (typeof store.financeAccounts !== "function" || typeof store.financeBills !== "function") return { status: 503, body: { detail: "unavailable" } };
+      return { ...result, body: { ...result.body, now: await overviewNow(store, query.now, result.body.caps) } };
     }
     return result;
   } catch (error) {

@@ -1,18 +1,34 @@
 import type { CSSProperties, ReactNode } from "react";
 
-/** The key under a three-part gauge: a slanted swatch, the value, then the name. */
-export function Legend({ items }: { items: { name: string; value: ReactNode; color: string }[] }) {
+type LegendItem = { name: string; value: ReactNode; color: string; onClick?: () => void; label?: string };
+
+/**
+ * The key under a three-part gauge: a slanted swatch, the value, then the name. An item with `onClick` is a button
+ * that opens its breakdown (`label` is what a screen reader hears).
+ */
+export function Legend({ items }: { items: LegendItem[] }) {
   return (
     <div className="ds-legend font-outfit tabular-nums">
-      {items.map((item) => (
-        <div key={item.name}>
-          <b>
-            <i aria-hidden="true" style={{ "--c": item.color } as CSSProperties} />
-            {item.value}
-          </b>
-          {item.name}
-        </div>
-      ))}
+      {items.map((item) => {
+        const body = (
+          <>
+            <b>
+              <i aria-hidden="true" style={{ "--c": item.color } as CSSProperties} />
+              {item.value}
+            </b>
+            {item.name}
+          </>
+        );
+        return item.onClick ? (
+          <button key={item.name} type="button" className="ds-focus" aria-label={item.label} onClick={item.onClick} data-legend={item.name}>
+            {body}
+          </button>
+        ) : (
+          <div key={item.name} data-legend={item.name}>
+            {body}
+          </div>
+        );
+      })}
     </div>
   );
 }

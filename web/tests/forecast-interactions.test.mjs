@@ -104,7 +104,7 @@ function money(cents) {
 // FG: Overview's quiet "Next 30 days" row opens a side panel with the projected balance, the lowest point,
 // the upcoming bills and anything not counted. Pinned to Nov 20, 2026; the seeded checking balance dates from
 // Nov 8, so the panel must say it is not live.
-test("forecast: the Next 30 days row opens a panel that matches the API, flags the stale balance, and closes", { skip, timeout: 240000 }, async () => {
+test("forecast: the hero's arrow on Now opens a panel that matches the API, flags the stale balance, and closes", { skip, timeout: 240000 }, async () => {
   const cookie = await boot();
   try {
     const created = await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: "PUT" }).then((response) => response.json());
@@ -135,14 +135,14 @@ test("forecast: the Next 30 days row opens a panel that matches the API, flags t
     for (const [width, height, mobile] of [[390, 844, true], [1280, 900, false]]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
       await send("Page.navigate", { url: `${base()}/finance` });
-      await waitFor(send, "document.querySelector('main[data-ready=\"true\"] [data-row=\"forecast\"]') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''", `overview ${width}`);
+      await waitFor(send, "document.querySelector('main[data-ready=\"true\"] [data-hero=\"safe\"]') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''", `now ${width}`);
       const api = JSON.parse(await evalPage(send, API));
       assert.equal(api.today, "2026-11-20");
       assert.equal(api.empty, false);
       assert.equal(api.stale, true);
       assert.ok(api.events.length > 0);
 
-      await pointerClick(send, evalPage, "document.querySelector('[data-row=\"forecast\"] button')");
+      await pointerClick(send, evalPage, "document.querySelector('[data-hero] button[aria-label=\"Open forecast\"]')");
       await waitFor(send, settled, `panel ${width}`);
       await waitFor(send, "document.querySelector('[data-forecast=\"ready\"]') ? 'yes' : ''", `forecast ${width}`);
       const text = String(await evalPage(send, "document.querySelector(\"[data-overlay='panel']\").innerText"));

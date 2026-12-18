@@ -48,105 +48,21 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** FQ: the check-in's to-do rows (icon tile, title and why line, action) while their reads land. */
-export function CheckinItemsSkeleton({ rows = 2 }: { rows?: number }) {
+/**
+ * FV: Finance Now while it loads, in its fixed order: the hero, the next move, the calendar strip, then the bucket
+ * tiles (2 by 2 on a phone, a row of four on desktop) and the runway card.
+ */
+export function NowSkeleton() {
   return (
-    <ul aria-hidden="true" data-skeleton-checkin={rows}>
-      {Array.from({ length: rows }, (_, index) => (
-        <li key={index} className={`flex min-h-[56px] items-center gap-3 py-2.5 ${index ? "border-t border-line" : ""}`}>
-          <Block height={36} width={36} radius={12} className="shrink-0" />
-          <span className="min-w-0 flex-1">
-            <Line size="body">
-              <TextLine height={13} width="55%" />
-            </Line>
-            <Line size="meta" className="mt-0.5">
-              <TextLine height={10} width="70%" />
-            </Line>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** FQ: the check-in card: heading, the month sentence, the pace bar, then its rows. */
-function CheckinSkeleton() {
-  return (
-    <Card className="mt-4 px-4 pb-2 pt-4">
-      <div data-skeleton-card="checkin">
-        <Line size="meta">
-          <TextLine height={12} width={110} />
-        </Line>
-        <Line size="body" className="mt-1.5">
-          <TextLine height={13} width="90%" />
-        </Line>
-        <Line size="body">
-          <TextLine height={13} width="60%" />
-        </Line>
-        <Block height={6} radius={3} className="mt-3 block" />
-        <div className="mt-3 border-t border-line">
-          <CheckinItemsSkeleton />
-        </div>
+    <div data-skeleton="now" aria-busy="true" aria-label="Loading" className="space-y-3 px-5 pb-10 lg:max-w-[600px]">
+      <Block height={318} radius={28} className="block" />
+      <Block height={68} radius={20} className="block" />
+      <Block height={132} radius={20} className="block" />
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((at) => (
+          <Block key={at} height={132} radius={20} className="block" />
+        ))}
       </div>
-    </Card>
-  );
-}
-
-/** Overview's calm layout: the check-in, the headline card, then the rows (label and figure, one muted line, chevron). */
-export function OverviewSkeleton() {
-  return (
-    <div data-skeleton="overview" aria-busy="true" className="px-5 pb-10 lg:max-w-[600px]">
-      <CheckinSkeleton />
-      {/* One headline card: label, number, change line, chart, then the dots and the period pills. */}
-      <div className="pt-5" data-skeleton-card="headline">
-        <Line size="meta">
-          <TextLine height={12} width={72} />
-        </Line>
-        <Block height={40} width={220} className="mt-2 block" />
-        <Line size="body" className="mt-2">
-          <TextLine height={13} width={140} />
-        </Line>
-        <Block height={160} radius={12} className="mt-4 block lg:hidden" />
-        <Block height={200} radius={12} className="mt-4 hidden lg:block" />
-        <div className="mt-1.5 flex justify-between">
-          <TextLine height={10} width={40} />
-          <TextLine height={10} width={40} />
-        </div>
-        <Block height={44} radius={22} className="mt-3 block" />
-        <div className="mt-1 flex h-11 items-center justify-center gap-[26px]">
-          {Array.from({ length: 5 }, (_, index) => (
-            <Block key={index} height={6} width={6} radius={3} />
-          ))}
-        </div>
-      </div>
-      <Line size="meta" className="mt-8">
-        <TextLine height={10} width={72} />
-      </Line>
-      {[4, 3].map((rows, group) => (
-        <div key={group}>
-          {group ? (
-            <Line size="meta" className="mt-8">
-              <TextLine height={10} width={48} />
-            </Line>
-          ) : null}
-          <ul className="mt-1 border-t border-line" data-skeleton-rows={rows}>
-            {Array.from({ length: rows }, (_, index) => (
-              <li key={index} className="flex min-h-[64px] items-center gap-3 border-b border-line py-3">
-                <span className="min-w-0 flex-1">
-                  <Line size="body">
-                    <TextLine height={13} width="42%" />
-                    {group === 0 && index === 3 ? null : <TextLine height={13} width={72} />}
-                  </Line>
-                  <Line size="meta" className="mt-0.5">
-                    <TextLine height={10} width="30%" />
-                  </Line>
-                </span>
-                <span aria-hidden="true" className="h-4 w-4 shrink-0" />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
     </div>
   );
 }
@@ -237,22 +153,6 @@ export function SpendingSkeleton({ period = "month" }: { period?: string }) {
           </div>
         </>
       )}
-    </div>
-  );
-}
-
-export function MonthSkeleton() {
-  return (
-    <div className="mt-6" data-skeleton="month">
-      <Card className="p-4">
-        <div className="flex items-center justify-between">
-          <TextLine height={13} width={120} />
-          <TextLine height={12} width={72} />
-        </div>
-        <TextLine height={24} width={96} className="mt-3" />
-        <TextLine height={12} width={180} className="mt-3" />
-        <Block height={10} radius={999} className="mt-4" />
-      </Card>
     </div>
   );
 }

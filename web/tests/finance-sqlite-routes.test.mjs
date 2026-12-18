@@ -90,6 +90,8 @@ test("finance read routes match on sqlite and do not read redis", async () => {
     const mark = pair.base.commands.length;
     const calls = [
       (store) => handleFinanceOverview(headers, pair.env, store, limiter(), NOW, IP, asOf),
+      // FV: Finance Now's part rides on the same answer.
+      (store) => handleFinanceOverview(headers, pair.env, store, limiter(), NOW, IP, `${asOf}&now=1`),
       (store) => handleFinanceSpendingMonth(headers, pair.env, store, limiter(), NOW, IP, `${asOf}&month=2026-11`),
       (store) => handleFinanceSpendingMonth(headers, pair.env, store, limiter(), NOW, IP, `${asOf}&month=2026-13`),
       (store) => handleFinanceCategories(headers, pair.env, store, limiter(), NOW, IP, `${asOf}&period=month`),

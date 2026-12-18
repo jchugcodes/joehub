@@ -16,7 +16,7 @@ test("preview and dev keep the full nav", () => {
   );
   assert.deepEqual(
     financeTabs({}).map((tab) => tab.label),
-    ["Overview", "Spending", "Goals", "Accounts", "Bills"],
+    ["Now", "Plan", "Activity", "Wealth"],
   );
 });
 
@@ -35,7 +35,7 @@ test("production keeps Tasks, Grocery, Finance, Jobs, Journal and the live finan
     );
     assert.deepEqual(
       financeTabs(env).map((tab) => tab.label),
-      ["Overview", "Spending", "Goals", "Accounts", "Bills"],
+      ["Now", "Plan", "Activity", "Wealth"],
     );
   }
   assert.equal(isGatedPath("/finance/spending"), false);

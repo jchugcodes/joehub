@@ -183,7 +183,7 @@ test("loading: skeletons fade in, content arrives in one reveal, and every live 
   const screens = {
     "app/tasks/page.tsx": /className="reveal mt-4 space-y-4" data-reveal="tasks"/,
     "app/grocery/page.tsx": /className="reveal" data-reveal="grocery"/,
-    "components/FinanceOverview.tsx": /className="reveal min-w-0 flex-1 px-5 pb-10 lg:max-w-\[600px\]" data-reveal="overview"/,
+    "components/FinanceNow.tsx": /className="reveal min-w-0 flex-1 space-y-3 px-5 pb-10 lg:max-w-\[600px\] lg:pr-0" data-reveal="now"/,
     "components/FinanceSpending.tsx": /className="reveal px-5" data-reveal="spending"/,
     "components/FinanceGoals.tsx": /className="reveal px-5" data-reveal="goals"/,
     "components/FinanceAccounts.tsx": /data-reveal="accounts"/,
@@ -195,10 +195,10 @@ test("loading: skeletons fade in, content arrives in one reveal, and every live 
   assert.match(read("components/Skeleton.tsx"), /className="reveal px-5 py-16 text-center" data-state="error"/);
   // Spending keeps its skeleton for the gate's minimum even once the data is in.
   assert.match(read("components/FinanceSpending.tsx"), /const bones = skeletonOn && \(hold === "skel" \|\| phase === "skeleton"\);/);
-  // Overview waits briefly for the Bills figure on a first load, and fades a late one in place.
-  const overview = read("components/FinanceOverview.tsx");
-  assert.match(overview, /const BILLS_GRACE_MS = 300;/);
-  assert.match(overview, /late=\{billsLate\}/);
+  // Finance Now reads everything in one answer, so it arrives together with nothing landing late.
+  const now = read("components/FinanceNow.tsx");
+  assert.match(now, /\/api\/finance\/overview\?\$\{params\.toString\(\)\}/);
+  assert.doesNotMatch(now, /reveal-soft/);
 });
 
 test("motion animates only transform and opacity, and reduced motion turns it into short fades", () => {
@@ -220,18 +220,3 @@ test("motion animates only transform and opacity, and reduced motion turns it in
   assert.match(read("components/AppShell.tsx"), /const TAB_FADE = "transition-colors duration-quick ease-fade";/);
 });
 
-test("Overview's headline line takes the change line's color: gain the good way, warn the bad way, ink otherwise (FP)", () => {
-  const overview = read("components/FinanceOverview.tsx");
-  const headline = read("components/HeadlineCarousel.tsx");
-  // One map from the direction rule's tone to a stroke; anything else (neutral, flat, no change) is ink.
-  assert.match(headline, /const STROKE: Record<string, string> = \{ good: "var\(--gain\)", bad: "var\(--warn\)" \};/);
-  assert.match(headline, /const stroke = \(view\.change && STROKE\[view\.change\.tone\]\) \|\| "var\(--ink\)";/);
-  // The chart never reads the sign or the old chart roles: color comes only from the tone.
-  const paths = headline.slice(headline.indexOf("function ChartPaths"), headline.indexOf("function ZeroLabel"));
-  assert.doesNotMatch(paths, /chart-positive|chart-negative|--gain|--warn|deltaCents/);
-  // The change line takes its color from the direction rule (lib/headline.mjs toneClass), never from the sign.
-  assert.match(headline, /const changeTone = view\.change \? toneClass\(view\.change\.tone\) : "text-muted";/);
-  // Over plan is still the one alarm on the pace bar, which lives in the check-in now (FQ).
-  assert.doesNotMatch(overview, /data-month-bar/);
-  assert.match(read("components/FinanceCheckin.tsx"), /check\.bar\.over \? "bg-warn" : "bg-brand"/);
-});

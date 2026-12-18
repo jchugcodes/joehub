@@ -585,7 +585,8 @@ html {
   margin-top: 12px;
 }
 
-.ds-legend > div {
+.ds-legend > div,
+.ds-legend > button {
   font-size: 13px;
   line-height: 18px;
   color: var(--legend-muted, var(--muted));
@@ -599,6 +600,15 @@ html {
   line-height: 22px;
   font-weight: 500;
   color: var(--legend-ink, var(--ink));
+}
+
+/* A legend item that opens its breakdown: the same look, a 44px target. */
+.ds-legend > button {
+  min-height: 44px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  text-align: left;
 }
 
 .hero-card .ds-legend {
@@ -708,6 +718,93 @@ html {
 
 .fill-tile[data-over="true"] .fill-tile-sub {
   opacity: 1;
+}
+
+/* FV: the calendar strip on Finance Now. Eight days to payday; a dot per bill, a triangle for payday (shape as well
+   as color). The selected day is ink. */
+.ds-strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.ds-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 78px;
+  padding: 8px 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  transition: background-color var(--motion-quick) var(--ease-fade);
+}
+
+.ds-day small {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.ds-day strong {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 500;
+}
+
+.ds-day[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.ds-day[aria-pressed="true"] small {
+  color: inherit;
+}
+
+.ds-pips {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  align-items: center;
+}
+
+.ds-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: currentColor;
+}
+
+.ds-pip[data-kind="payday"] {
+  width: 0;
+  height: 0;
+  border-radius: 0;
+  background: none;
+  border: 5px solid transparent;
+  border-top: 0;
+  border-bottom: 8px solid var(--gain);
+}
+
+.ds-day[aria-pressed="true"] .ds-pip[data-kind="payday"] {
+  border-bottom-color: currentColor;
+}
+
+/* The Sort card: the review queue's count and an ink Sort button; the whole card is the link. */
+.ds-sortcard:active,
+.ds-move:active {
+  transform: scale(0.98);
+}
+
+.ds-sortcard,
+.ds-move {
+  transition: transform var(--motion-quick);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-sortcard:active,
+  .ds-move:active {
+    transform: none;
+  }
 }
 
 /* The icon tile in a row: a wash of the data color, with the icon mixed toward ink so it reads. */
@@ -827,36 +924,44 @@ html[data-launch="skip"] .launch-screen {
   border-radius: 16px;
 }
 
-.finance-sections {
-  container-type: inline-size;
-}
-
-/* The six finance subtabs share one row. Hide a leftover scrollbar track; the row is sized to fit at 360. */
+/* FV: Finance's four names are the page title (Now, Plan, Activity, Wealth): 22px, the selected one ink at 600
+   with the slanted brand tick under it, the rest muted at 500. Four short names fit one row at 360. */
 .finance-tab-row {
-  scrollbar-width: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  min-height: 56px;
 }
 
-/* 3px brand bar, the width of the label, covering the 1px divider. Kept inside the scroller so overflow-x does not clip it to a hairline. */
-.finance-tab-row a .finance-tab-label {
-  border-bottom: 3px solid transparent;
+.finance-tab-row .finance-toptab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--muted-strong);
+  transition: color var(--motion-quick) var(--ease-fade);
 }
 
-.finance-tab-row a[aria-current="page"] .finance-tab-label {
-  border-bottom-color: var(--brand);
+.finance-tab-row .finance-toptab[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
 }
 
-.finance-tab-row::-webkit-scrollbar {
-  display: none;
-}
-
-.finance-sections .swipe-hint {
-  display: none;
-}
-
-@container (min-width: 391px) {
-  .finance-sections .swipe-hint {
-    display: flex;
-  }
+.finance-tab-row .finance-toptab[aria-current="page"] .finance-tab-label::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  width: 22px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--brand);
+  transform: skewX(-14deg);
 }
 
 .action-link {

@@ -123,7 +123,7 @@ test("spending empty, error, offline, context line, and uncategorized clock mark
       if (width === 390) {
         const tab = await evalPage(send, `(() => {
           const row = document.querySelector("nav[aria-label='Finance sections'] .finance-tab-row");
-          const link = [...(row?.querySelectorAll("a") || [])].find((el) => (el.textContent || "").trim() === "Spending");
+          const link = [...(row?.querySelectorAll("a") || [])].find((el) => (el.textContent || "").trim() === "Plan");
           if (!row || !link || link.getAttribute("aria-current") !== "page") return "missing";
           const view = row.getBoundingClientRect();
           const box = link.getBoundingClientRect();

@@ -146,11 +146,11 @@ test("appearance light, dark, and system persist on the device", { skip }, async
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
     await waitFor(send, "document.documentElement.dataset.appearance === 'system' && !document.documentElement.classList.contains('dark') ? 'yes' : ''", "system follows light");
     await send("Page.navigate", { url: `${base()}/finance?asOf=2026-11-11T15:00:00-05:00` });
-    await waitFor(send, "document.querySelector('[data-change]')?.innerText.includes('+$2,408.36') ? 'yes' : ''", "overview");
+    await waitFor(send, "document.querySelector('[data-hero=\"safe\"] .hero-card') ? 'yes' : ''", "now");
     await evalPage(send, "localStorage.setItem('joehub-appearance','dark'); window.dispatchEvent(new Event('joehub-appearance')); 'yes'");
-    await waitFor(send, "document.documentElement.classList.contains('dark') ? 'yes' : ''", "overview dark");
-    const change = await evalPage(send, "getComputedStyle(document.querySelector('[data-change]')).color");
-    assert.equal(change, "rgb(94, 236, 188)");
+    await waitFor(send, "document.documentElement.classList.contains('dark') ? 'yes' : ''", "now dark");
+    // Finance Now in dark: the hero block takes its dark role.
+    assert.equal(await evalPage(send, "getComputedStyle(document.querySelector('.hero-card')).backgroundColor"), "rgb(34, 44, 38)");
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await send("Page.navigate", { url: `${base()}/finance/spending?cat=groceries&period=month&asOf=2026-11-11T15:00:00-05:00` });
     await waitFor(send, "document.documentElement.classList.contains('dark') && document.querySelector('[data-selected=\"true\"]') && document.querySelector('[data-period-option=\"month\"]')?.getAttribute('aria-pressed') === 'true' ? 'yes' : ''", "categories");

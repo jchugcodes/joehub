@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { billsSnapshot } from "../lib/bills.mjs";
 import { billLine, billSection, billsView, monthlyCents, nextAutopay, nextLine } from "../lib/bills-view.mjs";
-import { billsRowSummary } from "../lib/overview-rows.mjs";
 
 // Fictional bills only. Weeks run Monday–Sunday in America/Detroit.
 const ACCOUNTS = [{ id: "acct-x", type: "checking", name: "Example checking", balanceCents: 0 }];
@@ -93,10 +92,6 @@ test("the headline is the monthly total, its line the next autopay, and Overview
   // Monthly: 1,000 + 2,000 + 3,000 + 4,000 + 5,000 + 6,000 = 21,000; weekly 4,000 × 52 / 12 = 17,333.33; yearly 825.
   assert.equal(view.monthlyCents, 39_158);
   assert.equal(nextLine(view, snapshot.today), "Next: today (example), Nov 11");
-  const row = billsRowSummary(snapshot.bills, snapshot.today);
-  assert.equal(row.monthlyCents, view.monthlyCents);
-  assert.equal(row.note, "a month · next today (example), Nov 11");
-  assert.deepEqual(billsRowSummary([], "2026-11-11"), { monthlyCents: 0, count: 0, note: "No recurring bills" });
 });
 
 test("a week that runs into next month: those days are this week", () => {
