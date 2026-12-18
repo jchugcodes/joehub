@@ -20,7 +20,8 @@ import { Wordmark } from "./Brand";
 import Link from "next/link";
 import { historyHref } from "../lib/history-view.mjs";
 import { searchActive, TransactionSearch } from "./TransactionSearch";
-import { TransactionReview, type ReviewRow } from "./TransactionReview";
+import { SortDeck, type Deck, type DeckRow } from "./SortDeck";
+import { bucketFor, createDeck, keepCard, keepPatch, lastEntry, laterCard, pickBucket, undoEntry, undoRequests } from "../lib/sort-deck.mjs";
 
 type LedgerValue = { amountCents: number; category: string | null; payee?: string };
 
@@ -177,12 +178,22 @@ export function FinanceTransactions() {
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState("");
-  // FI: the review queue (newest first), what Joe did last (for Undo), and whether a mark is saving.
-  const [queue, setQueue] = useState<{ rows: Row[]; count: number } | null>(null);
+  // FI + SD2: the review queue (newest first) and the sort deck made from it when Sort opens; whether a keep is saving.
+  // `seq` numbers each queue load; a deck is dealt only from a load that started after Sort opened (`dealFrom`),
+  // so closing and reopening never deals cards that were already kept. 0 means Sort is not open.
+  const [queue, setQueue] = useState<{ rows: Row[]; count: number; today?: string; seq: number } | null>(null);
   const [queueFailed, setQueueFailed] = useState(false);
-  const [undoIds, setUndoIds] = useState<string[]>([]);
+  const [deck, setDeck] = useState<Deck | null>(null);
+  const [dealFrom, setDealFrom] = useState(0);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState("");
+  const queueSeq = useRef(0);
+  const wasReview = useRef<boolean | null>(null);
+  const deckTouched = useRef(false);
+  // Read by the deck's handlers so a quick second swipe or Undo sees the latest state, not a stale closure.
+  const deckRef = useRef<Deck | null>(null);
+  deckRef.current = deck;
+  const reviewBusyRef = useRef(false);
   const idem = useRef("");
   const savingRef = useRef(false);
   const ticket = useRef(0);
@@ -210,26 +221,50 @@ export function FinanceTransactions() {
     return body;
   }, [asOf, weekParam]);
 
-  const loadQueue = useCallback(
-    async (front = "") => {
-      try {
-        const response = await fetch(`/api/finance/transactions?review=1${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ""}`, { cache: "no-store" });
-        if (!response.ok) throw new Error("review");
-        const body = (await response.json()) as { rows: Row[]; count: number };
-        // An undone card comes back on top.
-        const rows = front ? [...body.rows.filter((row) => row.id === front), ...body.rows.filter((row) => row.id !== front)] : body.rows;
-        setQueue({ rows, count: body.count });
-        setQueueFailed(false);
-      } catch {
-        setQueueFailed(true);
-      }
-    },
-    [asOf],
-  );
+  const loadQueue = useCallback(async () => {
+    const mine = ++queueSeq.current;
+    setQueueFailed(false);
+    try {
+      const response = await fetch(`/api/finance/transactions?review=1${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ""}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("review");
+      const body = (await response.json()) as { rows: Row[]; count: number; today?: string };
+      if (mine !== queueSeq.current) return;
+      setQueue({ rows: body.rows, count: body.count, today: body.today, seq: mine });
+      setQueueFailed(false);
+    } catch {
+      if (mine === queueSeq.current) setQueueFailed(true);
+    }
+  }, [asOf]);
 
   useEffect(() => {
     void loadQueue();
   }, [loadQueue]);
+
+  // SD2: opening Sort (the Sort button, a link, or browser Forward) asks for a fresh queue; closing it (Close, Done
+  // or browser Back) drops the deck and reloads the queue, and the week when something was saved.
+  useEffect(() => {
+    const was = wasReview.current;
+    wasReview.current = review;
+    if (review && was !== true) {
+      setDeck(null);
+      setReviewError("");
+      setDealFrom(queueSeq.current + 1);
+      void loadQueue();
+    } else if (!review && was === true) {
+      setDeck(null);
+      setDealFrom(0);
+      setReviewError("");
+      void loadQueue();
+      if (deckTouched.current) void load().catch(() => null);
+      deckTouched.current = false;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [review]);
+
+  // The deck is dealt once per opening, from that opening's queue; the clock starts with the first card.
+  useEffect(() => {
+    if (review && dealFrom && queue && queue.seq >= dealFrom && !deck) setDeck(createDeck(queue.rows, Date.now()) as Deck);
+  }, [review, dealFrom, queue, deck]);
 
   const loadBuckets = useCallback(async () => {
     try {
@@ -303,8 +338,8 @@ export function FinanceTransactions() {
     return bill ? { ...row, recurring: cadence(bill.recurrence) } : row;
   });
   const selected = rows.find((row) => row.id === selectedId) || (review ? queue?.rows.find((row) => row.id === selectedId) : undefined) || null;
-  // Fix from the review card opens the edit sheet on a row that may be in another week.
-  const fixing = review && Boolean(selected) && Boolean(queue?.rows.some((row) => row.id === selectedId));
+  // Edit from the deck opens the edit sheet on a row that may be in another week; saving it keeps the card.
+  const fixing = review && Boolean(selected) && Boolean(deck && deck.order.includes(selectedId));
 
   // Old links: ?edit=<id> (a bucket's transaction list) opens that row's edit; ?add=1 opens Add. Once.
   useEffect(() => {
@@ -489,64 +524,90 @@ export function FinanceTransactions() {
     go((next) => next.delete("txn"));
   }
 
-  async function markReviewed(id: string, reviewed: boolean) {
-    const response = await fetch(`/api/finance/transactions/${id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reviewed }),
-    });
-    return response.ok;
+  function markBusy(on: boolean) {
+    reviewBusyRef.current = on;
+    setReviewBusy(on);
   }
 
-  const reviewGood = useCallback(
-    async (row: ReviewRow): Promise<boolean> => {
-      if (reviewBusy) return false;
-      setReviewBusy(true);
+  const deckKeep = useCallback(
+    async (row: DeckRow): Promise<boolean> => {
+      const current = deckRef.current;
+      if (reviewBusyRef.current || !current || !current.order.includes(row.id)) return false;
+      const bucket = bucketFor(current, current.rows[row.id] || row) as string | null;
+      markBusy(true);
       setReviewError("");
       try {
-        if (!(await markReviewed(row.id, true))) throw new Error("review");
-        setQueue((current) => (current ? { rows: current.rows.filter((item) => item.id !== row.id), count: Math.max(0, current.count - 1) } : current));
-        setUndoIds((ids) => [...ids, row.id]);
+        const response = await fetch(`/api/finance/transactions/${encodeURIComponent(row.id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(keepPatch(row, bucket)),
+        });
+        if (!response.ok) throw new Error("keep");
+        deckTouched.current = true;
+        setDeck((now) => (now ? (keepCard(now, row.id, Date.now(), { bucket }) as Deck) : now));
         return true;
       } catch {
-        setReviewError("Couldn’t save.");
+        setReviewError("Couldn’t save. Nothing changed.");
         return false;
       } finally {
-        setReviewBusy(false);
+        markBusy(false);
       }
     },
-    [reviewBusy],
+    [],
   );
 
-  const reviewFix = useCallback(
-    (row: ReviewRow) => {
+  const deckLater = useCallback((row: DeckRow) => {
+    setReviewError("");
+    setDeck((current) => (current ? (laterCard(current, row.id, Date.now()) as Deck) : current));
+  }, []);
+
+  const deckPick = useCallback((row: DeckRow, slug: string) => {
+    setDeck((current) => (current ? (pickBucket(current, row.id, slug) as Deck) : current));
+  }, []);
+
+  const deckEdit = useCallback(
+    (row: DeckRow) => {
       if (panelOffline) return;
-      setDraft(draftFrom(row as Row));
+      const full = queue?.rows.find((item) => item.id === row.id) || (row as unknown as Row);
+      setDraft(draftFrom({ ...full, ...row } as Row));
       setError("");
       setMode("edit");
       go((next) => next.set("txn", row.id));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [panelOffline],
+    [panelOffline, queue],
   );
 
-  const reviewUndo = useCallback(async () => {
-    const id = undoIds[undoIds.length - 1];
-    if (!id || reviewBusy) return;
-    setReviewBusy(true);
+  const deckUndo = useCallback(async () => {
+    const entry = deckRef.current ? lastEntry(deckRef.current) : null;
+    if (!entry || reviewBusyRef.current) return;
+    markBusy(true);
     setReviewError("");
+    // Counts the requests that went through, so a half-done Undo says so; the entry stays for a retry.
+    let done = 0;
     try {
-      if (!(await markReviewed(id, false))) throw new Error("review");
-      setUndoIds((ids) => ids.slice(0, -1));
-      await loadQueue(id);
+      for (const step of undoRequests(entry) as { method: string; path: string; body?: unknown }[]) {
+        const response = await fetch(step.path, {
+          method: step.method,
+          ...(step.body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(step.body) } : {}),
+        });
+        if (!response.ok) throw new Error("undo");
+        done += 1;
+      }
+      deckTouched.current = true;
+      setDeck((current) => (current ? (undoEntry(current, entry) as Deck) : current));
     } catch {
-      setReviewError("Couldn’t undo.");
+      setReviewError(done ? "Undo half done. Try again." : "Couldn’t undo.");
     } finally {
-      setReviewBusy(false);
+      markBusy(false);
     }
-  }, [undoIds, reviewBusy, loadQueue]);
+  }, []);
 
   function leaveReview() {
+    // The effect on `review` drops the deck and reloads; stop dealing now, before the URL catches up.
+    setDealFrom(0);
+    setDeck(null);
+    setReviewError("");
     go((next) => next.delete("review"));
   }
 
@@ -602,7 +663,7 @@ export function FinanceTransactions() {
         headers: { "content-type": "application/json", ...(editing ? {} : { "idempotency-key": idem.current }) },
         body: JSON.stringify(payload),
       });
-      const body = (await response.json().catch(() => ({}))) as { detail?: string; field?: string };
+      const body = (await response.json().catch(() => ({}))) as { detail?: string; field?: string; id?: string };
       if (!response.ok) {
         setError(body.detail || "Couldn’t save.");
         if (body.field === "payee") document.getElementById("txn-payee")?.focus();
@@ -612,9 +673,10 @@ export function FinanceTransactions() {
       const fresh = await load().catch(() => null);
       setMode("");
       if (fixing && editing) {
-        // A fixed card counts as reviewed; Undo brings it back.
-        setUndoIds((ids) => [...ids, editing.id]);
-        void loadQueue();
+        // An edited card counts as kept; Undo brings it back (the edit itself stays), so the deck holds the saved row.
+        const saved = (body.id === editing.id ? body : fresh?.rows.find((row) => row.id === editing.id)) as DeckRow | undefined;
+        deckTouched.current = true;
+        setDeck((current) => (current ? (keepCard(current, editing.id, Date.now(), { bucket: nextCategory, edited: true, row: saved }) as Deck) : current));
         go((next) => next.delete("txn"), true);
       }
       // A date moved out of this week takes the row with it; its panel closes.
@@ -975,7 +1037,7 @@ export function FinanceTransactions() {
         </div>
         {queue && queue.count > 0 && !review ? (
           <button type="button" data-txn-action="review" onClick={() => go((next) => next.set("review", "1"))} className="mb-1 ml-auto mr-3 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-body font-medium text-accent">
-            Review {queue.count}
+            Sort {queue.count}
           </button>
         ) : null}
         <button
@@ -998,25 +1060,27 @@ export function FinanceTransactions() {
               Can’t edit offline
             </p>
           ) : null}
-          <TransactionSearch q={searchQ} bucket={searchBucket} kind={searchKind} asOf={asOf} buckets={buckets} offline={offline} />
-          {bones && !searching ? <TransactionsSkeleton /> : null}
-          {showError && !searching ? <LoadError onRetry={retry} /> : null}
-          {showEmptyHold && !searching ? <p className="px-5 py-16 text-center text-body" data-state="empty">No transactions this week</p> : null}
-          {!week && !skeletonOn && !failed && !searching ? <p className="px-5 py-8 text-body text-muted">Loading…</p> : null}
-          {review && !searching ? (
-            <TransactionReview
-              rows={queue?.rows || []}
+          {review ? null : <TransactionSearch q={searchQ} bucket={searchBucket} kind={searchKind} asOf={asOf} buckets={buckets} offline={offline} />}
+          {bones && !searching && !review ? <TransactionsSkeleton /> : null}
+          {showError && !searching && !review ? <LoadError onRetry={retry} /> : null}
+          {showEmptyHold && !searching && !review ? <p className="px-5 py-16 text-center text-body" data-state="empty">No transactions this week</p> : null}
+          {!week && !skeletonOn && !failed && !searching && !review ? <p className="px-5 py-8 text-body text-muted">Loading…</p> : null}
+          {review ? (
+            <SortDeck
+              deck={deck}
               loaded={Boolean(queue)}
-              failed={queueFailed && !queue}
+              failed={queueFailed && !deck}
               busy={reviewBusy}
               error={reviewError}
-              canUndo={undoIds.length > 0}
               paused={mode === "edit" || mode === "add" || Boolean(selectedId)}
               offline={offline}
-              originalLine={(row) => ledgerLine(row.original as LedgerValue)}
-              onGood={reviewGood}
-              onFix={reviewFix}
-              onUndo={() => void reviewUndo()}
+              buckets={buckets}
+              today={queue?.today || week?.today || ""}
+              onKeep={deckKeep}
+              onLater={deckLater}
+              onPick={deckPick}
+              onUndo={() => void deckUndo()}
+              onEdit={deckEdit}
               onRetry={() => void loadQueue()}
               onClose={leaveReview}
             />

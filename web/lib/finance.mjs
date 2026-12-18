@@ -10,6 +10,7 @@ import { dropTerms, mergeDebtTerms, patchDebtTerms } from "./debt-terms.mjs";
 import { createIncome, deleteIncome, incomeSnapshot, patchIncome } from "./income.mjs";
 import { createSetAside, deleteSetAside, freezeForIncome, patchSetAside, rebaseForIncomeEdit } from "./set-asides.mjs";
 import { readOptionalSourceId } from "./source-id.mjs";
+import { guessBuckets, nameKey } from "./sort-deck.mjs";
 
 export const PLAN_CENTS = 420_400;
 export const NET_WORTH_CENTS = 1_847_236;
@@ -1893,9 +1894,7 @@ export function presentTransaction(row, categories = CATEGORIES) {
 }
 
 /** History by name: the name as the screens match it (renames applied, trimmed, spaces collapsed, case ignored). */
-export function nameKey(value) {
-  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
-}
+export { nameKey };
 
 /** Every transaction under one name, newest first. Excluded rows are listed; the screen leaves them out of its figures. */
 export function transactionsByName(rows, now = Date.now(), name = "", categories = CATEGORIES) {
@@ -1972,9 +1971,19 @@ export function reviewQueue(rows, now = Date.now(), categories = CATEGORIES) {
     found.push({ shown, createdAt: row.createdAt || 0 });
   }
   found.sort((a, b) => (a.shown.date < b.shown.date ? 1 : a.shown.date > b.shown.date ? -1 : b.createdAt - a.createdAt));
+  const listed = found.slice(0, REVIEW_LIMIT).map((item) => item.shown);
+  // SD2: each card guesses the bucket used last time for its name, among buckets Joe can still pick.
+  const hidden = hiddenSlugSet(categories);
+  const removed = removedSlugSet(categories);
+  const allowed = new Set((Array.isArray(categories) ? categories : []).map((item) => item && item.slug).filter((slug) => slug && !hidden.has(slug) && !removed.has(slug)));
+  const history = (Array.isArray(rows) ? rows : []).map((row) => {
+    const shown = effective(row);
+    return { id: row.id, payee: shown.payee, category: shown.category, type: shown.type, date: shown.date, createdAt: row.createdAt || 0, settled: row.reviewed === true || row.source !== "ledger" || Boolean(row.correction) };
+  });
+  const guesses = guessBuckets(history, listed, { allowed, today });
   return {
     status: 200,
-    body: { today, hidden: [...hiddenSlugSet(categories)], count: found.length, rows: found.slice(0, REVIEW_LIMIT).map((item) => item.shown) },
+    body: { today, hidden: [...hidden], count: found.length, rows: listed.map((row) => ({ ...row, guess: guesses[row.id] ?? null })) },
   };
 }
 
