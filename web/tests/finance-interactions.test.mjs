@@ -237,7 +237,7 @@ test("finance now, goals, caps, and offline at 390 and 1280", { skip }, async ()
       const movedGroceries = String(groceriesNow + 10);
       await replaceCap(send, "cap-dining-out", movedDining);
       await replaceCap(send, "cap-groceries", movedGroceries);
-      await pressLabel(send, evalPage, "Save", inSheet);
+      await pressLabel(send, evalPage, "Save");
       const over = `$${92 - Number(movedDining)} over`;
       // Save closes the sheet on Spending's week, which now shows the new cap; Now's Dining Out tile agrees.
       await waitFor(send, `!document.querySelector('[data-caps]') && !location.search.includes('edit=') && document.querySelector("[data-rows='capped']")?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `saved ${width}`);
@@ -247,13 +247,13 @@ test("finance now, goals, caps, and offline at 390 and 1280", { skip }, async ()
       await navigateTo(send, `${base()}/finance/caps?asOf=${encodeURIComponent(AS_OF)}&week=2026-11-09`);
       await waitFor(send, capsSettled, `caps again ${width}`);
       await replaceCap(send, "cap-dining-out", String(Number(movedDining) + 20));
-      await pressLabel(send, evalPage, "Save", inSheet);
+      await pressLabel(send, evalPage, "Save");
       await waitFor(send, "document.body.innerText.includes('That total has to stay $390.') ? 'yes' : ''", `over move ${width}`);
       await replaceCap(send, "cap-dining-out", "nope");
-      await pressLabel(send, evalPage, "Save", inSheet);
+      await pressLabel(send, evalPage, "Save");
       await waitFor(send, "document.body.innerText.includes('Enter an amount.') ? 'yes' : ''", `invalid ${width}`);
       await replaceCap(send, "cap-dining-out", "-5");
-      await pressLabel(send, evalPage, "Save", inSheet);
+      await pressLabel(send, evalPage, "Save");
       await waitFor(send, "document.body.innerText.includes('Can’t be negative.') ? 'yes' : ''", `negative ${width}`);
       await pressLabel(send, evalPage, "Cancel");
       await waitFor(send, `!document.querySelector('[data-caps]') && location.pathname === '/finance/spending' && !location.search.includes('edit=') && document.querySelector("[data-rows='capped']")?.innerText.includes(${JSON.stringify(over)}) ? 'yes' : ''`, `cancel ${width}`);

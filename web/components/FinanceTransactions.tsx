@@ -229,6 +229,11 @@ export function FinanceTransactions() {
   const savingRef = useRef(false);
   const ticket = useRef(0);
   const opened = useRef(false);
+  // The asOf-aware today from the last answer, so a link to a future week can skip the read that would fail.
+  const knownToday = useRef("");
+  // The open row as of now, read after an await so a slow save never closes a sheet opened since.
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
   const offline = tone === "offline";
   const panelOffline = overlayHold === "offline" || offline;
 
@@ -247,11 +252,22 @@ export function FinanceTransactions() {
       if (asOf) params.set("asOf", asOf);
       if (week) params.set("week", week);
       const response = await fetch(`/api/finance/transactions${params.size ? `?${params.toString()}` : ""}`, { cache: "no-store" });
-      if (!response.ok) throw new Error("transactions");
+      if (!response.ok) throw Object.assign(new Error("transactions"), { status: response.status });
       return (await response.json()) as Page;
     };
     const wanted = isRealYmd(endParam) ? endParam : isRealYmd(weekParam) ? addDays(weekStart(weekParam), 6) : "";
-    const first = await read(wanted ? weekStart(wanted) : "");
+    // A link to a week that has not started (the server says 400) shows the current week instead: skip straight to
+    // it when today is known, otherwise ask once more without the week.
+    const known = knownToday.current;
+    const ahead = Boolean(wanted) && isRealYmd(known) && weekStart(wanted) > weekStart(known);
+    let first: Page;
+    try {
+      first = await read(wanted && !ahead ? weekStart(wanted) : "");
+    } catch (failure) {
+      if (!wanted || ahead || (failure as { status?: number }).status !== 400) throw failure;
+      first = await read("");
+    }
+    knownToday.current = first.today;
     const end = windowEnd({ today: first.today, end: endParam, week: weekParam }) as string;
     const rest = (windowWeeks(end) as string[]).filter((week) => week !== first.weekStart);
     const pages = [first, ...(await Promise.all(rest.map(read)))];
@@ -271,6 +287,7 @@ export function FinanceTransactions() {
       if (!response.ok) throw new Error("review");
       const body = (await response.json()) as { rows: Row[]; count: number; today?: string };
       if (mine !== queueSeq.current) return;
+      if (isRealYmd(body.today || "") && !knownToday.current) knownToday.current = body.today as string;
       setQueue({ rows: body.rows, count: body.count, today: body.today, seq: mine });
       setQueueFailed(false);
     } catch {
@@ -377,7 +394,7 @@ export function FinanceTransactions() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
 
-  const searchKey = JSON.stringify([asOf, searchQ]);
+  const searchKey = JSON.stringify([asOf, searchQ, bucketParam]);
   useEffect(() => {
     if (!searchQ) {
       searchTicket.current += 1;
@@ -388,6 +405,7 @@ export function FinanceTransactions() {
     const params = new URLSearchParams();
     if (asOf) params.set("asOf", asOf);
     params.set("q", searchQ);
+    if (bucketParam) params.set("bucket", bucketParam);
     fetch(`/api/finance/transactions?${params.toString()}`, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("search");
@@ -397,7 +415,7 @@ export function FinanceTransactions() {
       .catch(() => {
         if (mine === searchTicket.current) setSearchFailed(true);
       });
-  }, [asOf, searchQ, searchKey, searchRevision]);
+  }, [asOf, searchQ, bucketParam, searchKey, searchRevision]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -631,6 +649,8 @@ export function FinanceTransactions() {
 
   // Cancel changes nothing: the draft goes with the sheet.
   function closeSheet() {
+    // A save in flight holds the sheet (scrim, Escape and X wait), so it can't later close another row's sheet.
+    if (savingRef.current) return;
     setMode("");
     setError("");
     setResetting(false);
@@ -730,6 +750,7 @@ export function FinanceTransactions() {
   }
 
   const editing = mode !== "add" && selected && draftFor === selected.id ? selected : null;
+  const today = win?.today || queue?.today || "";
   const amountCents = parseAmount(draft.amount);
   const nextPayee = draft.payee.trim().replace(/\s+/g, " ");
   const nextCategory = spends(draft.kind) ? draft.category || null : null;
@@ -740,8 +761,9 @@ export function FinanceTransactions() {
     (nextPayee !== editing?.payee || amountCents !== Math.abs(editing?.amountCents || 0) || draft.date !== editing?.date || draft.kind !== editing?.type || nextCategory !== (editing?.category || null));
   const notesChanged = Boolean(editing) && (nextNote !== (editing?.note || "") || nextTags.join("\n") !== (editing?.tags || []).join("\n"));
   const excludedChanged = Boolean(editing) && draft.excluded !== (editing?.excluded === true);
-  // Saving counts as sorting: an unsorted row can be saved as it is, which marks it sorted.
-  const sorting = Boolean(editing) && (fixing || isUnsorted(editing));
+  // Saving counts as sorting: an unsorted row (the deck's rule, last 30 days) can be saved as it is, which marks it
+  // sorted. Older Ledger rows are not in the deck, so saving one never sends reviewed.
+  const sorting = Boolean(editing) && (fixing || isUnsorted(editing, today));
   const canSave = !saving && !panelOffline && (mode === "add" || coreChanged || notesChanged || excludedChanged || sorting);
   const saveLabel = saving ? "Saving…" : editing?.source === "ledger" && coreChanged ? "Save correction" : "Save";
 
@@ -798,9 +820,13 @@ export function FinanceTransactions() {
         void loadQueue();
       }
       idem.current = "";
-      setMode("");
-      setDraftFor("");
-      if (row) go((next) => next.delete("txn"), true);
+      // Close only the sheet this save was for: Joe may have opened another row while it ran.
+      const still = row ? selectedRef.current === row.id : !selectedRef.current;
+      if (still) {
+        setMode("");
+        setDraftFor("");
+        if (row) go((next) => next.delete("txn"), true);
+      }
     } catch {
       setError("Couldn’t save. Nothing changed.");
     } finally {
@@ -858,7 +884,7 @@ export function FinanceTransactions() {
   // The row's one line: what it is, a question mark while it is a guess, then Excluded, Monthly, Corrected.
   const subOf = (row: Row) => {
     const parts = txnLine(row, hidden).split(" · ");
-    if (isUnsorted(row)) parts[0] = `${parts[0]}?`;
+    if (isUnsorted(row, today)) parts[0] = `${parts[0]}?`;
     return parts.join(" · ");
   };
 
@@ -872,15 +898,18 @@ export function FinanceTransactions() {
   const anyFilter = filtersOn(filters) as boolean;
   const searching = Boolean(searchQ);
   const searchState = !searching ? "idle" : searchFailed ? "error" : !current ? "loading" : current.rows.length ? "results" : "empty";
-  const listed = filterRows(searching ? foundRows : rows, { day, bucket }) as Row[];
-  const groups = groupByDay(listed, hidden) as { date: string; rows: Row[]; spentCents: number; inCents: number; unsorted: number }[];
+  // A search already comes back narrowed to the bucket (across all time); only the day is applied here.
+  const listed = filterRows(searching ? foundRows : rows, searching ? { day } : { day, bucket }) as Row[];
+  const groups = groupByDay(listed, hidden, today) as { date: string; rows: Row[]; spentCents: number; inCents: number; unsorted: number }[];
   const names = Object.fromEntries(dates.map((date) => [date, dayLabel(date, win?.today || "")]));
   const chipBuckets = visibleBuckets(bucket);
   const showUncategorized = bucket === "uncategorized" || rows.some((row) => spends(row.type) && !row.category);
   const fan = queue ? (sortFan(queue.rows) as string[]).map((slug) => (slug === "income" ? { icon: "income", color: "var(--gain)" } : slug === "uncategorized" ? { icon: "list", color: "var(--data-slate)" } : { icon: bucketIcon(slug), color: colorOf(slug) })) : [];
   const showBody = Boolean(win) && !bones && !showError && !showEmptyHold;
-  const later = win ? (laterEnd(win.end, win.today) as string) : "";
-  const isLatest = Boolean(win) && win?.end === win?.today;
+  // The arrows step from the window the URL asks for, so a step whose read failed can still be stepped past.
+  const wantEnd = win ? ((windowEnd({ today: win.today, end: endParam, week: weekParam }) as string) || win.end) : "";
+  const later = win ? (laterEnd(wantEnd, win.today) as string) : "";
+  const isLatest = Boolean(win) && wantEnd === win?.today;
 
   const selectedBill = selected ? billFor.get(selected.id) || null : null;
   const sheetOpen = mode === "add" || Boolean(selectedId);
@@ -892,7 +921,7 @@ export function FinanceTransactions() {
           {picked ? names[picked.date] : windowLabel(win?.end, win?.today)}
         </p>
         <div className="-my-2 -mr-2 flex shrink-0" data-week-nav="true">
-          <button type="button" aria-label="Earlier days" className="ds-focus grid h-11 w-11 place-items-center rounded-pill text-muted-strong" onClick={() => win && stepWindow(earlierEnd(win.end) as string)}>
+          <button type="button" aria-label="Earlier days" className="ds-focus grid h-11 w-11 place-items-center rounded-pill text-muted-strong" onClick={() => win && stepWindow(earlierEnd(wantEnd) as string)}>
             <Icon name="back" size={18} />
           </button>
           <button type="button" aria-label={isLatest ? "Later days, unavailable" : "Later days"} disabled={isLatest} className="ds-focus grid h-11 w-11 place-items-center rounded-pill text-muted-strong disabled:opacity-30" onClick={() => stepWindow(later)}>
@@ -999,7 +1028,7 @@ export function FinanceTransactions() {
         <div className="space-y-1" data-list="">
           {searching && current && current.total > current.rows.length ? (
             <p className="text-meta text-muted" data-search-count="">
-              Newest {current.rows.length} of {current.total}
+              {day ? `${listed.length} from the newest ${current.rows.length} of ${current.total}` : `Newest ${current.rows.length} of ${current.total}`}
             </p>
           ) : null}
           {groups.map((group) => (
@@ -1011,7 +1040,7 @@ export function FinanceTransactions() {
               <div className="rounded-card bg-surface px-4 py-1 shadow-raised">
                 {group.rows.map((row) => {
                   const look = looks(row);
-                  const unsorted = isUnsorted(row);
+                  const unsorted = isUnsorted(row, today);
                   const quiet = row.excluded === true || Boolean(row.category && hidden.has(row.category));
                   return (
                     <ListRow
@@ -1380,6 +1409,11 @@ export function FinanceTransactions() {
                     <Icon name="offline" />
                     Can’t edit offline
                   </p>
+                ) : null}
+                {failed && !offline ? (
+                  <div data-state="error" data-step-error="">
+                    <Notice tone="warn" icon="alert" title="Those days didn’t load" body="Your data is safe." action="Retry" onAction={retry} />
+                  </div>
                 ) : null}
                 {bars}
                 {queue && queue.count > 0 ? <SortCard count={queue.count} fan={fan} onOpen={() => go((next) => next.set("review", "1"))} /> : null}

@@ -11,11 +11,12 @@
  * - The list is filtered by the picked day, a bucket chip and the search; they combine, and one tap clears them.
  *   Rows are grouped by day, newest first; each day's total is the spending of its listed rows by the same rule,
  *   so with no bucket or search on it equals that day's bar.
- * - An unsorted row is a Ledger row Joe has not marked reviewed (the sort deck's queue rule). Its icon is outlined.
+ * - An unsorted row is a Ledger row from the last 30 days Joe has not marked reviewed (the sort deck's queue
+ *   rule). Its icon is outlined.
  *
  * Money is whole cents. Days are America/Detroit calendar days as YYYY-MM-DD strings.
  */
-import { addDays, countsInTotals, isRealYmd, spendCents, weekStart } from "./finance.mjs";
+import { REVIEW_DAYS, addDays, countsInTotals, isRealYmd, spendCents, weekStart } from "./finance.mjs";
 
 export const WINDOW_DAYS = 7;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -77,9 +78,14 @@ export function windowRows(pages, end) {
   return out.map((row, at) => ({ row, at })).sort((a, b) => (a.row.date < b.row.date ? 1 : a.row.date > b.row.date ? -1 : a.at - b.at)).map((item) => item.row);
 }
 
-/** A Ledger row Joe has not sorted yet: the same rule as the sort deck's queue. */
-export function isUnsorted(row) {
-  return Boolean(row) && row.source === "ledger" && row.reviewed !== true;
+/**
+ * A Ledger row Joe has not sorted yet: the same rule as the sort deck's queue (reviewQueue in finance.mjs), so
+ * only rows dated within the last REVIEW_DAYS days up to `today`. Without a real `today` nothing is unsorted.
+ */
+export function isUnsorted(row, today) {
+  if (!row || row.source !== "ledger" || row.reviewed === true) return false;
+  if (!isRealYmd(today) || !isRealYmd(row.date)) return false;
+  return row.date <= today && row.date >= addDays(today, -REVIEW_DAYS);
 }
 
 /** What a row adds to the bars and the totals: spending in cents, 0 for income, transfers, excluded and hidden. */
@@ -152,7 +158,7 @@ export function filtersOn({ day = "", bucket = "", q = "" } = {}) {
  * Rows by day, newest first. Each day carries the spending of its rows (excluded and hidden rows add nothing),
  * what came in, and how many rows are unsorted.
  */
-export function groupByDay(rows, hidden = new Set()) {
+export function groupByDay(rows, hidden = new Set(), today = "") {
   const skip = hiddenSet(hidden);
   const byDay = new Map();
   for (const row of list(rows)) {
@@ -167,7 +173,7 @@ export function groupByDay(rows, hidden = new Set()) {
       rows: items,
       spentCents: spendOf(items, skip),
       inCents: items.filter((row) => row.type === "income").reduce((sum, row) => sum + row.amountCents, 0),
-      unsorted: items.filter(isUnsorted).length,
+      unsorted: items.filter((row) => isUnsorted(row, today)).length,
     }));
 }
 

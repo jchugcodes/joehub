@@ -20,7 +20,7 @@ import {
   windowRows,
   windowWeeks,
 } from "../lib/activity.mjs";
-import { detroitYmd, SEED_CATEGORIES, SEED_TRANSACTIONS, transactionsForWeek } from "../lib/finance.mjs";
+import { REVIEW_DAYS, addDays, detroitYmd, reviewQueue, SEED_CATEGORIES, SEED_TRANSACTIONS, transactionsForWeek } from "../lib/finance.mjs";
 
 // Fictional rows only.
 const row = (id, date, amountCents, extra = {}) => ({ id, payee: `Example ${id}`, amountCents, date, type: amountCents > 0 ? "income" : "expense", category: amountCents > 0 ? null : "groceries", source: "manual", ...extra });
@@ -172,7 +172,7 @@ test("days group newest first; a day's total leaves out income and excluded rows
     row("d", "2026-11-12", 9000, { type: "income" }),
     row("e", "2026-11-11", 200, { type: "refund", category: "groceries", source: "ledger" }),
   ];
-  const groups = groupByDay(rows);
+  const groups = groupByDay(rows, new Set(), "2026-11-15");
   assert.deepEqual(groups.map((group) => group.date), ["2026-11-12", "2026-11-11"]);
   assert.deepEqual(groups.map((group) => group.rows.map((item) => item.id).join(",")), ["b,c,d", "a,e"]);
   assert.equal(groups[0].spentCents, 800);
@@ -182,10 +182,28 @@ test("days group newest first; a day's total leaves out income and excluded rows
   assert.equal(groups[1].unsorted, 2);
 });
 
+test("unsorted uses the sort deck's window: the last REVIEW_DAYS days up to today", () => {
+  const today = "2026-11-15";
+  const edge = addDays(today, -REVIEW_DAYS);
+  assert.equal(isUnsorted({ source: "ledger", date: today }, today), true);
+  assert.equal(isUnsorted({ source: "ledger", date: edge }, today), true);
+  assert.equal(isUnsorted({ source: "ledger", date: addDays(edge, -1) }, today), false);
+  assert.equal(isUnsorted({ source: "ledger", date: addDays(today, 1) }, today), false);
+  // Exactly what the deck queues: a row is unsorted here when, and only when, the deck would show it.
+  const rows = [today, edge, addDays(edge, -1), addDays(today, 1), "2026-11-01"].map((date, at) => ({ id: `q${at}`, date, payee: "Corner Cafe", amountCents: -100, type: "expense", source: "ledger", category: "fun" }));
+  const now = Date.parse(`${today}T17:00:00Z`);
+  const queued = new Set(reviewQueue(rows, now).body.rows.map((item) => item.id));
+  for (const item of rows) assert.equal(isUnsorted(item, today), queued.has(item.id), item.date);
+  assert.equal(groupByDay(rows, new Set(), today).reduce((sum, group) => sum + group.unsorted, 0), queued.size);
+});
+
 test("unsorted is a Ledger row not yet reviewed; the Sort card fans the first two guesses", () => {
-  assert.equal(isUnsorted({ source: "ledger" }), true);
-  assert.equal(isUnsorted({ source: "ledger", reviewed: true }), false);
-  assert.equal(isUnsorted({ source: "manual" }), false);
+  const today = "2026-11-15";
+  assert.equal(isUnsorted({ source: "ledger", date: "2026-11-12" }, today), true);
+  assert.equal(isUnsorted({ source: "ledger", date: "2026-11-12", reviewed: true }, today), false);
+  assert.equal(isUnsorted({ source: "manual", date: "2026-11-12" }, today), false);
+  assert.equal(isUnsorted({ source: "ledger", date: "2026-11-12" }), false);
+
   assert.deepEqual(sortFan([{ id: "a", type: "expense", guess: "dining-out", category: "groceries" }, { id: "b", type: "income" }, { id: "c", type: "expense", category: "fun" }]), ["dining-out", "income"]);
   assert.deepEqual(sortFan([{ id: "a", type: "expense", category: null }]), ["uncategorized"]);
   assert.deepEqual(sortFan(null), []);
