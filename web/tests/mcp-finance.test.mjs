@@ -435,3 +435,25 @@ test("a pending charge linked to a bill payment is replaced in place when it pos
   const again = saveLedgerTransactions(posted.rows, [{ ...base, plaidId: "plaidTxnBillY", replaces: "plaidTxnBillP", pending: false }], accounts, [], LATER);
   assert.deepEqual(again.counts, { added: 0, updated: 0, unchanged: 1 });
 });
+
+test("save_balances and save_transactions refuse hub ids, so a resend can't make a second copy of an account", async () => {
+  const ctx = await setup();
+  try {
+    await call(ctx, "save_balances", { accounts: [CHECKING] });
+    const before = (await ctx.store.financeBundle()).manualAccounts.length;
+    const manual = await call(ctx, "save_balances", { accounts: [{ ...CHECKING, id: "acct-cash", balance: 50 }] });
+    assert.equal(manual.isError, true);
+    assert.match(manual.content[0].text, /not hub ids/);
+    const prefixed = await call(ctx, "save_balances", { accounts: [CHECKING, { ...CHECKING, id: "acct-plaid-plaidAcctChk001" }] });
+    assert.equal(prefixed.isError, true);
+    assert.deepEqual(payload(prefixed).fields, ["accounts[1].id"]);
+    assert.equal((await ctx.store.financeBundle()).manualAccounts.length, before, "nothing saved");
+    const txnOnHubAccount = await call(ctx, "save_transactions", { transactions: [txn("plaidTxn900", { accountId: "acct-plaid-plaidAcctChk001" })] });
+    assert.equal(txnOnHubAccount.isError, true);
+    assert.deepEqual(payload(txnOnHubAccount).fields, ["transactions[0].accountId"]);
+    const ok = await call(ctx, "save_balances", { accounts: [{ ...CHECKING, balance: 99 }] }, { now: LATER });
+    assert.equal(ok.isError, undefined);
+  } finally {
+    ctx.client.close();
+  }
+});
