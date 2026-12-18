@@ -40,6 +40,14 @@ export default function MorePage() {
           </span>
           <Icon name="chevron" size={20} className="shrink-0 text-muted" />
         </Link>
+        <Link id="more-design" href="/more/design" className="card flex min-h-11 items-center gap-3 p-4">
+          <Icon name="aisle" size={22} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-ui-16 font-semibold">Design system</span>
+            <span className="mt-1 block text-ui-12 leading-snug text-muted">Preview of the new pieces, fictional data</span>
+          </span>
+          <Icon name="chevron" size={20} className="shrink-0 text-muted" />
+        </Link>
         <Link id="more-tasks" href="/tasks" className="card flex min-h-24 items-center gap-3 p-4">
           <Icon name="check" size={22} />
           <span className="min-w-0 flex-1">

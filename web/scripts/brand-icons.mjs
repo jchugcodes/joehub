@@ -18,8 +18,9 @@ import { BRAND, MARK_PATH, MARK_VIEWBOX } from "../lib/brand.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
 
-/** The tile's mass sits low-right of its box because the notch is top-left; nudge it back half way. */
-const OPTICAL = -0.66;
+/** The tile's mass sits low-right of its box because the notch is top-left (about 2.2 units with the
+ *  larger notch); nudge it back half way. */
+const OPTICAL = -1.1;
 
 export function iconSvg() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${MARK_VIEWBOX}"><style>path{fill:${BRAND.fill}}@media (prefers-color-scheme:dark){path{fill:${BRAND.fillDark}}}</style><path d="${MARK_PATH}"/></svg>\n`;

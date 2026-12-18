@@ -62,6 +62,27 @@ module.exports = {
         "on-warn": "var(--on-warn)",
         "on-gain": "var(--on-gain)",
         "muted-aa": "var(--muted-aa)",
+        /* Design system (DS): muted-strong is the new name for muted-aa; both point at one value. */
+        "muted-strong": "var(--muted-strong)",
+        well: "var(--well)",
+        "on-ink": "var(--on-ink)",
+        "line-strong": "var(--line-strong)",
+        hero: {
+          DEFAULT: "var(--hero)",
+          muted: "var(--hero-muted)",
+          mid: "var(--hero-mid)",
+          low: "var(--hero-low)",
+        },
+        "on-hero": "var(--on-hero)",
+        /* The data palette, in order: blue, gold, cyan, pink, violet; slate for everything else. Never text. */
+        data: {
+          blue: "var(--data-blue)",
+          gold: "var(--data-gold)",
+          cyan: "var(--data-cyan)",
+          pink: "var(--data-pink)",
+          violet: "var(--data-violet)",
+          slate: "var(--data-slate)",
+        },
         ink: "var(--ink)",
         muted: "var(--muted)",
         line: "var(--line)",
@@ -106,6 +127,12 @@ module.exports = {
         "ui-28": "1.75rem",
         "ui-30": "1.875rem",
         "ui-40": "2.5rem",
+        /* Design system number and title styles (tokens.json). Weight 600 for numbers and titles. */
+        score: ["5rem", { lineHeight: "4.75rem", letterSpacing: "-0.05em", fontWeight: "600" }],
+        figure: ["2rem", { lineHeight: "2.125rem", letterSpacing: "-0.035em", fontWeight: "600" }],
+        "figure-sm": ["1.25rem", { lineHeight: "1.5rem", letterSpacing: "-0.02em", fontWeight: "500" }],
+        headline: ["1.75rem", { lineHeight: "1.9375rem", letterSpacing: "-0.025em", fontWeight: "600" }],
+        "tab-title": ["1.375rem", { lineHeight: "1.75rem", letterSpacing: "-0.02em", fontWeight: "600" }],
       },
       borderRadius: {
         card: "20px",
@@ -118,6 +145,12 @@ module.exports = {
         micro: "3px",
         pixel: "1px",
         pill: "9999px",
+        /* Design system steps. Tailwind's md and sm keep their older sizes, so the steps carry their own names:
+           rounded-hero 28, rounded-card 20, rounded-ds-md 16, rounded-ds-sm 12, rounded-tick 2. */
+        hero: "var(--radius-hero)",
+        "ds-md": "var(--radius-md)",
+        "ds-sm": "var(--radius-sm)",
+        tick: "var(--radius-tick)",
       },
       spacing: {
         0: "0px",
@@ -133,6 +166,9 @@ module.exports = {
         6: "24px",
         8: "32px",
         28: "112px",
+        /* The smallest tap target, and the list row height. */
+        tap: "var(--tap)",
+        row: "60px",
       },
       /* Depth levels from app/globals.css (docs/DESIGN_SYSTEM.md): shadow-raised, shadow-floating, shadow-overlay.
          The older size names point at the levels, so the add buttons, menus, sheets, and dialogs built on them follow. */
