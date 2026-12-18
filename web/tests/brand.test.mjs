@@ -242,6 +242,8 @@ function pngSize(path) {
 }
 
 test("the icon set is drawn from the one tile and is the right size", () => {
+  // The square tile with the larger notch (Joe, Dec 18): the top-left quarter is cut to the centre.
+  assert.equal(MARK_PATH, "M16 4A2 2 0 0 1 18 2H23A7 7 0 0 1 30 9V23A7 7 0 0 1 23 30H9A7 7 0 0 1 2 23V18A2 2 0 0 1 4 16H14A2 2 0 0 0 16 14Z");
   const svg = read("app/icon.svg");
   assert.ok(svg.includes(`d="${MARK_PATH}"`));
   assert.match(svg, new RegExp(`fill:${BRAND.fill}`));

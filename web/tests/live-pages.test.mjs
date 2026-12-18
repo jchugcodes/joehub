@@ -104,6 +104,7 @@ test("production gate list is the live pages plus appearance settings", async ()
     "/",
     "/more",
     "/more/database",
+    "/more/design",
     "/more/settings/extra",
     "/finance/debts",
     "/finance/debts/one",

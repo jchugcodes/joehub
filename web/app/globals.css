@@ -45,15 +45,47 @@
   --spend-dot: #1f2a24;
   --spend-wash: rgb(var(--warn-rgb) / 0.12);
   --zero-line: #c9cec8;
-  --cat-groceries: #2e8b6a;
-  --cat-dining: #e07a5f;
-  --cat-transport: #5b6b8c;
-  --cat-subscriptions: #8e7cc3;
-  --cat-shopping: #e9b949;
-  --cat-utilities: #3a86c8;
-  --cat-loan: #c2577a;
-  --cat-income: #2e8b6a;
-  --muted-aa: #5f6963;
+  /* Design system (DS, docs/DESIGN_SYSTEM.md): the tokens Joe's design system adds. Light here, dark below.
+     well: quiet control fill on a surface (chip and segmented tracks, inputs, bar tracks).
+     on-ink: text and icons on an ink fill (the next move, the selected chip and day).
+     muted-strong: quiet small text on page, well and the glass tab bar. muted-aa is the older name.
+     line-strong: edges that carry meaning (empty checkboxes, inputs, axis and zero lines).
+     hero set: the HeroCard block, its text, and its gauge segments. */
+  --well: #eef0ec;
+  --on-ink: #ffffff;
+  --muted-strong: #56605a;
+  --muted-aa: var(--muted-strong);
+  --line-strong: #858d87;
+  --hero: #1f2a24;
+  --on-hero: #ffffff;
+  --hero-muted: #a9b5ad;
+  --hero-mid: #8fa096;
+  --hero-low: #4b5a51;
+  /* The data palette, in this order for buckets, goals and areas: blue, gold, cyan, pink, violet.
+     slate is everything else. Fills, rings and icons only, never body text, and never alone. */
+  --data-blue: #1e6fe0;
+  --data-gold: #a87400;
+  --data-cyan: #0e93b5;
+  --data-pink: #c2337f;
+  --data-violet: #6b3fd0;
+  --data-slate: #64748b;
+  /* The older category names point at the data palette, so nothing in it is green any more.
+     Income is money in, so it takes gain. */
+  --cat-groceries: var(--data-blue);
+  --cat-dining: var(--data-gold);
+  --cat-transport: var(--data-cyan);
+  --cat-subscriptions: var(--data-slate);
+  --cat-shopping: var(--data-violet);
+  --cat-utilities: var(--data-slate);
+  --cat-loan: var(--data-pink);
+  --cat-income: var(--gain);
+  /* Corners step down with size; tap is the smallest target (rows are 60px). */
+  --radius-hero: 28px;
+  --radius-card: 20px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
+  --radius-tick: 2px;
+  --tap: 44px;
   --status-todo: #5e7182;
   --status-doing: #385fc2;
   --status-blocked: var(--warn);
@@ -66,8 +98,8 @@
   --list-ochre: #866c27;
   --list-plum: #ae3db8;
   --list-azure: #3075a6;
-  --shopping: #e9b949;
-  --subscriptions: #8e7cc3;
+  --shopping: var(--data-violet);
+  --subscriptions: var(--data-slate);
   --skeleton: #dde1dc;
   --skeleton-shine: rgb(255 255 255 / 0.55);
   /* Depth (XL, docs/DESIGN_SYSTEM.md). Four levels: page (flat), raised (cards and row groups),
@@ -124,13 +156,21 @@ html.dark,
   --spend-dot: #d5ddd7;
   --spend-wash: rgb(var(--warn-rgb) / 0.2);
   --zero-line: #616b63;
-  --cat-groceries: #4eae86;
-  --cat-transport: #8a9bb8;
-  --cat-subscriptions: #a99be0;
-  --cat-utilities: #6ba8dc;
-  --cat-loan: #e07a9a;
-  --cat-income: #4eae86;
-  --muted-aa: #8c978f;
+  --well: #222b25;
+  --on-ink: #0e1310;
+  --muted-strong: #a3ada6;
+  --line-strong: #616b63;
+  --hero: #222c26;
+  --on-hero: #ecf1ee;
+  --hero-muted: #a3ada6;
+  --hero-mid: #83938a;
+  --hero-low: #465249;
+  --data-blue: #3f86ee;
+  --data-gold: #b98a1e;
+  --data-cyan: #22a6c6;
+  --data-pink: #d9488f;
+  --data-violet: #8a63ee;
+  --data-slate: #8494ab;
   --status-todo: #8c978f;
   --status-doing: #7db3e0;
   --list-teal: #4ababa;
@@ -424,6 +464,281 @@ html {
     animation: none;
     width: 100%;
     opacity: 0.7;
+  }
+}
+
+/* Design system components (DS). Ported from Joe's design system (bundle.css); the React side is in
+   components/HeroCard.tsx, Ticks.tsx, StackBar.tsx, ProgressBar.tsx, FillTile.tsx, ListRow.tsx and
+   Moment.tsx. Only transform and opacity animate, except bars and fields, which grow. */
+.ds-focus:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.ds-cur {
+  font-size: 0.45em;
+  font-weight: 500;
+  vertical-align: 0.62em;
+  margin-right: 0.06em;
+  letter-spacing: 0;
+  line-height: 0;
+}
+
+.text-figure .ds-cur,
+.text-figure-sm .ds-cur {
+  font-size: 0.62em;
+  vertical-align: 0.3em;
+}
+
+/* The hero block: one per screen, with the cut corner. */
+.hero-card {
+  --notch-bg: var(--page);
+  position: relative;
+  background: var(--hero);
+  color: var(--on-hero);
+  border-radius: var(--radius-hero);
+  padding: 0 20px 20px;
+}
+
+.hero-card .ds-focus:focus-visible {
+  outline-color: var(--on-hero);
+}
+
+.hero-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  height: 56px;
+  margin: 0 -20px;
+}
+
+/* The cut corner: a page-colored block in the card's top-left with its bottom-right corner at 20px.
+   Two 26px squares beside it use a radial gradient to round the outer joins. On another background,
+   set --notch-bg to match. */
+.notch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 16px 6px 2px;
+  background: var(--notch-bg);
+  color: var(--ink);
+  border-bottom-right-radius: 20px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.notch b {
+  font-weight: 600;
+}
+
+.notch::before,
+.notch::after {
+  content: "";
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  background: radial-gradient(circle at 100% 100%, transparent 25.5px, var(--notch-bg) 26px);
+}
+
+.notch::before {
+  left: 100%;
+  top: 0;
+}
+
+.notch::after {
+  left: 0;
+  top: 100%;
+}
+
+/* Slanted ticks: progress leans forward 14 degrees. Ends are never rounded into pills. */
+.ds-ticks {
+  display: flex;
+  gap: 3px;
+  height: 34px;
+  margin: 18px 3px 0;
+  transform: skewX(-14deg);
+}
+
+.ds-ticks > i {
+  flex: 1;
+  border-radius: var(--radius-tick);
+  background: var(--c);
+  transform-origin: bottom;
+  animation: ds-tick var(--motion-base) var(--ease-standard) backwards;
+  animation-delay: calc(var(--i) * 8ms);
+  transition: background-color var(--motion-base);
+}
+
+@keyframes ds-tick {
+  from {
+    transform: scaleY(0.25);
+    opacity: 0.2;
+  }
+}
+
+.ds-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ds-legend > div {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--legend-muted, var(--muted));
+}
+
+.ds-legend b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--legend-ink, var(--ink));
+}
+
+.hero-card .ds-legend {
+  --legend-muted: var(--hero-muted);
+  --legend-ink: var(--on-hero);
+}
+
+.ds-legend b > i {
+  width: 6px;
+  height: 14px;
+  border-radius: var(--radius-tick);
+  background: var(--c);
+  transform: skewX(-14deg);
+}
+
+.ds-stackbar {
+  display: flex;
+  gap: 2px;
+  height: 44px;
+  margin: 18px 4px 0;
+  transform: skewX(-14deg);
+}
+
+.ds-stackbar > i {
+  min-width: 4px;
+  border-radius: 3px;
+  background: var(--c);
+  transition: flex-grow var(--motion-slow) var(--ease-standard);
+}
+
+/* Money without a job yet. */
+.ds-stackbar > i.ds-hatch {
+  background: repeating-linear-gradient(115deg, var(--c) 0 3px, transparent 3px 7px);
+  box-shadow: inset 0 0 0 1.5px var(--c);
+}
+
+.ds-bar {
+  height: 8px;
+  margin: 6px 1px 0;
+  overflow: hidden;
+  border-radius: var(--radius-tick);
+  background: var(--well);
+  transform: skewX(-14deg);
+}
+
+.ds-bar > i {
+  display: block;
+  height: 100%;
+  width: calc(var(--p) * 1%);
+  border-radius: 0 2px 2px 0;
+  background: var(--c);
+  transition: width var(--motion-slow) var(--ease-standard);
+}
+
+/* Fields that fill: the color rises as the number does. Over a cap, the whole tile turns warn. */
+.fill-tile {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 132px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--c) 11%, var(--surface));
+  color: var(--ink);
+  text-align: left;
+  transition: transform var(--motion-quick);
+}
+
+.fill-tile:active {
+  transform: scale(0.98);
+}
+
+.fill-tile > *:not(.fill-tile-fill) {
+  position: relative;
+}
+
+.fill-tile-fill {
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  bottom: -12px;
+  height: calc(var(--p) * 1% + 12px);
+  background: color-mix(in srgb, var(--c) 30%, var(--surface));
+  transform: skewY(-5deg);
+  transform-origin: bottom left;
+  transition: height var(--motion-slow) var(--ease-standard);
+}
+
+.fill-tile-sub {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  opacity: 0.82;
+}
+
+.fill-tile[data-over="true"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+
+.fill-tile[data-over="true"] .fill-tile-fill {
+  display: none;
+}
+
+.fill-tile[data-over="true"] .fill-tile-sub {
+  opacity: 1;
+}
+
+/* The icon tile in a row: a wash of the data color, with the icon mixed toward ink so it reads. */
+.ds-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--c) 16%, var(--surface));
+  color: color-mix(in srgb, var(--c) 78%, var(--ink));
+}
+
+.ds-ico[data-ask="true"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-ticks > i,
+  .ds-stackbar > i,
+  .ds-bar > i,
+  .fill-tile,
+  .fill-tile-fill {
+    animation: none;
+    transition-duration: 0ms;
+  }
+
+  .fill-tile:active {
+    transform: none;
   }
 }
 

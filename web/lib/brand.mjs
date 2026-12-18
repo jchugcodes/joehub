@@ -16,12 +16,13 @@ export const BRAND = {
 };
 
 /**
- * The "V1 Cut" tile on a 32-unit grid: a rounded square (2..30, corner radius 7) with a square notch
- * cut from one corner, turned 180° so the notch sits top-left. Every straight edge lands on an even
- * unit, so the tile is pixel-sharp at 16px.
+ * The tile on a 32-unit grid: a rounded square (2..30, corner radius 7) with its top-left quarter cut
+ * away, so it hints at a J (Joe's square mark with the larger notch, Dec 18). The notch runs to the
+ * centre (16, 16) with 2-unit fillets. Every straight edge lands on an even unit, so the tile is
+ * pixel-sharp at 16px.
  */
 export const MARK_VIEWBOX = "0 0 32 32";
-export const MARK_PATH = "M12 4A2 2 0 0 1 14 2H23A7 7 0 0 1 30 9V23A7 7 0 0 1 23 30H9A7 7 0 0 1 2 23V14A2 2 0 0 1 4 12H10A2 2 0 0 0 12 10Z";
+export const MARK_PATH = "M16 4A2 2 0 0 1 18 2H23A7 7 0 0 1 30 9V23A7 7 0 0 1 23 30H9A7 7 0 0 1 2 23V18A2 2 0 0 1 4 16H14A2 2 0 0 0 16 14Z";
 
 /**
  * "joehub" as single-weight strokes with a rounded-square o, so it never waits for a web font.

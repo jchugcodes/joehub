@@ -129,7 +129,7 @@ test("category bars fill against the estimate and share only when there is no ca
 
 test("an over row uses the negative token for its meta and a fill that is not a category color", () => {
   const css = readFileSync(new URL("app/globals.css", root), "utf8");
-  const tokens = [...css.matchAll(/--cat-[a-z0-9-]+:\s*(#[0-9a-fA-F]{3,8})/g)].map((match) => match[1].toLowerCase());
+  const tokens = [...css.matchAll(/--(?:cat|data)-[a-z0-9-]+:\s*(#[0-9a-fA-F]{3,8})/g)].map((match) => match[1].toLowerCase());
   const colors = new Set([...SEED_CATEGORIES.map((category) => String(category.color).toLowerCase()), ...tokens, "#e07a5f", "#6b746e"]);
   const now = Date.parse("2026-11-10T15:00:00-05:00");
   const month = categoriesSnapshot(SEED_TRANSACTIONS, now, "month");

@@ -1,60 +1,113 @@
 # joehub design system
 
-Written Nov 30, 2026, with the v10 brand (approved by Joe on Nov 30) and the launch screen; depth, loading, and motion added Dec 1 with XL. This is the one design reference: every screen PR is checked against the cohesion checklist at the end. Finance's screen-by-screen rules are in `docs/FINANCE_DESIGN.md`.
+Rewritten Dec 18, 2026 (story DS) from Joe's own design system, which he adopted as the direction for the whole app. The v10 roles (Nov 30), depth, loading and the launch screen (XL, Dec 1) carry over. This is the one design reference: every screen PR is checked against the cohesion checklist at the end. The redesign (FU) moves screens onto it one PR at a time; until a screen is rebuilt, its older rules in `docs/FINANCE_DESIGN.md` still describe it.
 
-The feel is Muji: calm, intentional, and obvious once used. One accent color, quiet type, and nothing decorative.
+joehub reads like a scoreboard: **one number, one picture, one next move** per screen. It is mostly used on an iPhone.
 
-## Color roles
+## The three signatures
 
-Defined once in `web/app/globals.css` (light, then redefined once for dark) and named in `web/tailwind.config.cjs`. Screens use the role, never a hex value.
+Use these on every screen. They are what makes it joehub.
 
-| Role | Light | Dark | Used for | Classes |
+- **The cut corner.** The mark is a rounded square with its top-left quarter cut away, so it hints at a J. `HeroCard` has the same cut, and the cut always holds the clock or the count: "7 days to payday", "3 left today". The capture button in the tab bar is the mark with a plus in it.
+- **Slanted ticks.** Progress leans forward 14 degrees. `Ticks` for a hero gauge or a count of things, `ProgressBar` for a row, `StackBar` for a split. Never round the ends into pills.
+- **Fields that fill.** `FillTile` is its own chart: the color rises as the money, the list or the streak does.
+
+## What to say
+
+- Lead with the number. The label is two or three words: "Safe to spend", "Left to spend", "To get".
+- One short caption per block at most. If the picture says it, drop the caption.
+- Sentence case, plain words, no exclamation marks: "All sorted." "Day's done." "Under in all four."
+- Buttons say what happens: "Sort", "Start this plan", "Clear 2". Not "Submit" or "OK".
+- Errors say what is safe, then what to do: "Finance didn't load. Your data is safe."
+- Write "joehub" in lowercase. No emoji anywhere: use an `Icon`.
+
+## Color
+
+Defined once in `web/app/globals.css` (light, then redefined once for dark) and named in `web/tailwind.config.cjs`. Screens use the role, never a hex value. `web/tests/brand.test.mjs` and `web/tests/design-system.test.mjs` check the values and contrast.
+
+| Role | Light | Dark | Used for | Tailwind |
 | --- | --- | --- | --- | --- |
-| Brand fill (Tangerine) | `#FF7A00` | `#FFB03A` | Only these (full list below). **Never a text color** (2.6:1 on white). | `bg-brand`, `text-on-brand` for text on it |
-| Accent text | `#A84E00` | `#FFC14A` | Links, text actions (Edit, Add, Manage), the selected tab's icon and label, the Corrected mark. | `text-accent` |
-| Warn | `#C4161C` | `#FF4D4D` | What needs attention: errors, overdue, over a cap or plan, Stale, delete. | `text-warn`, `bg-warn` + `text-on-warn` |
-| Gain | `#0B7A52` | `#5EECBC` | Positive money only: income, money in, a rise in net worth. | `text-gain`, `bg-gain` |
-| Ink, muted, page, surface, line | v9 values | v9 values | Text, quiet text, backgrounds, hairlines. Ink fill is the selected option in a segmented control or chip row, a done check, and a secondary filled button (Mark done, Remove checked). | `text-ink`, `bg-ink text-page`, … |
+| `page`, `surface`, `well` | `#F5F6F4`, `#FFFFFF`, `#EEF0EC` | `#0E1310`, `#161D18`, `#222B25` | Screen background; cards, tiles, rows, sheets; quiet controls on a surface (chip and segmented tracks, inputs, bar tracks) | `bg-page`, `bg-surface`, `bg-well` |
+| `ink`, `on-ink` | `#1F2A24`, `#FFFFFF` | `#ECF1EE`, `#0E1310` | Main text. Ink is also the fill for the next move, the selected chip and the selected day, with `on-ink` text | `text-ink`, `bg-ink text-on-ink` |
+| `muted`, `muted-strong` | `#6B746E`, `#56605A` | `#8C978F`, `#A3ADA6` | Quiet text: `muted` on surface; `muted-strong` on page, well and glass. `muted-aa` is the older name for `muted-strong` | `text-muted`, `text-muted-strong` |
+| `line`, `line-strong` | `#E6E8E4`, `#858D87` | `#616B63`\*, `#616B63` | Decorative hairlines; edges that carry meaning (checkboxes, inputs, axis and zero lines) | `border-line`, `border-line-strong` |
+| `brand` (Tangerine), `on-brand` | `#FF7A00` | `#FFB03A` | Fill only, never text (2.6:1 on white) | `bg-brand text-on-brand` |
+| `accent` | `#A84E00` | `#FFC14A` | Links, text actions, the selected tab label | `text-accent` |
+| `warn`, `on-warn` | `#C4161C` | `#FF4D4D` | Over budget, overdue, broken, delete. Always with a word or an icon | `text-warn`, `bg-warn text-on-warn` |
+| `gain`, `on-gain` | `#0B7A52` | `#5EECBC` | Money in and gains only. Nothing else is green | `text-gain` |
+| `hero`, `on-hero`, `hero-muted` | `#1F2A24`, `#FFFFFF`, `#A9B5AD` | `#222C26`, `#ECF1EE`, `#A3ADA6` | The HeroCard block, its number, its labels | `bg-hero`, `text-on-hero`, `text-hero-muted` |
+| `hero-mid`, `hero-low` | `#8FA096`, `#4B5A51` | `#83938A`, `#465249` | Second and last segment of a hero gauge (low is also its empty ticks). Pair with a label | `bg-hero-mid`, `bg-hero-low` |
 
-- **Every use of the brand fill:** (1) the one primary action on a view: Add, Save, Retry, Continue, Sign in, and the round add buttons on Tasks and Grocery; (2) the selected nav state: the tab pill at 14%, the Finance tab underline, and Spending's category filter underline; (3) a switch that is on (Paid, Hide from net worth); (4) the selected-row wash (`--selected-row`, 10% light and 16% dark); (5) progress: the pace bar in Overview's check-in (warn once over plan; it replaced the bar under Spent this month), a bot's progress bar on a task, and the 2px refresh bar; (6) the bot card wash on a task a bot is working on (`bg-brand/[0.12]`); (7) the mark. Anything else in Tangerine is a bug.
-- Older names point at the roles, so screens built on them follow: `finance-primary` is accent, `finance-positive` is gain, `finance-dining` and `finance-warning` are warn, `--chart-positive` is gain, `--chart-negative` is warn. New code uses the role names.
-- Every text role is at least 4.5:1 on the page and on surfaces in both themes, and every fill has a text color that passes on it. `web/tests/brand.test.mjs` checks this.
-- Category colors (buckets, goals, account types) are a data palette, not roles. Some of them are green (Groceries, cash accounts, one goal color). That overlap is known and is revisited screen by screen in the Finance calm-down. Accounts and Goals no longer show theirs (Goals since Dec 6: progress is muted ink).
+\* The design system's dark `line` is `#2A332D`. Existing screens still use `line` for control edges, so dark `line` stays `#616B63` until they move to `line-strong`; then it drops.
 
-## Type, spacing, surfaces
+- **Tangerine** is for the capture tile, the one primary action inside a sheet or flow, the selected tab wash, progress, and the mark. On a screen with a tab bar, the next move is an **ink** button, because the capture tile already holds the Tangerine.
+- **Data palette.** Buckets, goals and areas take `data-blue`, `data-gold`, `data-cyan`, `data-pink`, `data-violet` in that order; everything else is `data-slate`. Groceries and the Jobs area are blue, Dining gold, Gas and the Grocery area cyan, Fun and the Journal area pink, Shopping violet; Home, Other and unsorted slate. A bucket keeps its color everywhere. Data colors are fills, rings and icons, never body text, and never alone: pair them with the icon and the name.
 
-- **Type:** Outfit on Tasks, Grocery, Finance, Settings, and sign-in; DM Sans elsewhere. Sizes are `meta` 13, `body` 15, `section` 17, and `title` 24 (rem, so they scale). Weights are 400 and 500, with 600 only for the selected tab. Hierarchy comes from size, weight, and muted color.
-- **Spacing:** the 4px scale in the Tailwind config. The phone gutter is 20px (`px-5`); tap targets are at least 44px.
-- **Surfaces:** page, then surface cards (radius 20, 1px line), then sheets (radius 28 at the top) on phone and side panels on desktop. Rows are separated by hairlines. Depth comes from the levels below, never from per-screen shadows.
-- **Field groups and fact rows** (`web/components/FieldGroup.tsx`, Dec 2 with TG): an edit sheet groups its fields into a few raised cards (`FieldGroup`, the `.card` surface) with hairlines between rows. Free text (a title, notes) is bare under a small muted label; a picked value (date, priority, status, list, quantity, section) is an inline row: icon and label on the left, the value in a quiet `bg-page` well on the right, every well the same width. A focused row takes a faint ink wash (`.field-row`). Delete is its own row at the bottom, set apart, in warn with a trash icon, and still asks first. A detail panel shows its facts the same way (`FactRow`: icon, muted label, value on the right; overdue in warn), then notes, then its one filled action (ink, such as Mark done). Created dates are small muted text under the groups.
+| | Light | Dark |
+| --- | --- | --- |
+| `data-blue` | `#1E6FE0` | `#3F86EE` |
+| `data-gold` | `#A87400` | `#B98A1E` |
+| `data-cyan` | `#0E93B5` | `#22A6C6` |
+| `data-pink` | `#C2337F` | `#D9488F` |
+| `data-violet` | `#6B3FD0` | `#8A63EE` |
+| `data-slate` | `#64748B` | `#8494AB` |
 
-## Depth
+- **Older names follow the roles.** The `--cat-*` category colors point at the data palette (groceries blue, dining gold, transport cyan, shopping violet, loan pink, subscriptions and utilities slate, income gain), so none of them is green any more. `finance-primary` is accent, `finance-positive` is gain, `finance-dining` and `finance-warning` are warn.
+- **Contrast.** Every text role is at least 4.5:1 where it is used: ink and `muted-strong` on page, surface and well; `muted` on surface; accent, warn and gain on page and surface; `on-hero` and `hero-muted` on hero; each `on-*` on its fill. The one exception: `muted` on page in light is 4.45:1, so only text 22px and up uses it there. `line-strong` and the data colors are at least 3:1 on surface.
 
-Four levels, defined once in `globals.css` (light, then redefined for dark) and named in Tailwind (`shadow-raised`, `shadow-floating`, `shadow-overlay`; the old `shadow-lg`, `-xl`, `-2xl` point at them). They are applied in the shared pieces: `.card` and the skeleton `Card`, the tab bar in `AppShell`, `OverlayPanel`, `Sheet`, and `ConfirmDialog`.
+## Type
 
-| Level | Used for | Light | Dark |
-| --- | --- | --- | --- |
-| Page | The background | Flat | Flat |
-| Raised | Cards and row groups | `--shadow-raised`: two soft layers, 4–6% | A faint top highlight, no drop shadow |
-| Floating | The tab bar, the round add buttons | `--shadow-bar` (cast upward) and `--shadow-floating` | Top highlight and a hairline edge |
-| Overlay | Sheets, side panels, dialogs | `--shadow-overlay`: edge, near, and far layers | Top highlight and a hairline edge |
+Outfit, at 400, 500 and 600. **Weight 600 is for numbers and titles.** The older screens still use DM Sans outside Tasks, Grocery, Finance and Settings; they move to Outfit as they are rebuilt.
 
+| Style | Size / line | Weight | Use | Tailwind |
+| --- | --- | --- | --- | --- |
+| `score` | 80 / 76, -0.05em | 600 | The one hero number on a screen | `text-score` |
+| `figure` | 32 / 34, -0.035em | 600 | Tile and card numbers | `text-figure` |
+| `figure-sm` | 20 / 24 | 500 | Numbers in rings, legends, small tiles | `text-figure-sm` |
+| `headline` | 28 / 31 | 600 | The next task or the verdict in a hero; three lines at most | `text-headline` |
+| `tab-title` | 22 / 28 | 600 | The section switcher that is also the title (unselected: 500, muted) | `text-tab-title` |
+| `section` | 17 / 22 | 600 | Block titles | `text-section font-semibold` |
+| body | 16 / 22 | 400 | Rows and paragraphs; row names 500 | `text-ui-16` |
+| `meta` | 13 / 18 | 400 | The one caption a block may have | `text-meta` |
+
+The dollar sign is small and raised so the digits win (`Money`, the `.ds-cur` class). Whole dollars everywhere; cents only in the transaction sheet, when there are some. Numbers are tabular.
+
+## Space and depth
+
+- **Space:** the 4px scale. Phone gutter 20 (`px-5`); blocks 12 apart (`space-y-3`), tiles 8 (`gap-2`); card padding 16; hero padding 20.
+- **Corners** step down with size: `rounded-hero` 28 (hero, top of sheets, tab bar), `rounded-card` 20 (cards and tiles), `rounded-ds-md` 16 (small tiles, day cells), `rounded-ds-sm` 12 (icon tiles, inputs), `rounded-tick` 2 (ticks and bar ends), `rounded-pill` for buttons and chips. Tailwind's older `rounded-md` and `rounded-sm` keep their sizes.
+- **Tap:** every target is at least 44px (`min-h-tap`). Rows are 60px (`min-h-row`).
+- **Focus:** 2px of `ink`, 2px away (`.ds-focus`); on hero it is `on-hero`.
+- **Depth:** cards use `shadow-raised`; the tab bar and the deck card `shadow-floating`; sheets and panels `shadow-overlay`. Values in light match the design system; dark keeps its top highlight and hairline (the design system's dark raised level is a full 1px edge, to revisit with the Now screen).
 - **Glass:** the tab bar (`.glass-bar`, `--glass-bar`, 90% light and 92% dark), phone side panels, and the short phone sheets (`.glass-overlay`, 94%) are translucent over `--glass-filter` (`saturate(1.4) blur(24px)`). Full-height form sheets are solid: a blur that large, moving through the whole rise, is the costliest thing on an older iPhone. Nothing else blurs, and no two blurs ever stack. Muted text on glass takes its AA value, and every text role passes AA even with ink or the brand fill solid behind it (`tests/depth.test.mjs`). Without `backdrop-filter`, or with reduced transparency, glass is the solid surface. Desktop side panels sit beside the content and stay solid.
 - **Scrim:** `.scrim` (`--scrim`) dims the page behind a sheet, panel, or dialog, so it recedes. It does not blur, so it never stacks a second blur under a glass panel. The strip beside a phone panel still closes it.
 
 ## Motion
 
-Tokens in `globals.css`, mirrored in `web/lib/motion.mjs` and the Tailwind `duration-*` and `ease-*` names:
-
 | Token | Value | For |
 | --- | --- | --- |
-| `--motion-quick` | 120ms | Small state changes, and every transition under reduced motion |
-| `--motion-base` | 240ms | Fades and hand-offs, such as the launch screen leaving |
-| `--motion-slow` | 320ms | Things that travel: sheets and panels |
-| `--ease-standard` | `cubic-bezier(0.32, 0.72, 0, 1)` | Movement (the curve sheets and panels already use) |
+| `--motion-quick` | 120ms | Presses, checks, color changes |
+| `--motion-base` | 240ms | Fades, reveals, ticks filling |
+| `--motion-slow` | 320ms | Sheets, panels, deck cards that travel; bars and fields growing |
+| `--ease-standard` | `cubic-bezier(0.32, 0.72, 0, 1)` | Anything that moves |
 | `--ease-fade` | `cubic-bezier(0.2, 0, 0, 1)` | Opacity |
 
-Under `prefers-reduced-motion`, nothing moves: fades get shorter and transforms are off. Motion animates only `transform` and `opacity`, and nothing blocks taps while it runs.
+Mirrored in `web/lib/motion.mjs` and the Tailwind `duration-*` and `ease-*` names. Move only transform and opacity, except bars and fields, which grow. With reduced motion on, nothing moves: state changes land at once.
+
+## Components
+
+Shared pieces in `web/components/`, ported from the design system. Their gauge math is in `web/lib/design-system.mjs` and their CSS (the notch, ticks, bars, tiles) in `globals.css`. A preview with fictional data is at `/more/design` on previews and local dev; production redirects it.
+
+- **`HeroCard`** `notch`, `label`, `value`, `caption`, `action`, children. One per screen. The notch is a `page`-colored block cut into the top-left with two radial-gradient joins; on another background pass `notchBg`. With no number, put a `headline` inside instead.
+- **`Ticks`** `parts` `{value, color}`, `count`, `height`, `label`. Parts always fill exactly `count` ticks and a part with a value keeps at least one. Brand for the part that matters, neutrals for the rest; one tick per item when counting seven or fewer. `label` is what a screen reader hears, so it says the numbers.
+- **`Legend`** under a three-part gauge: swatch, value, name.
+- **`StackBar`** `parts` `{name, value, color, hatch}`, `label`. Fixed order; `hatch` is money without a job yet.
+- **`ProgressBar`** `pct`, `color`, `label`. The bucket color; warn only when over.
+- **`FillTile`** `icon`, `name`, `value`, `sub`, `pct`, `color`, `over`, `onClick`. 2 by 2 on phones, a row of four on desktop; the whole tile is the button. `over` turns it warn with the alert icon.
+- **`ListRow`** `title`, `icon`, `color`, `ask`, `sub`, `value`, `valueClass`, `chevron`, `onClick`. The one row: icon, name, amount; 60px with a hairline between; one line under the name. `ask` outlines the icon for a guess to confirm.
+- **`Moment`** takes the hero's place once, for something that really happened (a week under in every bucket, a goal at half or full, a debt cleared, all sorted). No confetti, never two a day.
+- **`Money`** whole dollars with the raised sign.
+- **`Icon`** the 24px line set at 1.8 stroke with round ends; glyphs in `web/lib/icons.mjs`. Ticket, undo, expand, offline and alert were drawn to match. Add a glyph there rather than an emoji or a one-off SVG.
 
 ## Loading and transitions
 
@@ -66,8 +119,8 @@ Under `prefers-reduced-motion`, nothing moves: fades get shorter and transforms 
 
 ## Brand
 
-- **Mark:** the V1 Cut tile, a rounded square with a square notch, turned so the notch sits top-left, in the brand fill. **Wordmark:** "joehub" drawn as strokes with a rounded-square o, so it never waits for a font. Both are in `web/components/Brand.tsx`, with geometry in `web/lib/brand.mjs`. The wordmark replaces the "joehub" eyebrow in screen headers, in the muted color.
-- **Icons:** `node scripts/brand-icons.mjs` (in `web/`) draws the favicon, `app/icon.svg` (with a dark-mode fill), the 180px `app/apple-icon.png` that the iPhone home-screen shortcut shows, and the manifest's 192, 512, and maskable PNGs.
+- **Mark:** the square tile with its top-left quarter cut away (Joe, Dec 18: the same tile with a larger notch), always in the brand fill and never turned. **Wordmark:** "joehub" drawn as strokes with a rounded-square o, in `ink` (or muted in a header). Both are in `web/components/Brand.tsx`, with geometry in `web/lib/brand.mjs`.
+- **Icons:** `node scripts/brand-icons.mjs` (in `web/`) draws the favicon, `app/icon.svg` (with a dark-mode fill), the 180px `app/apple-icon.png` for the iPhone home screen, and the manifest's 192, 512 and maskable PNGs. The tile is nudged up-left by half its off-centre mass so it looks centred, and sits well inside the maskable safe zone.
 - **Not standalone:** the manifest uses `display: "browser"` and there is no Apple web-app meta tag. Standalone mode on iOS gives the home-screen app its own cookie jar and changes the Google sign-in redirect. Turning it on is a separate decision for Joe.
 
 ## Launch screen
@@ -76,13 +129,14 @@ The first frame of a cold load: the mark over the wordmark on the page color, wi
 
 ## Cohesion checklist
 
-Every screen PR, in light and dark, at 390 and 1280:
+Every screen PR, in light and dark, on a phone and at 1280:
 
-1. Colors come from the roles above: no hex values in screens, green only for gains, Tangerine never as text.
-2. At most one brand-filled action per view. Other filled buttons are ink.
-3. The header is the wordmark eyebrow, the title, and at most one text action in accent.
-4. The number that matters comes first, and rows follow the one-row pattern in `FINANCE_DESIGN.md`.
-5. Loading, empty, error-with-Retry, and offline states exist where they matter. Skeletons match the content's shape, and content arrives in one `.reveal`.
-6. Motion uses the tokens, moves only transform and opacity, and respects reduced motion. Depth comes from the four levels, not new shadows.
-7. Text passes AA and tap targets are at least 44px.
-8. No control looks real when it does nothing.
+1. One hero, one gauge and filled tiles at most: one number, one picture, one next move.
+2. Colors come from the roles: no hex values in screens, green only for money in, Tangerine never as text, data colors in palette order and never alone.
+3. One Tangerine action per view at most; on a screen with a tab bar the next move is ink.
+4. Numbers and titles at 600; the label is two or three words; one caption per block.
+5. Rows are `ListRow`; progress is `Ticks`, `ProgressBar` or `StackBar`, slanted, never pill-ended.
+6. Loading, empty, error (what is safe, then what to do) and offline states exist where they matter. Skeletons match the content's shape, and content arrives in one `.reveal`.
+7. Motion uses the tokens, moves only transform and opacity (bars and fields grow), and stops under reduced motion. Depth comes from the levels, not new shadows.
+8. Text passes AA, tap targets are at least 44px, rows 60px, focus is visible.
+9. No emoji, no control that looks real when it does nothing, and only fictional data in code.

@@ -1,5 +1,7 @@
 # Finance design direction
 
+> **Being replaced (Dec 18, 2026).** The FU redesign moves Finance to Joe's design system (`docs/DESIGN_SYSTEM.md`): a scoreboard, not a calm list. It brings back one hero number, one gauge, filled tiles, bucket colors in the new data palette and weight 600 for numbers, and turns the header and five tabs into one row of four names (Now, Plan, Activity, Wealth). Each FU screen PR replaces the calm rules below for that screen; until then, this page still describes the screens as they are.
+
 Written Nov 30, 2026. Finance already holds the right information. The problem is that each screen shows all of it at once. The reference is Muji: nothing decorative, everything on purpose, and so obvious in use that the calm is the surprise. This page sets the rules and says what changes on each screen. Overview is the first screen rebuilt to it. The rest follow one PR at a time.
 
 App-wide color roles, type, motion, and the cohesion checklist are in `docs/DESIGN_SYSTEM.md`; since v10, the brick red below is the warn role, a true red.
