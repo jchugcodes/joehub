@@ -20,6 +20,8 @@ export type DeckRow = {
   source?: string;
   excluded?: boolean;
   guess?: string | null;
+  /** Saved through the edit sheet this run: the card keeps its own bucket. */
+  own?: boolean;
   original: { amountCents: number; category: string | null } | null;
 };
 
@@ -113,6 +115,8 @@ export function SortDeck({
   const stamp = useRef<HTMLSpanElement | null>(null);
   const drag = useRef<{ id: number; x0: number; dx: number; samples: [number, number][]; frame: number } | null>(null);
   const settling = useRef(false);
+  // Mirrors `settling` for render: Undo waits while a card is still flying off.
+  const [flying, setFlying] = useState(false);
   const [dir, setDir] = useState(0);
 
   const shown = buckets.filter((item) => !item.hidden);
@@ -128,6 +132,7 @@ export function SortDeck({
   };
   const keepLabel = row && takesBucket(row) && bucket ? nameOf(bucket) : "Keep";
   const blocked = paused || busy || offline;
+  const undoOff = !canUndo || busy || offline || flying;
 
   async function keep(target: DeckRow) {
     return onKeep(target);
@@ -144,7 +149,7 @@ export function SortDeck({
       const key = event.key.toLowerCase();
       const undo = (key === "u" && !event.metaKey && !event.ctrlKey) || ((event.metaKey || event.ctrlKey) && key === "z");
       if (undo && !event.altKey) {
-        if (state.canUndo && !state.blocked) {
+        if (state.canUndo && !state.blocked && !settling.current) {
           event.preventDefault();
           state.onUndo();
         }
@@ -195,6 +200,7 @@ export function SortDeck({
     const el = card.current;
     if (!target || settling.current) return;
     settling.current = true;
+    setFlying(true);
     try {
       if (el) {
         const width = el.offsetWidth || 1;
@@ -218,6 +224,7 @@ export function SortDeck({
       else onLater(target);
     } finally {
       settling.current = false;
+      setFlying(false);
     }
   }
   function down(event: React.PointerEvent) {
@@ -291,8 +298,10 @@ export function SortDeck({
           type="button"
           aria-label="Undo"
           data-deck-action="undo"
-          onClick={onUndo}
-          disabled={!canUndo || busy || offline}
+          onClick={() => {
+            if (!settling.current) onUndo();
+          }}
+          disabled={undoOff}
           className="ds-focus grid h-11 w-11 shrink-0 place-items-center rounded-pill disabled:opacity-35"
         >
           <Icon name="undo" />

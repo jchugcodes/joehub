@@ -4,6 +4,8 @@
  * - Each card guesses a bucket: the one used last time for that same name (history by name: renames applied,
  *   spaces collapsed, case ignored). Rows Joe settled himself (reviewed, corrected or entered by hand) win over
  *   Ledger's own guesses; among them the newest day wins. With no history it is the row's own bucket, or none.
+ *   A row Joe already corrected (or saved through the edit sheet this run) guesses its own bucket: history never
+ *   overrides a bucket he chose.
  * - Right keeps: the card is marked reviewed with the bucket on it (a changed bucket is a Ledger correction, so it
  *   survives a Ledger refresh). Keeping a name teaches the rest of the deck: the next card with that name guesses it.
  * - Left is Later: nothing is saved, the card leaves this run and is back in the queue next time.
@@ -52,6 +54,10 @@ export function guessBuckets(history, queue, { allowed = null, today = "" } = {}
       out[row.id] = null;
       continue;
     }
+    if (row.corrected) {
+      out[row.id] = row.category || null;
+      continue;
+    }
     let pick = null;
     for (const other of best.get(nameKey(row.payee)) || []) {
       if (other.id === row.id) continue;
@@ -78,10 +84,14 @@ export function topCard(deck) {
   return deck && deck.order.length ? deck.rows[deck.order[0]] || null : null;
 }
 
-/** The bucket a card will be kept with: Joe's tap, then what this run learned for the name, then the guess. */
+/**
+ * The bucket a card will be kept with: Joe's tap, then a bucket he already chose for this row (a correction, or an
+ * edit-sheet save this run), then what this run learned for the name, then the guess.
+ */
 export function bucketFor(deck, row) {
   if (!row || !takesBucket(row)) return null;
   if (deck && Object.prototype.hasOwnProperty.call(deck.picks, row.id)) return deck.picks[row.id];
+  if (row.corrected || row.own) return row.category || null;
   const learned = deck ? deck.learned[nameKey(row.payee)] : undefined;
   if (learned) return learned;
   if (row.guess !== undefined) return row.guess || null;
@@ -100,21 +110,25 @@ function without(deck, id) {
 
 /**
  * Keep a card. `bucket` is what was saved (bucketFor at the time); `edited` says it went through the edit sheet.
- * The entry remembers the row as it was, so Undo can put it back.
+ * The entry remembers the row as it was, so Undo can put it back. After an edit-sheet save, pass the saved row as
+ * `row`: the edit stays when the keep is undone, so Undo puts back the edited row, guessing its own bucket.
  * @param {any} deck
  * @param {string} id
  * @param {number} [at]
- * @param {{ bucket?: string | null, edited?: boolean }} [options]
+ * @param {{ bucket?: string | null, edited?: boolean, row?: any }} [options]
  */
-export function keepCard(deck, id, at = 0, { bucket = undefined, edited = false } = {}) {
-  const row = deck && deck.rows[id];
-  if (!row || !deck.order.includes(id)) return deck;
+export function keepCard(deck, id, at = 0, { bucket = undefined, edited = false, row: saved = undefined } = {}) {
+  const before = deck && deck.rows[id];
+  if (!before || !deck.order.includes(id)) return deck;
+  const row = saved && saved.id === id ? { ...saved, guess: saved.category || null, own: true } : before;
   const kept = bucket === undefined ? bucketFor(deck, row) : bucket;
   const key = nameKey(row.payee);
   const learned = { ...deck.learned };
   if (takesBucket(row) && kept && key) learned[key] = kept;
   const entry = { kind: "keep", id, row, bucket: kept, edited, at, learnedBefore: Object.prototype.hasOwnProperty.call(deck.learned, key) ? deck.learned[key] : undefined };
-  return { ...deck, order: without(deck, id), learned, log: [...deck.log, entry] };
+  const picks = { ...deck.picks };
+  if (row !== before) delete picks[id];
+  return { ...deck, order: without(deck, id), rows: { ...deck.rows, [id]: row }, picks, learned, log: [...deck.log, entry] };
 }
 
 /** Later: nothing is saved; the card leaves this run and is back in the queue next time. */
@@ -129,18 +143,29 @@ export function lastEntry(deck) {
   return deck && deck.log.length ? deck.log[deck.log.length - 1] : null;
 }
 
-/** Take back the last action: the card goes back on top as it was. */
-export function undoLast(deck) {
-  const entry = lastEntry(deck);
-  if (!entry) return deck;
+/**
+ * Take back one action (the entry Undo sent its requests for): the card goes back on top as it was. An entry no
+ * longer in the log changes nothing.
+ */
+export function undoEntry(deck, entry) {
+  const index = deck && entry ? deck.log.indexOf(entry) : -1;
+  if (index < 0) return deck;
   const rows = { ...deck.rows, [entry.id]: entry.row };
-  const base = { ...deck, rows, order: [entry.id, ...without(deck, entry.id)], log: deck.log.slice(0, -1) };
+  const log = [...deck.log.slice(0, index), ...deck.log.slice(index + 1)];
+  const base = { ...deck, rows, order: [entry.id, ...without(deck, entry.id)], log };
   if (entry.kind === "later") return { ...base, later: deck.later.filter((id) => id !== entry.id) };
   const key = nameKey(entry.row.payee);
+  // A later keep of the same name taught the deck since; leave what it taught.
+  if (deck.log.slice(index + 1).some((other) => other.kind === "keep" && nameKey(other.row.payee) === key)) return base;
   const learned = { ...deck.learned };
   if (entry.learnedBefore === undefined) delete learned[key];
   else learned[key] = entry.learnedBefore;
   return { ...base, learned };
+}
+
+/** Take back the last action: the card goes back on top as it was. */
+export function undoLast(deck) {
+  return undoEntry(deck, lastEntry(deck));
 }
 
 /** What a keep saves: reviewed, plus the bucket when it changed. Amounts, dates and names are never sent. */

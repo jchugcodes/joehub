@@ -285,6 +285,27 @@ test("sort deck: guess, change the bucket, keep, Later, Undo, swipes, keys, the 
     assert.equal(await queued(send), 2);
     assert.equal(await shell(send), "transport|-2218|false|true");
 
+    // Keep one card, Close, then open Sort again: the kept card is gone and the count is right.
+    await pointerClick(send, evalPage, action("keep"));
+    await showsCard(send, "fin-payroll", 1);
+    await pointerClick(send, evalPage, "document.querySelector('[data-review] button[aria-label=Close]')");
+    await waitFor(send, "!location.search.includes('review=1') && document.querySelector('[data-txn-action=\"review\"]')?.innerText.trim() === 'Sort 1' ? 'yes' : ''", "closed, one left to sort");
+    await pressLabel(send, evalPage, "Sort 1");
+    await showsCard(send, "fin-payroll", 1);
+    assert.equal(await evalPage(send, "document.querySelector('[data-review-card=\"fin-shell\"]') ? 'back' : 'gone'"), "gone");
+    assert.equal(await evalPage(send, "document.querySelector('[data-deck-progress]').getAttribute('data-deck-progress')"), "0/1");
+    // Browser Back closes it the same way; Forward deals a fresh deck from the queue.
+    await evalPage(send, "history.back()");
+    await waitFor(send, "!location.search.includes('review=1') && !document.querySelector('[data-review]') ? 'yes' : ''", "back closes sort");
+    await evalPage(send, "history.forward()");
+    await showsCard(send, "fin-payroll", 1);
+    assert.equal(await evalPage(send, "document.querySelector('[data-deck-progress]').getAttribute('data-deck-progress')"), "0/1");
+    // Put fin-shell back in the queue for the rest of the run (the earlier Shopping tap was still on it).
+    assert.equal(await patch(send, "fin-shell", { category: "transport", reviewed: false }), 200);
+    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
+    await showsCard(send, "fin-shell", 2);
+    assert.equal(await shell(send), "transport|-2218|false|true");
+
     // Desktop: arrows, a number for a bucket, U and Ctrl+Z do the same.
     await fit(send, 1280, 800);
     await key(send, "ArrowRight");

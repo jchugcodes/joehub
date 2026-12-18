@@ -17,6 +17,7 @@ import {
   pickBucket,
   takesBucket,
   topCard,
+  undoEntry,
   undoLast,
   undoRequests,
 } from "../lib/sort-deck.mjs";
@@ -66,6 +67,52 @@ test("no history: the row's own bucket, or none; hidden buckets, future days and
   assert.equal(guesses.c, null);
   assert.equal(takesBucket({ type: "refund" }), true);
   assert.equal(takesBucket({ type: "transfer" }), false);
+});
+
+test("a row Joe already corrected guesses its own bucket, not history's", () => {
+  const history = [h("old", "Fuel Stop", "transport", "2026-11-15")];
+  const guesses = guessBuckets(history, [q("fixed", "Fuel Stop", "fun", { corrected: true }), q("fresh", "Fuel Stop", "shopping")]);
+  assert.equal(guesses.fixed, "fun", "Joe's correction stands");
+  assert.equal(guesses.fresh, "transport", "an uncorrected row still guesses from history");
+  // What this run learned for the name does not override it either; a tap still does.
+  let deck = createDeck([q("a", "Fuel Stop", "shopping", { guess: "transport" }), q("fixed", "Fuel Stop", "fun", { corrected: true, guess: "fun" })]);
+  deck = keepCard(deck, "a", 1, { bucket: "groceries" });
+  assert.equal(bucketFor(deck, deck.rows.fixed), "fun");
+  deck = pickBucket(deck, "fixed", "school");
+  assert.equal(bucketFor(deck, deck.rows.fixed), "school");
+});
+
+test("an edit-sheet keep stores the saved row; Undo puts back the edited row with its own bucket", () => {
+  const before = q("e", "Fuel Stop", "shopping", { guess: "transport" });
+  let deck = createDeck([before, q("n", "Next Place", null, { guess: null })], 0);
+  deck = pickBucket(deck, "e", "fun");
+  const saved = { ...before, payee: "Fuel Stop", category: "groceries", amountCents: -999, corrected: true, guess: undefined };
+  deck = keepCard(deck, "e", 5, { bucket: "groceries", edited: true, row: saved });
+  assert.equal(deck.rows.e.category, "groceries");
+  assert.equal(lastEntry(deck).row.amountCents, -999, "the log entry holds the saved row");
+  assert.deepEqual(undoRequests(lastEntry(deck)), [{ method: "PATCH", path: "/api/finance/transactions/e", body: { reviewed: false } }]);
+  deck = undoLast(deck);
+  assert.equal(topCard(deck).id, "e");
+  assert.equal(topCard(deck).amountCents, -999, "the edit stays on the card");
+  assert.equal(bucketFor(deck, topCard(deck)), "groceries", "the old tap and the stale guess are gone");
+  assert.deepEqual(keepPatch(topCard(deck), bucketFor(deck, topCard(deck))), { reviewed: true }, "keeping again sends no stale bucket");
+  // Even a plain edit (no correction) guesses its own bucket after Undo.
+  let plain = createDeck([q("p", "Fuel Stop", "shopping", { guess: "transport" })], 0);
+  plain = keepCard(plain, "p", 1, { bucket: "shopping", edited: true, row: { ...q("p", "Fuel Stop", "shopping"), note: "x" } });
+  plain = undoLast(plain);
+  assert.equal(bucketFor(plain, topCard(plain)), "shopping");
+});
+
+test("undoEntry takes back the entry it was given, not whatever is last", () => {
+  let deck = createDeck([q("1", "Alpha", "fun", { guess: "fun" }), q("2", "Beta", "fun", { guess: "fun" })], 0);
+  deck = keepCard(deck, "1", 1);
+  const first = lastEntry(deck);
+  deck = laterCard(deck, "2", 2);
+  deck = undoEntry(deck, first);
+  assert.deepEqual(deck.log.map((entry) => entry.id), ["2"], "the Later stays in the log");
+  assert.deepEqual(deck.later, ["2"]);
+  assert.equal(topCard(deck).id, "1");
+  assert.equal(undoEntry(deck, first), deck, "an entry already taken back changes nothing");
 });
 
 test("the review queue carries the guess from history by name", () => {
