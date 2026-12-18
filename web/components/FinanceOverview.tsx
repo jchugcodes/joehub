@@ -107,6 +107,10 @@ type Panel = "" | "flow" | "forecast" | "payoff" | "setaside";
 type BillsDue = { monthlyCents: number; count: number; note: string };
 type SetAsideRow = { availableCents: number; setAsideCents: number; stale: boolean; staleSince: string | null };
 
+function dayLabel(iso: string) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric" }).format(Date.parse(iso));
+}
+
 const NOTE_ALERT = { color: "var(--chart-negative)" };
 
 /** One Overview row: a label and its figure, one quiet line under it, and a way in. */
@@ -116,6 +120,7 @@ function Row({
   note,
   alert = false,
   valueAlert = false,
+  valueMuted = false,
   href,
   onOpen,
   open,
@@ -128,6 +133,8 @@ function Row({
   note?: ReactNode;
   alert?: boolean;
   valueAlert?: boolean;
+  /** The figure comes from older balances, so it reads quieter than a live one. */
+  valueMuted?: boolean;
   href?: string;
   onOpen?: () => void;
   open?: boolean;
@@ -143,7 +150,7 @@ function Row({
         <span className="flex items-baseline justify-between gap-3">
           <span className="min-w-0 truncate text-body text-ink">{label}</span>
           {value ? (
-            <span className={`shrink-0 text-body font-medium tabular-nums text-ink ${fade}`} style={valueAlert ? NOTE_ALERT : undefined}>
+            <span className={`shrink-0 text-body font-medium tabular-nums ${valueMuted ? "text-muted" : "text-ink"} ${fade}`} style={valueAlert ? NOTE_ALERT : undefined}>
               {value}
             </span>
           ) : null}
@@ -684,19 +691,22 @@ export function FinanceOverview() {
                   onOpen={() => setPanel("forecast")}
                   open={openPanel === "forecast"}
                 />
-                {/* FR: shown only once its figure is live. A stale figure (an older balance in cash) stays hidden rather than saying "Not live". */}
-                {setAside && !setAside.stale ? (
-                  <Row
-                    name="setaside"
-                    label="Available to spend"
-                    value={money(setAside.availableCents)}
-                    valueAlert={setAside.availableCents < 0}
-                    note={setAside.setAsideCents ? `Cash after ${money(setAside.setAsideCents)} set aside` : "Cash, nothing set aside"}
-                    late
-                    onOpen={() => setPanel("setaside")}
-                    open={openPanel === "setaside"}
-                  />
-                ) : null}
+                {/* FR: always reachable (it opens the set-aside panel). A figure from older balances is muted and says how old, in plain words. */}
+                <Row
+                  name="setaside"
+                  label="Available to spend"
+                  value={setAside ? money(setAside.availableCents) : undefined}
+                  valueAlert={Boolean(setAside && setAside.availableCents < 0)}
+                  valueMuted={Boolean(setAside?.stale)}
+                  note={
+                    setAside
+                      ? `${setAside.stale ? `From balances as of ${setAside.staleSince ? dayLabel(setAside.staleSince) : "an earlier day"} · ` : ""}${setAside.setAsideCents ? `Cash after ${money(setAside.setAsideCents)} set aside` : "Cash, nothing set aside"}`
+                      : "Cash minus what is set aside"
+                  }
+                  late
+                  onOpen={() => setPanel("setaside")}
+                  open={openPanel === "setaside"}
+                />
               </ul>
               </>
             )}
