@@ -818,6 +818,130 @@ html {
   }
 }
 
+/* SD2 Sort deck: one floating card at a time over a peeking second one. The band at the top takes the bucket's
+   data color; the bucket chips sit three across under it. The card follows the finger (SortDeck.tsx sets transform). */
+.ds-deck {
+  position: relative;
+  height: 262px;
+  margin: 8px 0 12px;
+}
+
+@media (min-width: 1024px) {
+  .ds-deck {
+    height: 330px;
+  }
+}
+
+.ds-dcard {
+  position: absolute;
+  inset: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: 20px 22px 22px;
+  border-radius: var(--radius-hero);
+  background: var(--surface);
+  box-shadow: var(--shadow-floating);
+  touch-action: pan-y;
+  user-select: none;
+  cursor: grab;
+}
+
+.ds-dcard[data-under] {
+  transform: translateY(14px) scale(0.95);
+  opacity: 0.75;
+  box-shadow: var(--shadow-raised);
+  cursor: default;
+}
+
+.ds-dcard > *:not(.ds-wash):not(.ds-topfield) {
+  position: relative;
+}
+
+.ds-topfield {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: -30px;
+  height: 52%;
+  background: color-mix(in srgb, var(--c) 24%, var(--surface));
+  transform: skewY(-8deg);
+  transform-origin: bottom left;
+  transition: background-color var(--motion-quick) var(--ease-fade);
+}
+
+.ds-topfield[data-none="true"] {
+  background: var(--well);
+}
+
+.ds-dcard .ds-big-ico {
+  color: color-mix(in srgb, var(--c) 78%, var(--ink));
+}
+
+.ds-wash {
+  position: absolute;
+  inset: 0;
+  background: var(--c);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ds-stamp {
+  position: absolute !important;
+  top: 22px;
+  right: 20px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ds-dock {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background: var(--well);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--motion-quick) var(--ease-fade), color var(--motion-quick) var(--ease-fade);
+}
+
+.ds-chip svg {
+  flex: none;
+  color: color-mix(in srgb, var(--c, var(--ink)) 78%, var(--ink));
+}
+
+.ds-chip[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.ds-chip[aria-pressed="true"] svg {
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-topfield,
+  .ds-chip {
+    transition: none;
+  }
+}
+
 /* The icon tile in a row: a wash of the data color, with the icon mixed toward ink so it reads. */
 .ds-ico {
   display: grid;

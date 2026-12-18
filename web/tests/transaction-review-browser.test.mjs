@@ -160,97 +160,28 @@ const api = (path) => `fetch(${JSON.stringify(path)}, { cache: 'no-store' }).the
 
 const count = "(document.querySelector('[data-review-count]')?.innerText.trim() || '')";
 const topCard = "(document.querySelector('[data-review-card]')?.getAttribute('data-review-card') || '')";
+const cardBucket = "(document.querySelector('[data-review-card]')?.getAttribute('data-deck-bucket') || '')";
+const deckState = "(document.querySelector('[data-review]')?.getAttribute('data-review') || '')";
 const queued = (send) => evalPage(send, `fetch('/api/finance/transactions?review=1', { cache: 'no-store' }).then((r) => r.json()).then((body) => body.count)`);
+const shell = (send) => evalPage(send, "fetch('/api/finance/transactions/fin-shell', { cache: 'no-store' }).then((r) => r.json()).then((b) => [b.category, b.amountCents, b.reviewed, b.corrected].join('|'))");
+const patch = (send, id, body) => evalPage(send, `fetch('/api/finance/transactions/${id}', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.status)`);
+const action = (name) => `document.querySelector('[data-deck-action=${name}]')`;
+const chip = (slug) => `document.querySelector('[data-deck-chip=${slug}]')`;
 
 async function key(send, name, extra = {}) {
-  const codes = { ArrowRight: 39, ArrowLeft: 37, u: 85, z: 90 };
+  const codes = { ArrowRight: 39, ArrowLeft: 37, u: 85, z: 90, 1: 49 };
   const single = name.length === 1;
-  const base = { key: name, code: single ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: codes[name], ...extra };
+  const digit = /^\d$/.test(name);
+  const base = { key: name, code: digit ? `Digit${name}` : single ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: codes[name], ...extra };
   await send("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(single && !extra.modifiers ? { text: name } : {}) });
   await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 
 async function showsCard(send, id, remaining) {
-  await waitFor(send, `${topCard} === ${JSON.stringify(id)} && ${count} === ${JSON.stringify(`${remaining} to review`)} && ${still} ? 'yes' : ''`, `card ${id} of ${remaining}`);
+  await waitFor(send, `${topCard} === ${JSON.stringify(id)} && ${count} === ${JSON.stringify(`${remaining} to sort`)} && ${still} ? 'yes' : ''`, `card ${id} of ${remaining}`);
 }
 
-test("review: looks good, undo, swipe, keys and Fix open the existing sheet; Cancel changes nothing", { timeout: 240000, skip }, async () => {
-  const cookie = await boot();
-  try {
-    const { send, ws } = await attach(cookie);
-    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await send("Page.navigate", { url: `${base()}/finance/transactions` });
-    await waitFor(send, "document.querySelector('[data-txn-action=\"review\"]')?.innerText.trim() === 'Review 2' ? 'yes' : ''", "review entry with a count");
-    await fit(send, 390, 844);
-    await pressLabel(send, evalPage, "Review 2");
-    await showsCard(send, "fin-shell", 2);
-    // A corrected row shows what Ledger had.
-    assert.match(String(await evalPage(send, "document.querySelector('[data-review-original]')?.innerText || ''")), /^Ledger had Shopping/);
-
-    // Looks good marks it reviewed, and that holds after a reload.
-    await pressLabel(send, evalPage, "Looks good");
-    await showsCard(send, "fin-payroll", 1);
-    assert.equal(await queued(send), 1);
-    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
-    await showsCard(send, "fin-payroll", 1);
-    assert.equal(await queued(send), 1);
-    // Put it back through the API, and reload.
-    assert.equal(await evalPage(send, "fetch('/api/finance/transactions/fin-shell', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reviewed: false }) }).then((r) => r.status)"), 200);
-    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
-    await showsCard(send, "fin-shell", 2);
-
-    // Looks good, then Undo restores it on top.
-    await pressLabel(send, evalPage, "Looks good");
-    await showsCard(send, "fin-payroll", 1);
-    await pressLabel(send, evalPage, "Undo");
-    await showsCard(send, "fin-shell", 2);
-    assert.equal(await queued(send), 2);
-
-    // A swipe right does the same as Looks good.
-    const at = JSON.parse(await evalPage(send, "(() => { const b = document.querySelector('[data-review-card]').getBoundingClientRect(); return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2 }); })()"));
-    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 });
-    for (const step of [40, 90, 140]) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + step, y: at.y, button: "left" });
-    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x + 140, y: at.y, button: "left", clickCount: 1 });
-    await showsCard(send, "fin-payroll", 1);
-    await pressLabel(send, evalPage, "Undo");
-    await showsCard(send, "fin-shell", 2);
-
-    // Fix opens the existing edit sheet on this row; Cancel changes nothing.
-    await pressLabel(send, evalPage, "Fix");
-    await waitFor(send, "document.getElementById('txn-payee')?.value === 'Shell (example)' ? 'yes' : ''", "edit form");
-    await waitFor(send, panelSettled(true), "edit sheet");
-    await pressLabel(send, evalPage, "Cancel");
-    await waitFor(send, `${closed}`, "sheet closed");
-    await showsCard(send, "fin-shell", 2);
-    assert.equal(await queued(send), 2);
-    assert.equal(await evalPage(send, "fetch('/api/finance/transactions/fin-shell').then((r) => r.json()).then((b) => b.category + '|' + b.amountCents)"), "transport|-2218");
-
-    // Desktop: the arrow keys, U and Ctrl+Z do the same, and the buttons are there too.
-    await fit(send, 1280, 800);
-    await key(send, "ArrowRight");
-    await showsCard(send, "fin-payroll", 1);
-    await key(send, "u");
-    await showsCard(send, "fin-shell", 2);
-    await key(send, "ArrowRight");
-    await showsCard(send, "fin-payroll", 1);
-    await key(send, "z", { modifiers: 2 });
-    await showsCard(send, "fin-shell", 2);
-    await key(send, "ArrowLeft");
-    await waitFor(send, "document.getElementById('txn-payee')?.value === 'Shell (example)' ? 'yes' : ''", "edit form by key");
-    await waitFor(send, panelSettled(true), "edit sheet by key");
-    await pressLabel(send, evalPage, "Cancel");
-    await waitFor(send, `${closed}`, "sheet closed by key");
-    assert.equal(await queued(send), 2);
-    ws.close();
-  } finally {
-    await shutdown();
-  }
-});
-
-const position = "(document.querySelector('[data-review-position]')?.innerText.trim() || '')";
-const status = "(document.querySelector('[data-review-status]')?.innerText.replace(/\\s+/g, ' ').trim() || '')";
 const cardBox = "(() => { const b = document.querySelector('[data-review-card]').getBoundingClientRect(); return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width }); })()";
-const hint = "(document.querySelector('[data-review-hint]') ? 'shown' : 'gone')";
 const cardAtRest = `(!document.querySelector('[data-review-card]').style.transform && ${still}) ? 'yes' : ''`;
 
 async function drag(send, from, steps, release = true) {
@@ -263,64 +194,128 @@ async function drag(send, from, steps, release = true) {
   if (release) await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: from.x + steps[steps.length - 1], y: from.y, button: "left", clickCount: 1 });
 }
 
-test("review: swipe tracks the finger, shows direction, confirms with Undo, and teaches itself once", { timeout: 240000, skip }, async () => {
+test("sort deck: guess, change the bucket, keep, Later, Undo, swipes, keys, the finish and the edit sheet", { timeout: 300000, skip }, async () => {
   const cookie = await boot();
   try {
     const { send, ws } = await attach(cookie);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await send("Page.navigate", { url: `${base()}/finance/transactions` });
+    await waitFor(send, "document.querySelector('[data-txn-action=\"review\"]')?.innerText.trim() === 'Sort 2' ? 'yes' : ''", "sort entry with a count");
+    await fit(send, 390, 844);
+    await pressLabel(send, evalPage, "Sort 2");
+    await showsCard(send, "fin-shell", 2);
+    // The card guesses the bucket used last time for the name, and a corrected row shows what Ledger had.
+    assert.equal(await evalPage(send, cardBucket), "transport");
+    assert.equal(await evalPage(send, `${chip("transport")}.getAttribute('aria-pressed')`), "true");
+    assert.match(String(await evalPage(send, `${action("keep")}.innerText`)), /Gas & Transport/);
+    assert.match(String(await evalPage(send, "document.querySelector('[data-review-original]')?.innerText || ''")), /Ledger had Shopping/);
+    await onScreen(send, action("keep"), "keep button");
+    await onScreen(send, action("later"), "later button");
+    await onScreen(send, action("undo"), "undo in the corner");
+    await fit(send, 390, 844);
+
+    // Tap a bucket, then keep: it saves the bucket and the reviewed mark, and both hold after a reload.
+    await pointerClick(send, evalPage, chip("shopping"));
+    await waitFor(send, `${cardBucket} === 'shopping' ? 'yes' : ''`, "picked shopping");
+    await pointerClick(send, evalPage, action("keep"));
+    await showsCard(send, "fin-payroll", 1);
+    assert.equal(await shell(send), "shopping|-2218|true|true");
+    assert.equal(await queued(send), 1);
+    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
+    await showsCard(send, "fin-payroll", 1);
+    // Income takes no bucket.
+    assert.equal(await evalPage(send, "document.querySelector('[data-deck-dock]') ? 'dock' : 'none'"), "none");
+    assert.equal(await patch(send, "fin-shell", { category: "transport", reviewed: false }), 200);
     await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
     await showsCard(send, "fin-shell", 2);
 
-    // First use: the hint, the buttons, "1 of 2", and a card peeking underneath.
-    assert.equal(await evalPage(send, "document.querySelector('[data-review-hint]')?.innerText.trim() || ''"), "Swipe right if it looks right, left to fix it.");
-    assert.equal(await evalPage(send, position), "1 of 2");
-    assert.equal(await evalPage(send, "document.querySelector('[data-review-peek]') ? 'yes' : ''"), "yes");
-    await onScreen(send, controlFinder("Looks good"), "Looks good button");
-    await onScreen(send, controlFinder("Fix"), "Fix button");
+    // Keep with a changed bucket, then Undo: the card is back on top and the bucket and mark are taken back.
+    await pointerClick(send, evalPage, chip("shopping"));
+    await pointerClick(send, evalPage, action("keep"));
+    await showsCard(send, "fin-payroll", 1);
+    await pressLabel(send, evalPage, "Undo");
+    await showsCard(send, "fin-shell", 2);
+    assert.equal(await shell(send), "transport|-2218|false|true");
+    assert.equal(await queued(send), 2);
 
-    // A short drag follows the finger, shows the direction, tilts a little, and springs back marking nothing.
+    // A short drag follows the finger, shows the stamp, and springs back keeping nothing.
     let at = JSON.parse(await evalPage(send, cardBox));
-    await drag(send, at, [10, 20, 30], false);
-    await waitFor(send, "document.querySelector('[data-review-card]').style.transform.includes('translate3d(30px') ? 'yes' : ''", "card follows the finger");
-    const tint = JSON.parse(await evalPage(send, "JSON.stringify({ good: Number(document.querySelector('[data-review-tint=good]').style.opacity), fix: Number(document.querySelector('[data-review-tint=fix]').style.opacity), transform: document.querySelector('[data-review-card]').style.transform })"));
-    assert.ok(tint.good > 0 && tint.good < 1 && tint.fix === 0, `right tint ${JSON.stringify(tint)}`);
-    const tilt = Number(/rotate\((-?[\d.]+)deg/.exec(tint.transform)?.[1]);
-    assert.ok(tilt > 0 && tilt <= 6, `tilt ${tilt}`);
-    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x + 30, y: at.y, button: "left", clickCount: 1 });
+    await drag(send, at, [10, 20, 40], false);
+    await waitFor(send, "document.querySelector('[data-review-card]').style.transform.includes('translate3d(40px') ? 'yes' : ''", "card follows the finger");
+    assert.equal(await evalPage(send, "document.querySelector('.ds-stamp').style.opacity"), "1");
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x + 40, y: at.y, button: "left", clickCount: 1 });
     await waitFor(send, cardAtRest, "spring back");
-    assert.equal(await evalPage(send, topCard), "fin-shell");
-    assert.equal(await evalPage(send, count), "2 to review");
-    assert.equal(await evalPage(send, status), "");
     assert.equal(await queued(send), 2);
 
-    // Dragging left shows Fix, not Looks good, and also springs back when short.
-    at = JSON.parse(await evalPage(send, cardBox));
-    await drag(send, at, [-10, -25], false);
-    await waitFor(send, "Number(document.querySelector('[data-review-tint=fix]').style.opacity) > 0 ? 'yes' : ''", "fix tint");
-    assert.equal(await evalPage(send, "document.querySelector('[data-review-tint=good]').style.opacity"), "0");
-    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x - 25, y: at.y, button: "left", clickCount: 1 });
-    await waitFor(send, cardAtRest, "spring back left");
-    assert.equal(await queued(send), 2);
-    assert.equal(await evalPage(send, hint), "shown");
-
-    // A drag past the threshold marks it reviewed and says so, with Undo; the hint is gone and the count moves on.
+    // Swipe right keeps (with the guess); Undo. Swipe left is Later: nothing saved; Undo.
     at = JSON.parse(await evalPage(send, cardBox));
     await drag(send, at, [40, 90, 150]);
     await showsCard(send, "fin-payroll", 1);
-    assert.match(String(await evalPage(send, status)), /^Marked reviewed: Shell \(example\) .*22\.18.*Undo$/);
-    assert.equal(await evalPage(send, position), "2 of 2");
-    assert.equal(await evalPage(send, hint), "gone");
     assert.equal(await queued(send), 1);
-
-    // The hint stays gone after a reload. Undo on the confirmation brings the card back.
-    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
+    await pressLabel(send, evalPage, "Undo");
+    await showsCard(send, "fin-shell", 2);
+    at = JSON.parse(await evalPage(send, cardBox));
+    await drag(send, at, [-40, -90, -150]);
     await showsCard(send, "fin-payroll", 1);
-    assert.equal(await evalPage(send, hint), "gone");
-    await pressLabel(send, evalPage, "Looks good");
-    await waitFor(send, `${status}.startsWith('Marked reviewed: ') ? 'yes' : ''`, "confirmation");
+    assert.equal(await queued(send), 2, "Later saves nothing");
+    await pressLabel(send, evalPage, "Undo");
+    await showsCard(send, "fin-shell", 2);
+
+    // Later, then keep the last: the finish counts it and says one was left for later.
+    await pointerClick(send, evalPage, action("later"));
+    await showsCard(send, "fin-payroll", 1);
+    await pointerClick(send, evalPage, action("keep"));
+    await waitFor(send, `${deckState} === 'done' ? 'yes' : ''`, "finish");
+    assert.match(String(await evalPage(send, "document.querySelector('[data-state=done]').innerText")), /1 sorted[\s\S]*Nice run\.[\s\S]*Done in \d+ seconds?, 1 left for later/);
+    assert.equal(await queued(send), 1, "the card left for later is still queued");
+    // Undo works from the finish too.
     await pressLabel(send, evalPage, "Undo");
     await showsCard(send, "fin-payroll", 1);
-    assert.equal(await evalPage(send, status), "");
+    await pressLabel(send, evalPage, "Undo");
+    await showsCard(send, "fin-shell", 2);
+    assert.equal(await queued(send), 2);
+
+    // The pencil opens the existing edit sheet on this row; Cancel changes nothing.
+    await pointerClick(send, evalPage, action("edit"));
+    await waitFor(send, "document.getElementById('txn-payee')?.value === 'Shell (example)' ? 'yes' : ''", "edit form");
+    await waitFor(send, panelSettled(true), "edit sheet");
+    await pressLabel(send, evalPage, "Cancel");
+    await waitFor(send, `${closed}`, "sheet closed");
+    await showsCard(send, "fin-shell", 2);
+    assert.equal(await queued(send), 2);
+    assert.equal(await shell(send), "transport|-2218|false|true");
+
+    // Desktop: arrows, a number for a bucket, U and Ctrl+Z do the same.
+    await fit(send, 1280, 800);
+    await key(send, "ArrowRight");
+    await showsCard(send, "fin-payroll", 1);
+    await key(send, "u");
+    await showsCard(send, "fin-shell", 2);
+    await key(send, "ArrowLeft");
+    await showsCard(send, "fin-payroll", 1);
+    await key(send, "z", { modifiers: 2 });
+    await showsCard(send, "fin-shell", 2);
+    const first = await evalPage(send, "document.querySelector('[data-deck-chip]').getAttribute('data-deck-chip')");
+    await key(send, "1");
+    await waitFor(send, `${cardBucket} === ${JSON.stringify(first)} ? 'yes' : ''`, "1 picks the first bucket");
+    await pointerClick(send, evalPage, chip("transport"));
+    await waitFor(send, `${cardBucket} === 'transport' ? 'yes' : ''`, "back to transport");
+
+    // All sorted: the Moment with the count and the time; Done leaves, and the queue is empty.
+    await key(send, "ArrowRight");
+    await showsCard(send, "fin-payroll", 1);
+    await key(send, "ArrowRight");
+    await waitFor(send, `${deckState} === 'done' ? 'yes' : ''`, "all sorted");
+    assert.match(String(await evalPage(send, "document.querySelector('[data-state=done]').innerText")), /2 sorted[\s\S]*All sorted\.[\s\S]*Done in \d+ seconds?/);
+    assert.equal(await queued(send), 0);
+    assert.equal(await shell(send), "transport|-2218|true|true");
+    await pressLabel(send, evalPage, "Done");
+    await waitFor(send, "!location.search.includes('review=1') && !document.querySelector('[data-txn-action=\"review\"]') ? 'yes' : ''", "deck closed, nothing left to sort");
+
+    // With nothing queued, the deck says so.
+    await send("Page.navigate", { url: `${base()}/finance/transactions?review=1` });
+    await waitFor(send, `${deckState} === 'empty' ? 'yes' : ''`, "empty state");
+    assert.match(String(await evalPage(send, "document.querySelector('[data-state=empty]').innerText")), /Nothing to sort/);
     ws.close();
   } finally {
     await shutdown();
