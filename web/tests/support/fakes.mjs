@@ -52,6 +52,16 @@ export async function startFakeUpstash() {
       else expires.delete(key);
       return "OK";
     }
+    if (op === "MSET") {
+      // All or nothing, as Redis does.
+      if (failSetsAt !== null && counts.set >= failSetsAt) throw new Error("injected set failure");
+      counts.set += 1;
+      for (let index = 1; index + 1 < args.length; index += 2) {
+        values.set(args[index], args[index + 1]);
+        expires.delete(args[index]);
+      }
+      return "OK";
+    }
     if (op === "ZADD") {
       const zset = zsets.get(key) || new Map();
       zset.set(String(args[3]), Number(args[2]));

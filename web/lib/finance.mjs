@@ -1107,6 +1107,9 @@ export function applyMonthlyBudgets(categories, budgets) {
   ));
 }
 
+/** The most a bucket budget or a goal's monthly amount can be in Edit plan, in cents. */
+export const PLAN_MAX_CENTS = 100_000_000_00;
+
 /**
  * FW: the goal monthly amounts Edit plan sends, as { slug: cents }. Every slug must be a goal that is here, and every
  * amount whole cents from $0 up. Leaving goals out changes none.
@@ -1118,7 +1121,7 @@ export function parsePlanGoals(input, goals) {
   const monthly = {};
   for (const [slug, raw] of Object.entries(input)) {
     if (!known.has(slug)) return { ok: false, field: `goal-${slug}`, detail: "That goal is not here." };
-    if (typeof raw !== "number" || !Number.isInteger(raw) || raw > 100_000_000_00) return { ok: false, field: `goal-${slug}`, detail: "Enter a monthly amount." };
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw > PLAN_MAX_CENTS) return { ok: false, field: `goal-${slug}`, detail: "Enter a monthly amount." };
     if (raw < 0) return { ok: false, field: `goal-${slug}`, detail: "Can’t be negative." };
     monthly[slug] = raw;
   }
@@ -1130,7 +1133,17 @@ export function parsePlanGoals(input, goals) {
  * applied, so a bad value changes nothing. Saving marks the budgets saved, as the Spending budget sheet does.
  */
 export function applyPlanSave(categories, goals, body) {
-  const source = body && typeof body === "object" ? body : {};
+  const source = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  // Unknown fields are refused by name only; their values are never echoed back.
+  const stray = Object.keys(source).filter((key) => key !== "budgets" && key !== "goals");
+  if (stray.length) return { status: 400, body: { detail: `Unknown field: ${stray.join(", ")}.`, field: stray[0] } };
+  if (source.budgets && typeof source.budgets === "object" && !Array.isArray(source.budgets)) {
+    const listed = new Set(pageCategories(categories).map((category) => category.slug));
+    const unknown = Object.keys(source.budgets).filter((slug) => !listed.has(slug));
+    if (unknown.length) return { status: 400, body: { detail: `Not a bucket: ${unknown.join(", ")}.`, field: unknown[0] } };
+    const big = Object.keys(source.budgets).find((slug) => typeof source.budgets[slug] === "number" && source.budgets[slug] > PLAN_MAX_CENTS);
+    if (big) return { status: 400, body: { detail: "Enter an amount.", field: big } };
+  }
   const budgets = parseMonthlyBudgets(source.budgets, categories);
   if (!budgets.ok) return { status: 400, body: { detail: budgets.detail, field: budgets.field } };
   const parsed = parsePlanGoals(source.goals, goals);

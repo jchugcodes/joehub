@@ -5,8 +5,9 @@
  *
  * The month's money splits into Bills, Goals and the Flexible buckets; whatever is left of income has no job yet (Open).
  * - Income is every recurring income payday that falls in this calendar month.
- * - Bills are every bill charge that falls in this month. A charge before today has autopaid; a bill Joe marked paid
- *   is paid through its due date.
+ * - Bills are every bill charge that falls in this month, from the day the bill was added and up to its last
+ *   installment. A charge before today has autopaid, except an unmarked one on the stored due date, which is overdue;
+ *   a bill Joe marked paid is paid through its due date.
  * - Goals are the monthly amounts of the goals that are not paused or inactive.
  * - Flexible is the sum of the bucket budgets. Spent is this month's spending, less bill payments (they are under
  *   Bills already) and excluded transactions, and never hidden buckets. Left = Flexible - Spent.
@@ -123,34 +124,65 @@ export function monthIncome(income, today) {
   return { cents: total, count };
 }
 
+/** The Detroit day a bill was added, or null when it has no usable createdAt (ms or an ISO string). */
+function createdDay(bill) {
+  const raw = bill && bill.createdAt;
+  const ms = typeof raw === "number" ? raw : typeof raw === "string" ? Date.parse(raw) : NaN;
+  return Number.isFinite(ms) ? detroitYmd(ms) : null;
+}
+
+/**
+ * The days a bill charges this month. Charges are found on both sides of the stored due date, then trimmed to what
+ * can really happen: none before the day the bill was added (when that is known), none after endsOn, and with
+ * endsAfter at most that many from the due date on.
+ */
+export function billChargesIn(bill, start, end) {
+  let dates = occurrencesIn(bill.dueDate, bill.recurrence, start, end);
+  const added = createdDay(bill);
+  if (added) dates = dates.filter((date) => date >= added);
+  if (dated(bill.endsOn)) dates = dates.filter((date) => date <= bill.endsOn);
+  if (Number.isInteger(bill.endsAfter) && bill.endsAfter > 0) {
+    // The due date is the first of the endsAfter payments left; any charge after the last one never happens.
+    const last = occurrencesIn(bill.dueDate, bill.recurrence, bill.dueDate, end)[bill.endsAfter - 1];
+    if (last) dates = dates.filter((date) => date <= last);
+  }
+  return dates;
+}
+
 /**
  * This month's bills, one row per bill: what it costs this month, the date of its next unpaid charge (or its last
- * one), and whether every charge this month is paid. A charge before today has autopaid. `toggle` says what a tap
- * does: "paid" marks a bill due later this month paid, "undo" takes a mark back, null when the date settles it.
+ * one), and whether it is paid. A charge before today has autopaid, except the one on the stored due date: the due
+ * date is the bill's next unpaid charge, so while it is unmarked and behind today it is overdue. A bill Joe marked
+ * paid is paid through its due date.
+ *
+ * When the due date is this month, the row follows that one charge (a weekly bill has several), so the check and the
+ * tap agree. `toggle` says what a tap does while that due date is today or later: "paid" marks it paid, "undo" takes
+ * the mark back. It is null once the date has passed (paid or overdue): the Bills page settles those.
  */
 export function monthBills(bills, today) {
   const month = monthOf(today);
   const rows = [];
   for (const bill of list(bills)) {
     if (!dated(bill.dueDate) || billDone(bill, today)) continue;
-    let dates = occurrencesIn(bill.dueDate, bill.recurrence, month.start, month.end);
-    if (dated(bill.endsOn)) dates = dates.filter((date) => date <= bill.endsOn);
+    const dates = billChargesIn(bill, month.start, month.end);
     if (!dates.length) continue;
     const each = Number.isInteger(bill.amountCents) ? Math.abs(bill.amountCents) : 0;
-    const paidOn = (date) => date < today || (bill.paid === true && date <= bill.dueDate);
+    const marked = bill.paid === true;
+    const paidOn = (date) => (date === bill.dueDate ? marked : date < today || (marked && date < bill.dueDate));
     const open = dates.filter((date) => !paidOn(date));
-    const inMonth = bill.dueDate >= month.start && bill.dueDate <= month.end;
+    const onDue = dates.includes(bill.dueDate);
+    const overdue = onDue && !marked && bill.dueDate < today;
     let toggle = null;
-    if (bill.paid === true && inMonth) toggle = "undo";
-    else if (bill.paid !== true && inMonth && bill.dueDate >= today && Number.isInteger(bill.amountCents)) toggle = "paid";
+    if (onDue && bill.dueDate >= today) toggle = marked ? "undo" : Number.isInteger(bill.amountCents) ? "paid" : null;
     rows.push({
       id: String(bill.id || ""),
       name: String(bill.name || "Bill"),
       amountCents: each,
       count: dates.length,
       totalCents: each * dates.length,
-      date: open.length ? open[0] : dates[dates.length - 1],
-      paid: open.length === 0,
+      date: overdue ? bill.dueDate : open.length ? open[0] : dates[dates.length - 1],
+      paid: onDue ? marked : open.length === 0,
+      overdue,
       toggle,
     });
   }

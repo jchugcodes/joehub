@@ -32,7 +32,7 @@ type Bucket = {
   weekSpentCents: number;
   avgCents: number | null;
 };
-type BillRow = { id: string; name: string; amountCents: number; count: number; totalCents: number; date: string; paid: boolean; toggle: "paid" | "undo" | null };
+type BillRow = { id: string; name: string; amountCents: number; count: number; totalCents: number; date: string; paid: boolean; overdue?: boolean; toggle: "paid" | "undo" | null };
 type Goal = { slug: string; name: string; monthlyCents: number; pct: number; color: string };
 type Recent = { id: string; payee: string; amountCents: number; date: string; type: string; category: string | null; bucket: string };
 type Plan = {
@@ -147,7 +147,7 @@ export function FinancePlan() {
     setBillBusy(row.id);
     setBillError("");
     try {
-      const response = await fetch(`/api/finance/bills/${encodeURIComponent(row.id)}`, {
+      const response = await fetch(withClock(`/api/finance/bills/${encodeURIComponent(row.id)}`), {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ paid: row.toggle === "paid" }),
@@ -400,7 +400,7 @@ function Bills({ plan, href, busy, error, onToggle }: { plan: Plan; href: string
       {rows.length ? (
         <div className="rounded-card bg-surface px-4 py-1 shadow-raised">
           {rows.map((row) => {
-            const label = row.toggle === "paid" ? `Mark ${row.name} paid` : row.toggle === "undo" ? `Mark ${row.name} not paid` : `${row.name}, ${row.paid ? "paid" : "due"} ${shortDay(row.date)}`;
+            const label = row.toggle === "paid" ? `Mark ${row.name} paid` : row.toggle === "undo" ? `Mark ${row.name} not paid` : `${row.name}, ${row.paid ? "paid" : row.overdue ? "overdue since" : "due"} ${shortDay(row.date)}`;
             return (
               <div key={row.id} className="flex min-h-row items-center gap-3 border-t border-line py-2 first:border-t-transparent" data-bill={row.id} data-paid={row.paid ? "true" : "false"}>
                 {row.toggle ? (
@@ -417,7 +417,13 @@ function Bills({ plan, href, busy, error, onToggle }: { plan: Plan; href: string
                   </span>
                 )}
                 <span className={`min-w-0 flex-1 truncate font-medium ${row.paid ? "text-muted line-through" : ""}`}>{row.name}</span>
-                <span className="shrink-0 text-meta text-muted">{shortDay(row.date)}</span>
+                {row.overdue ? (
+                  <span className="shrink-0 text-meta text-warn" data-overdue="true">
+                    Overdue
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-meta text-muted">{shortDay(row.date)}</span>
+                )}
                 <span className="shrink-0 font-medium tabular-nums">{dollars(row.totalCents)}</span>
               </div>
             );

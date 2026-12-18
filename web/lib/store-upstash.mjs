@@ -887,9 +887,16 @@ export function createUpstashStore({ url, token, fetchImpl = fetch, prefix = "jo
       if (result.status !== 200) return { status: result.status, body: result.body };
       const plan = await readJson(k("joehub:finance:plan"));
       const stored = { status: 200, body: result.body };
-      await command(["SET", k("joehub:finance:categories"), JSON.stringify(publicCategories(result.categories))]);
-      await command(["SET", k("joehub:finance:goals"), JSON.stringify(result.goals)]);
-      await command(["SET", k("joehub:finance:plan"), JSON.stringify({ ...(plan || {}), cents: state.planCents, budgetsSaved: true })]);
+      // One MSET, so budgets, goal amounts and the saved flag land together or not at all.
+      await command([
+        "MSET",
+        k("joehub:finance:categories"),
+        JSON.stringify(publicCategories(result.categories)),
+        k("joehub:finance:goals"),
+        JSON.stringify(result.goals),
+        k("joehub:finance:plan"),
+        JSON.stringify({ ...(plan || {}), cents: state.planCents, budgetsSaved: true }),
+      ]);
       if (idemKey) await command(["SET", k(`joehub:finance:plan:idem:${idemKey}`), JSON.stringify(stored), "EX", "86400"]);
       return stored;
     },

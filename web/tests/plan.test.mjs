@@ -152,12 +152,71 @@ test("bills: a charge before today has autopaid, a marked bill is paid, and only
   assert.deepEqual([by.b1.paid, by.b1.toggle, by.b1.date], [true, null, "2026-12-01"]);
   assert.deepEqual([by.b2.paid, by.b2.toggle], [false, "paid"]);
   assert.deepEqual([by.b3.paid, by.b3.toggle], [true, "undo"]);
-  assert.deepEqual([by.b4.count, by.b4.totalCents, by.b4.paid, by.b4.date], [4, 4_000, false, "2026-12-18"]);
+  // The stored due date is the next unpaid charge: unmarked and behind today, it is overdue.
+  assert.deepEqual([by.b4.count, by.b4.totalCents, by.b4.paid, by.b4.overdue, by.b4.date], [4, 4_000, false, true, "2026-12-04"]);
   assert.equal(by.b5, undefined);
   assert.equal(view.totalCents, 100_000 + 5_000 + 3_000 + 4_000);
   assert.equal(view.paidCount, 2);
   // Unpaid rows first.
   assert.equal(view.rows[0].paid, false);
+});
+
+test("bills: a weekly bill follows its due-date charge, undo only while that date is ahead, and an unmarked past due date is overdue", () => {
+  const view = monthBills(
+    [
+      { id: "w1", name: "Sample weekly", amountCents: 1_500, dueDate: "2026-12-23", recurrence: "weekly", paid: true },
+      { id: "m1", name: "Sample paid monthly", amountCents: 4_000, dueDate: "2026-12-16", recurrence: "monthly", paid: true },
+      { id: "m2", name: "Sample late monthly", amountCents: 6_000, dueDate: "2026-12-16", recurrence: "monthly" },
+    ],
+    "2026-12-18",
+  );
+  const by = Object.fromEntries(view.rows.map((row) => [row.id, row]));
+  // Charges Dec 2, 9, 16, 23, 30. The row is the Dec 23 charge, which is marked paid, so the tap takes it back.
+  assert.deepEqual([by.w1.count, by.w1.totalCents, by.w1.paid, by.w1.overdue, by.w1.toggle], [5, 7_500, true, false, "undo"]);
+  // Paid and already past: the date settles it, so there is nothing to undo.
+  assert.deepEqual([by.m1.paid, by.m1.overdue, by.m1.toggle], [true, false, null]);
+  // Unmarked and past: overdue, not paid, and no tap.
+  assert.deepEqual([by.m2.paid, by.m2.overdue, by.m2.date, by.m2.toggle], [false, true, "2026-12-16", null]);
+  assert.equal(view.paidCount, 2);
+});
+
+test("bills: no charge before the bill was added, and an installment stops after its last payment", () => {
+  const added = Date.parse("2026-12-10T15:00:00Z");
+  const view = monthBills(
+    [
+      { id: "n1", name: "Sample new monthly", amountCents: 2_000, dueDate: "2027-01-05", recurrence: "monthly", createdAt: added },
+      { id: "i1", name: "Sample installment", amountCents: 2_500, dueDate: "2026-12-02", recurrence: "weekly", endsAfter: 1 },
+      { id: "w2", name: "Sample new weekly", amountCents: 1_000, dueDate: "2026-12-21", recurrence: "weekly", createdAt: new Date(added).toISOString() },
+      { id: "o1", name: "Sample old monthly", amountCents: 3_000, dueDate: "2027-01-05", recurrence: "monthly" },
+    ],
+    "2026-12-18",
+  );
+  const by = Object.fromEntries(view.rows.map((row) => [row.id, row]));
+  // First due in January and added after Dec 5: nothing in December.
+  assert.equal(by.n1, undefined);
+  assert.deepEqual([by.i1.count, by.i1.totalCents], [1, 2_500]);
+  // Added Dec 10 (Detroit): the Dec 7 charge never happened; Dec 14, 21 and 28 count.
+  assert.deepEqual([by.w2.count, by.w2.totalCents], [3, 3_000]);
+  // With no createdAt the earlier charge still counts, as before.
+  assert.equal(by.o1.count, 1);
+  assert.equal(view.totalCents, 2_500 + 3_000 + 3_000);
+});
+
+test("saving the plan refuses unknown fields and buckets by name, never echoing values, and caps budgets", () => {
+  const budgets = Object.fromEntries(BUDGET_SLUGS.map((slug) => [slug, 0]));
+  const stray = applyPlanSave(CATS, [], { budgets, goals: {}, secret: "sample-value-123" });
+  assert.equal(stray.status, 400);
+  assert.equal(stray.body.field, "secret");
+  assert.ok(!JSON.stringify(stray.body).includes("sample-value-123"));
+  const bucket = applyPlanSave(CATS, [], { budgets: { ...budgets, "no-such-bucket": 4_242_424 } });
+  assert.equal(bucket.status, 400);
+  assert.equal(bucket.body.field, "no-such-bucket");
+  assert.ok(!JSON.stringify(bucket.body).includes("4242424"));
+  const big = applyPlanSave(CATS, [], { budgets: { ...budgets, groceries: 100_000_000_01 } });
+  assert.equal(big.status, 400);
+  assert.equal(big.body.field, "groceries");
+  assert.equal(applyPlanSave(CATS, [], { budgets: { ...budgets, groceries: 100_000_000_00 } }).status, 200);
+  assert.equal(applyPlanSave(CATS, [], { budgets }).status, 200);
 });
 
 test("flexible spend leaves out bill payments, excluded rows and hidden buckets; unknown buckets are no bucket", () => {
