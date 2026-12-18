@@ -156,7 +156,8 @@ test("the Overview headline swipes, remembers its card, and scrubs without swipi
     assert.equal(await evalPage(send, "document.querySelector('[data-carousel=\"headline\"]').closest('[aria-roledescription=\"carousel\"]') ? 'yes' : 'no'"), "yes");
     assert.equal(await evalPage(send, `${CARD("cash")}.getAttribute('aria-label')`), "Cash, 2 of 5");
 
-    // A swipe on the number moves one card.
+    // A swipe on the number moves one card. Measure only once the check-in above it has its rows (FQ), so it can't shift.
+    await waitFor(send, "document.querySelector('[data-skeleton-checkin]') ? '' : 'yes'", "check-in settled");
     const numberY = Number(await evalPage(send, `(() => { const box = ${CARD("netWorth")}.querySelector('[data-value]').getBoundingClientRect(); return box.top + box.height / 2; })()`));
     await touch(send, "touchStart", 320, numberY);
     for (const x of [280, 220, 160, 100, 60]) await touch(send, "touchMove", x, numberY);

@@ -48,10 +48,55 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** Overview's calm layout: the net worth headline, then the five rows (label and figure, one muted line, chevron). */
+/** FQ: the check-in's to-do rows (icon tile, title and why line, action) while their reads land. */
+export function CheckinItemsSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <ul aria-hidden="true" data-skeleton-checkin={rows}>
+      {Array.from({ length: rows }, (_, index) => (
+        <li key={index} className={`flex min-h-[56px] items-center gap-3 py-2.5 ${index ? "border-t border-line" : ""}`}>
+          <Block height={36} width={36} radius={12} className="shrink-0" />
+          <span className="min-w-0 flex-1">
+            <Line size="body">
+              <TextLine height={13} width="55%" />
+            </Line>
+            <Line size="meta" className="mt-0.5">
+              <TextLine height={10} width="70%" />
+            </Line>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** FQ: the check-in card: heading, the month sentence, the pace bar, then its rows. */
+function CheckinSkeleton() {
+  return (
+    <Card className="mt-4 px-4 pb-2 pt-4">
+      <div data-skeleton-card="checkin">
+        <Line size="meta">
+          <TextLine height={12} width={110} />
+        </Line>
+        <Line size="body" className="mt-1.5">
+          <TextLine height={13} width="90%" />
+        </Line>
+        <Line size="body">
+          <TextLine height={13} width="60%" />
+        </Line>
+        <Block height={6} radius={3} className="mt-3 block" />
+        <div className="mt-3 border-t border-line">
+          <CheckinItemsSkeleton />
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Overview's calm layout: the check-in, the headline card, then the rows (label and figure, one muted line, chevron). */
 export function OverviewSkeleton() {
   return (
     <div data-skeleton="overview" aria-busy="true" className="px-5 pb-10 lg:max-w-[600px]">
+      <CheckinSkeleton />
       {/* One headline card: label, number, change line, chart, then the dots and the period pills. */}
       <div className="pt-5" data-skeleton-card="headline">
         <Line size="meta">

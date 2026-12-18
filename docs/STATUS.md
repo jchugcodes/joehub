@@ -16,6 +16,7 @@ Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots 
 1. v1 release: skipped for now (Joe, Dec 16); versions stay v0.N.
 2. Proposed, needs Joe's OK because it removes code: S14, retire Upstash for area data. Make `sqlite` the only area store, drop the area paths in `store-upstash.mjs` and the per-area flags, and keep Upstash only for sessions and rate limits (or move those too). Until then an unset flag silently reads the stale Upstash copy.
 3. Feature batches: leftovers from shipped stories (Dec 16-17: caps for new buckets #152, tab memory #154, Journal edit/delete #155 and go-live). Home (navigation hub vs today's tasks and open loops) still has no spec; Joe may want to write it.
+4. Guided Finance (Dec 17, from Joe: Finance is still not fun or intuitive). Order OK'd by Joe: FQ Finance check-in on Overview (PR #156), then FR plain-language verdicts on every screen, then FS color, icons and small wins, then FT "What is this?" explainers. One PR each, previewed on Joe's phone before merge.
 
 Dec 16 (Joe): FP Overview overhaul (taller dated chart colored by direction, pills only for periods that differ, spent and income this month vs last, rows grouped This month and Ahead) merged in #153.
 
