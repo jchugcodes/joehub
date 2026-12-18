@@ -2,9 +2,10 @@ import { loadFixtures } from "./fixtures.mjs";
 import { exportRange, transactionsCsv } from "./csv-export.mjs";
 import { accountInRollup, detroitYmd, isLiabilityType } from "./finance.mjs";
 import { StoreError } from "./store-upstash.mjs";
-import { forecastCashflow } from "./forecast.mjs";
+import { buyLine } from "./can-buy.mjs";
 import { setAsideSnapshot } from "./set-asides.mjs";
 import { nowSnapshot } from "./now.mjs";
+import { wealthSnapshot } from "./wealth.mjs";
 import { planSnapshot } from "./plan.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
 import { investmentsVisible } from "./investments-flag.mjs";
@@ -416,6 +417,16 @@ async function overviewNow(store, at, caps) {
   return nowSnapshot({ accounts: accounts.accounts, bills: bills.bills, income: income.income, setAsideCents, caps, reviewCount: count, now: at });
 }
 
+/**
+ * FY: what Wealth needs beyond the overview, carried on the same answer (`?wealth=1`, asked with `range=All` so the
+ * net worth card holds the whole history): accounts with their debt terms and groups, and the goals (lib/wealth.mjs).
+ */
+async function overviewWealth(store, at, metrics) {
+  const [accounts, goals] = await Promise.all([store.financeAccounts(at), store.financeGoals()]);
+  const card = metrics && Array.isArray(metrics.cards) ? metrics.cards.find((item) => item.key === "netWorth") : null;
+  return wealthSnapshot({ accounts: accounts.accounts, groups: accounts.accountGroups, goals, card, today: detroitYmd(at) });
+}
+
 export async function handleFinanceOverview(headers, env, store, limiter, now, ip, url = "") {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;
@@ -425,10 +436,15 @@ export async function handleFinanceOverview(headers, env, store, limiter, now, i
     const query = financeWhen(now, url);
     // The daily balance snapshot is dated by the real clock, never by an asOf.
     const result = await store.financeOverview(query.now, query.week, query.range, now);
-    const wantsNow = url ? new URL(url).searchParams.get("now") === "1" : false;
+    const params = url ? new URL(url).searchParams : new URLSearchParams();
+    const wantsNow = params.get("now") === "1";
     if (wantsNow && result && result.status === 200 && result.body) {
       if (typeof store.financeAccounts !== "function" || typeof store.financeBills !== "function") return { status: 503, body: { detail: "unavailable" } };
       return { ...result, body: { ...result.body, now: await overviewNow(store, query.now, result.body.caps) } };
+    }
+    if (params.get("wealth") === "1" && result && result.status === 200 && result.body) {
+      if (typeof store.financeAccounts !== "function" || typeof store.financeGoals !== "function") return { status: 503, body: { detail: "unavailable" } };
+      return { ...result, body: { ...result.body, wealth: await overviewWealth(store, query.now, result.body.metrics) } };
     }
     return result;
   } catch (error) {
@@ -683,7 +699,10 @@ export async function handleFinanceBills(headers, env, store, limiter, now, ip, 
   }
 }
 
-/** FG: read-only cashflow forecast from the accounts and bills already stored. Nothing is written by this route. */
+/**
+ * FG: read-only cashflow forecast from the accounts and bills already stored. Nothing is written by this route.
+ * FY: it runs on checking and wallet only and carries the set-aside total and each day's low, for "Can I buy it?".
+ */
 export async function handleFinanceForecast(headers, env, store, limiter, now, ip, url = "") {
   const gate = await requireTasks(headers, env, store, limiter, now, ip);
   if (gate.blocked) return gate.blocked;
@@ -691,12 +710,15 @@ export async function handleFinanceForecast(headers, env, store, limiter, now, i
   try {
     if (!store || typeof store.financeAccounts !== "function" || typeof store.financeBills !== "function") return { status: 503, body: { detail: "unavailable" } };
     const at = financeWhen(now, url).now;
-    const [accounts, bills, income] = await Promise.all([
+    const [accounts, bills, income, rows] = await Promise.all([
       store.financeAccounts(at),
       store.financeBills(at),
       typeof store.financeIncome === "function" ? store.financeIncome(at) : { income: [] },
+      typeof store.financeSetAsideRows === "function" ? store.financeSetAsideRows() : { setAsides: [], income: [] },
     ]);
-    return { status: 200, body: forecastCashflow(accounts.accounts, bills.bills, at, undefined, income.income) };
+    // FY: the same cash as Safe to spend (checking and wallet, savings out), with the set-asides kept whole.
+    const setAsideCents = setAsideSnapshot(rows.setAsides, rows.income, accounts.accounts, at).totals.setAsideCents;
+    return { status: 200, body: buyLine({ accounts: accounts.accounts, bills: bills.bills, income: income.income, setAsideCents, now: at }) };
   } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }

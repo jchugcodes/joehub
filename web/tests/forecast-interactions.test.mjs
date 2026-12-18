@@ -101,8 +101,7 @@ function money(cents) {
   return `${cents < 0 ? "−" : ""}$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${frac ? `.${frac}` : ""}`;
 }
 
-// FG: Overview's quiet "Next 30 days" row opens a side panel with the projected balance, the lowest point,
-// the upcoming bills and anything not counted. Pinned to Nov 20, 2026; the seeded checking balance dates from
+// FG, FY: the hero's arrow on Now opens "Can I buy it?" with the line, the upcoming bills and anything not counted. Pinned to Nov 20, 2026; the seeded checking balance dates from
 // Nov 8, so the panel must say it is not live.
 test("forecast: the hero's arrow on Now opens a panel that matches the API, flags the stale balance, and closes", { skip, timeout: 240000 }, async () => {
   const cookie = await boot();
@@ -146,8 +145,12 @@ test("forecast: the hero's arrow on Now opens a panel that matches the API, flag
       await waitFor(send, settled, `panel ${width}`);
       await waitFor(send, "document.querySelector('[data-forecast=\"ready\"]') ? 'yes' : ''", `forecast ${width}`);
       const text = String(await evalPage(send, "document.querySelector(\"[data-overlay='panel']\").innerText"));
-      assert.equal(await evalPage(send, "document.querySelector('[data-forecast-end]').innerText"), money(api.endCents));
-      assert.ok(text.includes("Lowest point") && text.includes(money(api.lowest.balanceCents)), text);
+      // FY: "Can I buy it?" on checking and wallet, with an answer for the starting price and the line's low.
+      assert.ok(text.includes("Can I buy it?"), text);
+      assert.equal(api.points.length, 31);
+      assert.ok(["today", "wait", "never"].includes(String(await evalPage(send, "document.querySelector('[data-forecast]').dataset.answer"))));
+      assert.match(String(await evalPage(send, "document.querySelector('[data-buy-answer]').innerText")), /^(Yes, today\.|Wait until .+\.|Not within 30 days\.)$/);
+      assert.equal(Number(await evalPage(send, "document.querySelector('[data-forecast]').dataset.end")), api.endCents);
       assert.ok(text.includes("Not live"), "a stale balance is never shown as live");
       assert.equal(await evalPage(send, "document.querySelectorAll('[data-forecast-event]').length"), Math.min(8, api.events.length));
       assert.ok(text.includes(api.events[0].name));

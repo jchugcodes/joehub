@@ -177,7 +177,7 @@ test("income: add a paycheck in the forecast panel, it is counted and persists, 
     const before = JSON.parse(await evalPage(send, API));
     assert.equal(before.events.some((event) => event.kind === "income"), false);
     assert.ok(await evalPage(send, "document.querySelector('[data-income-none]') ? 'yes' : ''"), "empty income state");
-    assert.ok(String(await evalPage(send, "document.querySelector(\"[data-overlay='panel']\").innerText")).includes("recurring income you entered"));
+    assert.ok(String(await evalPage(send, "document.querySelector(\"[data-overlay='panel']\").innerText")).includes("bills and paydays only"));
 
     await pressLabel(send, evalPage, "Add income");
     await waitFor(send, `${sheetReady} && document.querySelector('[data-autofocus]') === document.activeElement ? 'yes' : ''`, "add sheet");
@@ -195,16 +195,16 @@ test("income: add a paycheck in the forecast panel, it is counted and persists, 
     // Biweekly from Nov 27 inside Nov 20 to Dec 20: Nov 27 and Dec 11.
     assert.deepEqual(after.events.filter((event) => event.kind === "income").map((event) => [event.date, event.amountCents]), [["2026-11-27", 150_000], ["2026-12-11", 150_000]]);
     assert.equal(after.endCents, before.endCents + 300_000);
-    assert.equal(await evalPage(send, "document.querySelector('[data-forecast-end]').innerText"), money(after.endCents));
+    assert.equal(await evalPage(send, "document.querySelector('[data-forecast]').dataset.end"), String(after.endCents));
     // The list shows the first eight events, so only the Nov 27 payday is on it; the Dec 11 one is in the total.
     assert.equal(await evalPage(send, "document.querySelectorAll('[data-forecast-event][data-kind=\"income\"]').length"), 1);
     const text = String(await evalPage(send, "document.querySelector(\"[data-overlay='panel']\").innerText"));
-    assert.ok(text.includes("Income ·") && text.includes("+$1,500"), text);
+    assert.ok(text.includes("Paycheck (example)") && text.includes("+$1,500"), text);
     assert.equal(await evalPage(send, fits), "fit");
 
     await openForecast("reloaded");
     assert.equal(await evalPage(send, "document.querySelectorAll('[data-income-row]').length"), 1, "the paycheck survives a reload");
-    assert.equal(await evalPage(send, "document.querySelector('[data-forecast-end]').innerText"), money(after.endCents));
+    assert.equal(await evalPage(send, "document.querySelector('[data-forecast]').dataset.end"), String(after.endCents));
 
     await pointerClick(send, evalPage, "document.querySelector('[data-income-row]')");
     await waitFor(send, `${sheetReady} && document.body.innerText.includes('Edit income') ? 'yes' : ''`, "edit sheet");

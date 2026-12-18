@@ -1248,6 +1248,35 @@ export function capsForWeek(txns, start, caps = defaultCaps(), categories = CATE
 
 const YTD_Y = [116, 102.8, 109.4, 89.6, 94.9, 79.1, 76.5, 84.4, 64.6, 56.7, 62, 42.2, 34.3, 39.6, 23.8, 18.5, 4];
 
+/**
+ * A fictional daily balance history for the in-memory store (JOEHUB_SEED_HISTORY=1): the 120 days before the clock's
+ * day, rising about $24 a day toward today's figures with a gentle wobble. Never written to a real store.
+ */
+export function seedBalanceHistory(accounts, clock) {
+  const counted = (Array.isArray(accounts) ? accounts : []).filter(accountInRollup);
+  if (!counted.length) return [];
+  let cashCents = 0;
+  let debtCents = 0;
+  let assetsCents = 0;
+  for (const account of counted) {
+    const cents = Number(account.balanceCents) || 0;
+    if (LIABILITY_TYPES.has(account.type)) debtCents += cents;
+    else {
+      assetsCents += cents;
+      if (accountGroup(account.type) === "Banking") cashCents += cents;
+    }
+  }
+  const today = detroitYmd(clock);
+  const rows = [];
+  for (let back = 120; back >= 1; back -= 1) {
+    const wobble = Math.round(Math.sin(back / 6) * 6_000);
+    const debt = debtCents + back * 1_600;
+    const assets = assetsCents - back * 800 + wobble;
+    rows.push({ date: addDays(today, -back), netWorthCents: assets - debt, cashCents: cashCents + wobble, debtCents: debt });
+  }
+  return rows;
+}
+
 /** The retired +$18,472.36 curve. A stored copy of this shape is still not history. */
 function legacyYtdPoints() {
   const start = NET_WORTH_CENTS - YTD_DELTA_CENTS;
@@ -2819,10 +2848,16 @@ export function installMemoryFinance(store, txns = SEED_TRANSACTIONS) {
   });
   // The daily balance snapshot (FM). In memory it lasts as long as the process, like everything else here.
   let balanceHistory = [];
+  let historySeeded = process.env.JOEHUB_SEED_HISTORY !== "1";
   store.financeOverview = (now, week, range, clock = Date.now()) => {
     const shared = context();
     const result = overview(rows, now, week, range, caps, shared);
     if (result.status !== 200) return result;
+    // Dev and browser tests only (JOEHUB_SEED_HISTORY=1): 120 fictional days of history behind today's figures.
+    if (!historySeeded) {
+      historySeeded = true;
+      balanceHistory = seedBalanceHistory(grouped().accounts, clock);
+    }
     const plan = planDailyBalance(balanceHistory, grouped().accounts, clock);
     if (plan.write) balanceHistory = plan.history;
     result.body.metrics = headlineMetrics({
