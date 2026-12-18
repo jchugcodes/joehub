@@ -166,3 +166,13 @@ test("the forecast route runs on checking and wallet and carries the set-asides"
   assert.equal(result.body.points.length, 31);
   assert.ok(Number.isInteger(result.body.setAsideCents));
 });
+
+test("already under the set-asides today: the gap counts toward the shortfall", () => {
+  // $100 cash, $150 set aside, payday tomorrow. Buying $20 today is $70 short, not $20.
+  const result = line({ cash: 10_000, setAsideCents: 15_000, income: [pay("2026-12-19", 100_000)] });
+  assert.equal(roomToday(result), 0);
+  const answer = buyAnswer(result, 2_000);
+  assert.equal(answer.answer, "wait");
+  assert.equal(answer.date, "2026-12-19");
+  assert.equal(answer.shortCents, 7_000);
+});

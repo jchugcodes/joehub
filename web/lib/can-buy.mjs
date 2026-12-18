@@ -94,7 +94,9 @@ export function buyAnswer(line, priceCents) {
   lows.forEach((value, at) => {
     if (value < lows[low]) low = at;
   });
-  const room = roomToday(line);
+  // Unclamped: if today is already under the set-asides, that gap counts toward the shortfall too.
+  const tightest = points.length ? Math.min(points[0].endCents, ...points.slice(1).map((point) => point.lowCents)) : 0;
+  const room = tightest - floor;
   let spareCents = 0;
   if (day >= 0) {
     const after = points.slice(day).map((point, at) => (at === 0 ? point.endCents : point.lowCents));

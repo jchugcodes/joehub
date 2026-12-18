@@ -70,10 +70,15 @@ function dayName(ymd: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(Date.UTC(year, month - 1, date));
 }
 
-/** Whole dollars, rounded down so a figure never promises more than there is. */
+/** Whole dollars, rounded toward less money (down when positive, more negative when below zero), so a figure never promises more than there is. */
 function dollars(cents: number) {
-  const whole = Math.floor(Math.abs(cents) / 100);
+  const whole = cents < 0 ? Math.ceil(Math.abs(cents) / 100) : Math.floor(cents / 100);
   return `${cents < 0 ? "−" : ""}$${whole.toLocaleString("en-US")}`;
+}
+
+/** A shortfall in whole dollars, rounded up so it is never understated. */
+function shortDollars(cents: number) {
+  return `$${Math.ceil(Math.max(0, cents) / 100).toLocaleString("en-US")}`;
 }
 
 function asOfLabel(iso: string) {
@@ -376,7 +381,7 @@ function ForecastBody({
     answer.answer === "today"
       ? `${dollars(answer.spareCents)} to spare at the low point`
       : answer.answer === "wait"
-        ? `Today it would leave you ${dollars(answer.shortCents)} short`
+        ? `Today it would leave you ${shortDollars(answer.shortCents)} short`
         : "Bills and set-asides need the rest";
   const low = answer.low!;
   const line = { ...marks, points: answer.ends, low };
@@ -456,7 +461,7 @@ function ForecastBody({
         {lowShort ? (
           <p className="mt-2 flex items-center gap-1.5 font-medium text-warn" data-buy-short>
             <Icon name="alert" size={18} />
-            Short by {dollars(aside - low.cents)} at the low
+            Short by {shortDollars(aside - low.cents)} at the low
           </p>
         ) : null}
       </div>
