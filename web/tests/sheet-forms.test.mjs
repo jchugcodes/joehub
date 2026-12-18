@@ -34,13 +34,16 @@ const measureSheet = `(() => {
   }));
   const wider = [...dialog.querySelectorAll("*")].some((el) => el.getBoundingClientRect().width > window.innerWidth + 1);
   const saves = [...dialog.querySelectorAll("button")].filter((el) => /^(Save|Saving…|Save correction)$/.test((el.innerText || "").trim()));
-  const cancel = [...dialog.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Cancel");
+  // FX: a design-system sheet (Activity's transaction sheet) closes from an X at the top and saves from a full-width
+  // foot, as Edit plan does; the older sheets keep Cancel and a small Save in the header.
+  const ds = dialog.classList.contains("ds-sheet");
+  const cancel = [...dialog.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Cancel" || (ds && el.getAttribute("aria-label") === "Close"));
   const title = dialog.querySelector("input, textarea");
   const save = saves[0];
   const header = Boolean(
     cancel && save && title &&
     cancel.getBoundingClientRect().top <= title.getBoundingClientRect().top &&
-    save.getBoundingClientRect().width < 180,
+    (ds ? save.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom + 1 : save.getBoundingClientRect().width < 180),
   );
   return {
     ok: small.length === 0 && !wider && fields.every((field) => field.size >= 16 && field.box === "border-box") && saves.length === 1 && header && doc.scrollWidth <= doc.clientWidth + 1 && document.body.scrollWidth <= document.body.clientWidth + 1 && dialog.scrollWidth <= dialog.clientWidth + 1,

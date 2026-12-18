@@ -166,252 +166,281 @@ function setText(id, value) {
 }
 
 const still = "!document.getAnimations().some((animation) => animation.playState === 'running' && animation.effect && animation.effect.getTiming().iterations !== Infinity)";
-// The transaction's panel is up and still. With a form (Edit), the [data-sheet] box must be on screen too:
-// the panel can report open while the sheet is still parked off-screen.
-const panelSettled = (form) => `(() => {
-  const panel = document.querySelector("[data-overlay='panel'][data-state='open']${form ? "[data-sheet]" : ""}");
+// FX: a row opens one sheet. It rises on a phone and slides in from the right at 1280; settled means still and on screen.
+const sheetSettled = `(() => {
+  const panel = document.querySelector("[data-txn-sheet] [role=dialog]");
   if (!panel || !(${still})) return "";
   const box = panel.getBoundingClientRect();
-  // The edit slides in over the detail a frame after the panel says open: wait until the form sits inside the panel.
-  const form = ${form ? "document.getElementById('txn-form')?.getBoundingClientRect()" : "null"};
-  if (${form ? "!form || form.left < box.left - 1 || form.right > box.right + 1" : "false"}) return "";
   return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : "";
 })()`;
-const closed = "!document.querySelector(\"[data-overlay='panel']\") && !location.search.includes('txn=') ? 'yes' : ''";
+const closed = "!document.querySelector('[data-txn-sheet]') && !location.search.includes('txn=') ? 'yes' : ''";
+const inSheet = "document.querySelector('[data-txn-sheet]')";
 const row = (payee) => `[...document.querySelectorAll('[data-txn]')].find((el) => el.getAttribute('aria-label') === ${JSON.stringify(payee)})`;
 const WEEK = "2026-11-09";
 const api = (path) => `fetch(${JSON.stringify(path)}, { cache: 'no-store' }).then((response) => response.json())`;
+const hidePortal = "document.querySelectorAll('nextjs-portal').forEach((node) => node.style.setProperty('display', 'none', 'important')); 'yes'";
 
 async function openRow(send, payee) {
   await waitFor(send, `${row(payee)} ? 'yes' : ''`, `row ${payee}`);
   await pointerClick(send, evalPage, row(payee));
-  await waitFor(send, panelSettled(false), `panel ${payee}`);
-  await waitFor(send, "document.querySelector('[data-txn-detail]') ? 'yes' : ''", `detail ${payee}`);
+  await waitFor(send, `document.getElementById('txn-payee')?.value === ${JSON.stringify(payee)} ? 'yes' : ''`, `sheet ${payee}`);
+  await waitFor(send, sheetSettled, `sheet settled ${payee}`);
 }
 
-async function openEdit(send, payee) {
-  await openRow(send, payee);
-  await pressLabel(send, evalPage, "Edit");
-  await waitFor(send, `document.getElementById('txn-payee')?.value === ${JSON.stringify(payee)} ? 'yes' : ''`, `edit ${payee}`);
-  await waitFor(send, panelSettled(true), `edit sheet ${payee}`);
+async function save(send) {
+  await pressLabel(send, evalPage, "Save", inSheet);
+  await waitFor(send, closed, "saved and closed");
 }
 
 async function lead(send) {
   return JSON.parse(await evalPage(send, `(() => {
     const head = document.querySelector('[data-headline="transactions"]');
-    return JSON.stringify({ spent: Number(head?.getAttribute('data-spent')), count: Number(head?.getAttribute('data-count')), rows: document.querySelectorAll('[data-txn]').length, summary: head?.querySelector('[data-summary]')?.innerText || '' });
+    const bars = [...document.querySelectorAll('[data-bar]')].map((el) => ({ date: el.getAttribute('data-bar'), cents: Number(el.getAttribute('data-cents')) }));
+    const days = [...document.querySelectorAll('[data-day]')].map((el) => ({ date: el.getAttribute('data-day'), cents: Number(el.getAttribute('data-day-cents')) }));
+    return JSON.stringify({ spent: Number(head?.getAttribute('data-spent')), figure: Number(head?.getAttribute('data-figure')), count: Number(head?.getAttribute('data-count')), rows: document.querySelectorAll('[data-txn]').length, bars, days });
   })()`));
 }
 
-test("transactions: one week that reconciles with Spending, rows by day, and rename, note, tags and bucket edits in the panel", { timeout: 240000, skip }, async () => {
+const spentIs = (cents) => `Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) === ${cents} ? 'yes' : ''`;
+
+test("activity: seven days of bars that reconcile with the list and Spending, filters that combine, and one sheet that fixes a row", { timeout: 300000, skip }, async () => {
   const cookie = await boot();
   try {
     const { send, ws } = await attach(cookie);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 
-    // A failed first load shows Retry, and Retry brings the week.
+    // A failed first load shows Retry, and Retry brings the window.
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/finance/transactions?*" }] });
     let failures = 0;
-    ws.addEventListener("message", (event) => {
+    const failFirst = (event) => {
       const message = JSON.parse(event.data);
       if (message.method !== "Fetch.requestPaused") return;
       const id = message.params.requestId;
-      // Only the week load fails; the review-count request passes through.
+      // Only the window load fails; the review-count request passes through.
       if (message.params.request.url.includes("review=1")) { void send("Fetch.continueRequest", { requestId: id }); return; }
       failures += 1;
       void send(failures === 1 ? "Fetch.failRequest" : "Fetch.continueRequest", failures === 1 ? { requestId: id, errorReason: "Failed" } : { requestId: id });
-    });
+    };
+    ws.addEventListener("message", failFirst);
+    // An old week link shows that week's seven days.
     await send("Page.navigate", { url: `${base()}/finance/transactions?week=${WEEK}` });
     await waitFor(send, "document.querySelector('[data-transactions=\"error\"] [data-state=\"error\"]') ? 'yes' : ''", "load error");
-    await evalPage(send, "document.querySelectorAll('nextjs-portal').forEach((node) => node.style.setProperty('display', 'none', 'important')); 'yes'");
+    await evalPage(send, hidePortal);
     await send("Fetch.disable");
+    ws.removeEventListener("message", failFirst);
     await pressLabel(send, evalPage, "Retry");
     await waitFor(send, "document.querySelector('[data-transactions=\"list\"]') && document.querySelector('[data-headline=\"transactions\"]') ? 'yes' : ''", "list after retry");
     await fit(send, 390, 844);
 
-    // The lead is the week's spending: the same figure as Spending's week total; the count is Overview's.
+    // The figure is the week's spending, the same as Spending's week; the bars add up to it, and each day's
+    // total on the list is its bar.
     const first = await lead(send);
     const spending = await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`);
-    const overviewCount = await evalPage(send, `${api(`/api/finance/overview?week=${WEEK}`)}.then((body) => body.recent.length)`);
     assert.ok(first.spent > 0, JSON.stringify(first));
     assert.equal(first.spent, spending);
-    assert.equal(first.count, overviewCount);
+    assert.equal(first.figure, first.spent);
+    assert.deepEqual(first.bars.map((bar) => bar.date), ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15"]);
+    assert.equal(first.bars.reduce((sum, bar) => sum + bar.cents, 0), first.spent);
+    for (const day of first.days) assert.equal(day.cents, first.bars.find((bar) => bar.date === day.date).cents, day.date);
     assert.equal(first.rows, first.count);
-    assert.match(first.summary, new RegExp(`^${first.count} transactions · \\$[\\d,]+ in`));
-    assert.equal(await evalPage(send, "document.querySelector('[data-headline=\"transactions\"]')?.innerText.includes('$' + (" + first.spent + " / 100).toFixed(2)) ? 'yes' : 'no'"), "yes");
+    assert.deepEqual(first.days.map((day) => day.date), [...first.days.map((day) => day.date)].sort().reverse());
+    // The last day is ink until another is picked.
+    assert.equal(await evalPage(send, "document.querySelector('[data-bar=\"2026-11-15\"]').getAttribute('data-on')"), "true");
 
-    // Rows are grouped by day, newest first, one row style: name, amount, one muted line, no color marks.
-    const days = JSON.parse(await evalPage(send, "JSON.stringify([...document.querySelectorAll('[data-day]')].map((el) => el.getAttribute('data-day')))"));
-    assert.ok(days.length >= 2, JSON.stringify(days));
-    assert.deepEqual(days, [...days].sort().reverse());
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-txn]')].every((el) => el.querySelector('[data-txn-line]') && el.querySelectorAll('svg').length === 1) ? 'yes' : 'no'"), "yes");
-    assert.equal(await evalPage(send, "document.querySelector('[data-transactions] [data-category]') ? 'yes' : 'no'"), "no");
-    assert.match(String(await evalPage(send, `${row("Joe's Pizza")}?.innerText || ''`)), /^Joe's Pizza\s+−\$32\.40\s+Dining Out$/);
+    // Each row: the bucket icon in its color, the name and the amount. An unsorted Ledger row's icon is dashed.
+    assert.match(String(await evalPage(send, `${row("Joe's Pizza")}?.innerText || ''`)), /^Joe's Pizza\s+\$32\.40\s+Dining Out\??$/);
+    assert.equal(await evalPage(send, `${row("Joe's Pizza")}.querySelectorAll('.ds-ico svg').length`), 1);
+    assert.equal(await evalPage(send, `${row("Shell (example)")}.getAttribute('data-unsorted')`), "true");
+    assert.equal(await evalPage(send, `getComputedStyle(${row("Shell (example)")}.querySelector('.ds-ico')).borderStyle`), "dashed");
+    assert.match(String(await evalPage(send, `${row("Shell (example)")}.innerText`)), /Gas & Transport\?/);
+    // Money in reads with a plus.
+    assert.match(String(await evalPage(send, `${row("Payroll (example)")}.innerText`)), /\+\$2,350\.00/);
 
-    // Rename, tags and note in one edit. Save waits for a change; the money does not move.
-    await openEdit(send, "Joe's Pizza");
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('button[type=submit]')].find((el) => el.getAttribute('form') === 'txn-form')?.disabled ? 'yes' : 'no'"), "yes");
+    // Tap a bar: the list is that day, the figure is its bar; tap it again to clear.
+    await pointerClick(send, evalPage, "document.querySelector('[data-bar=\"2026-11-10\"]')");
+    await waitFor(send, "new URLSearchParams(location.search).get('day') === '2026-11-10' ? 'yes' : ''", "day picked");
+    const tue = await lead(send);
+    assert.deepEqual(tue.days.map((day) => day.date), ["2026-11-10"]);
+    assert.equal(tue.figure, first.bars.find((bar) => bar.date === "2026-11-10").cents);
+    assert.equal(await evalPage(send, "document.querySelector('[data-bar=\"2026-11-15\"]').getAttribute('data-on')"), "false");
+    // A chip narrows it further: day and bucket together.
+    await pointerClick(send, evalPage, "document.querySelector('[data-chip=\"dining-out\"]')");
+    await waitFor(send, "new URLSearchParams(location.search).get('bucket') === 'dining-out' && [...document.querySelectorAll('[data-txn]')].every((el) => el.innerText.includes('Dining Out')) ? 'yes' : ''", "day and dining");
+    assert.ok(await evalPage(send, "document.querySelectorAll('[data-txn]').length") >= 1);
+    assert.deepEqual((await lead(send)).days.map((day) => day.date), ["2026-11-10"]);
+    // A search word that fits nothing: the empty state, and one tap clears every filter.
+    await evalPage(send, `(() => { const el = document.getElementById('txn-search'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'zzzz nothing'); el.dispatchEvent(new Event('input', { bubbles: true })); return 'yes'; })()`);
+    await waitFor(send, "[...document.querySelectorAll('[data-state=\"empty\"] button')].some((el) => el.innerText.trim() === 'Clear filters') ? 'yes' : ''", "no matches");
+    await pointerClick(send, evalPage, "[...document.querySelectorAll('[data-state=\"empty\"] button')].find((el) => el.innerText.trim() === 'Clear filters')");
+    await waitFor(send, `!/[?&](q|day|bucket)=/.test(location.search) && document.getElementById('txn-search').value === '' && document.querySelectorAll('[data-txn]').length === ${first.rows} ? 'yes' : ''`, "cleared");
+    // The chip alone, then Clear in the chip row.
+    await pointerClick(send, evalPage, "document.querySelector('[data-chip=\"groceries\"]')");
+    await waitFor(send, "document.querySelector('[data-chip=\"groceries\"]').getAttribute('aria-pressed') === 'true' && [...document.querySelectorAll('[data-txn]')].every((el) => el.innerText.includes('Groceries')) ? 'yes' : ''", "groceries chip");
+    await pointerClick(send, evalPage, "document.querySelector('[data-chip=\"clear\"]')");
+    await waitFor(send, `document.querySelectorAll('[data-txn]').length === ${first.rows} && !document.querySelector('[data-chip="clear"]') ? 'yes' : ''`, "chip cleared");
+
+    // The sheet: rename, tags and note in one save; the money does not move.
+    await openRow(send, "Joe's Pizza");
+    assert.equal(await evalPage(send, "document.querySelector('[data-sheet-amount]').innerText"), "$32.40");
     assert.equal(await evalPage(send, setText("txn-payee", "Sample Pizza Night")), "Sample Pizza Night");
     assert.equal(await evalPage(send, setText("txn-tags", "date night, #Sample, Date Night")), "date night, #Sample, Date Night");
     assert.equal(await evalPage(send, setText("txn-note", "Fictional note for the test")), "Fictional note for the test");
-    await pressLabel(send, evalPage, "Save");
-    await waitFor(send, "!document.getElementById('txn-payee') && document.querySelector('[data-txn-note]')?.innerText === 'Fictional note for the test' && document.querySelector('[data-txn-tags]')?.innerText === 'date night, Sample' && document.querySelector(\"[data-overlay='panel'] h2\")?.innerText.trim() === 'Sample Pizza Night' ? 'yes' : ''", "renamed with note and tags");
+    await save(send);
+    await waitFor(send, `${row("Sample Pizza Night")} ? 'yes' : ''`, "renamed row");
     const saved = JSON.parse(await evalPage(send, `${api(`/api/finance/transactions/fin-pizza`)}.then((body) => JSON.stringify({ payee: body.payee, note: body.note, tags: body.tags, amountCents: body.amountCents, category: body.category }))`));
     assert.deepEqual(saved, { payee: "Sample Pizza Night", note: "Fictional note for the test", tags: ["date night", "Sample"], amountCents: -3240, category: "dining-out" });
     assert.equal((await lead(send)).spent, first.spent);
 
-    // Cancel leaves an edit unsaved.
-    await pressLabel(send, evalPage, "Edit");
-    await waitFor(send, panelSettled(true), "edit again");
+    // Close (Cancel) leaves an edit unsaved; a row entered by hand is already sorted, so no change means nothing to save.
+    await openRow(send, "Sample Pizza Night");
+    assert.equal(await evalPage(send, "document.querySelector('[data-txn-save]').disabled ? 'yes' : 'no'"), "yes");
     assert.equal(await evalPage(send, setText("txn-note", "Not kept")), "Not kept");
-    await pressLabel(send, evalPage, "Cancel");
-    await waitFor(send, `!document.getElementById('txn-payee') && ${panelSettled(false)} === 'yes' ? 'yes' : ''`, "cancelled");
+    await pressLabel(send, evalPage, "Close", inSheet);
+    await waitFor(send, closed, "cancelled");
     assert.equal(await evalPage(send, `${api(`/api/finance/transactions/fin-pizza`)}.then((body) => body.note)`), "Fictional note for the test");
-    await pressLabel(send, evalPage, "Close");
-    await waitFor(send, closed, "panel closed");
-
-    // A reload keeps the rename, the note and the tags.
-    await send("Page.reload", { ignoreCache: true });
+    // Back (the iPhone swipe) closes the sheet too.
     await openRow(send, "Sample Pizza Night");
-    assert.equal(await evalPage(send, "document.querySelector('[data-txn-note]')?.innerText"), "Fictional note for the test");
-    await pressLabel(send, evalPage, "Close");
-    await waitFor(send, closed, "closed after reload");
-
-    // Back (the iPhone swipe) closes the panel.
-    await openRow(send, "Sample Pizza Night");
+    assert.equal(await evalPage(send, "document.getElementById('txn-note').value"), "Fictional note for the test");
     await evalPage(send, "history.back(); 'yes'");
     await waitFor(send, closed, "back closes");
 
-    // An old link from a bucket's list (?edit=<id>) opens that row's edit, then lands on its panel.
-    await send("Page.navigate", { url: `${base()}/finance/transactions?week=${WEEK}&edit=fin-pizza` });
-    await waitFor(send, "document.getElementById('txn-payee')?.value === 'Sample Pizza Night' && location.search.includes('txn=fin-pizza') && !location.search.includes('edit=') ? 'yes' : ''", "old edit link");
-    await evalPage(send, "document.querySelectorAll('nextjs-portal').forEach((node) => node.style.setProperty('display', 'none', 'important')); 'yes'");
-    await waitFor(send, panelSettled(true), "old link sheet");
-    await pressLabel(send, evalPage, "Cancel");
-    await waitFor(send, `!document.getElementById('txn-payee') && ${panelSettled(false)} === 'yes' ? 'yes' : ''`, "old link detail");
-    await pressLabel(send, evalPage, "Close");
-    await waitFor(send, closed, "old link closed");
+    // Saving an unsorted Ledger row as it is counts as sorting it: it leaves the Sort count, its icon fills in.
+    const queuedBefore = await evalPage(send, `${api("/api/finance/transactions?review=1")}.then((body) => body.count)`);
+    await openRow(send, "Shell (example)");
+    assert.equal(await evalPage(send, "document.querySelector('[data-txn-save]').disabled ? 'yes' : 'no'"), "no");
+    await save(send);
+    await waitFor(send, `${row("Shell (example)")}?.getAttribute('data-unsorted') === 'false' && document.querySelector('[data-sort-card]')?.getAttribute('data-sort-card') === '${queuedBefore - 1}' ? 'yes' : ''`, "sorted by saving");
+    assert.equal(await evalPage(send, `${api("/api/finance/transactions/fin-shell")}.then((body) => [body.reviewed, body.amountCents, body.category].join('|'))`), "true|-2218|transport");
+    assert.equal(await evalPage(send, "fetch('/api/finance/transactions/fin-shell', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reviewed: false }) }).then((r) => r.status)"), 200);
 
-    // Moving a row out of spending (a transfer) takes it out of the lead, which still matches Spending.
-    await openEdit(send, "Sample Pizza Night");
-    await pressLabel(send, evalPage, "Transfer");
-    await pressLabel(send, evalPage, "Save");
-    await waitFor(send, `!document.getElementById('txn-payee') && Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) === ${first.spent - 3240} ? 'yes' : ''`, "transfer lowers spent");
+    // A failed save says so and changes nothing.
+    await openRow(send, "Sample Pizza Night");
+    await pressLabel(send, evalPage, "Transfer", inSheet);
+    await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/finance/transactions/fin-pizza*", requestStage: "Request" }] });
+    const failPatch = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.method !== "Fetch.requestPaused") return;
+      const id = message.params.requestId;
+      void send(message.params.request.method === "PATCH" ? "Fetch.failRequest" : "Fetch.continueRequest", message.params.request.method === "PATCH" ? { requestId: id, errorReason: "Failed" } : { requestId: id });
+    };
+    ws.addEventListener("message", failPatch);
+    await pressLabel(send, evalPage, "Save", inSheet);
+    await waitFor(send, "document.querySelector('[data-txn-sheet] [role=alert]')?.innerText.includes('Nothing changed') ? 'yes' : ''", "save error");
+    ws.removeEventListener("message", failPatch);
+    await send("Fetch.disable");
+    assert.equal(await evalPage(send, `${api(`/api/finance/transactions/fin-pizza`)}.then((body) => body.type)`), "expense");
+    assert.equal((await lead(send)).spent, first.spent);
+
+    // Kind: a transfer leaves spending, and the figure still matches Spending; then back to Dining Out.
+    await save(send);
+    await waitFor(send, spentIs(first.spent - 3240), "transfer lowers spent");
     assert.equal(await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`), first.spent - 3240);
     assert.match(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /Transfer$/);
-    // And back into Dining Out.
-    await pressLabel(send, evalPage, "Edit");
-    await waitFor(send, panelSettled(true), "edit to expense");
-    await pressLabel(send, evalPage, "Expense");
-    await pressLabel(send, evalPage, "Dining Out");
-    await pressLabel(send, evalPage, "Save");
-    await waitFor(send, `!document.getElementById('txn-payee') && Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) === ${first.spent} ? 'yes' : ''`, "back to spent");
-    await pressLabel(send, evalPage, "Close");
-    await waitFor(send, closed, "closed after money edits");
+    await openRow(send, "Sample Pizza Night");
+    await pressLabel(send, evalPage, "Expense", inSheet);
+    await pressLabel(send, evalPage, "Dining Out", inSheet);
+    await save(send);
+    await waitFor(send, spentIs(first.spent), "back to spent");
 
-    // The week arrows step back and forward, and the URL keeps the week.
-    await pressLabel(send, evalPage, "Previous week");
-    await waitFor(send, "document.querySelector('[data-week=\"2026-11-02\"]') && location.search.includes('week=2026-11-02') && !document.querySelector('[aria-busy=\"true\"]') ? 'yes' : ''", "previous week");
-    await pressLabel(send, evalPage, "Next week");
-    await waitFor(send, `document.querySelector('[data-week="${WEEK}"]') && location.search.includes('week=${WEEK}') ? 'yes' : ''`, "next week");
+    // An old link from a bucket's list (?edit=<id>) opens that row's sheet.
+    await send("Page.navigate", { url: `${base()}/finance/transactions?week=${WEEK}&edit=fin-pizza` });
+    await waitFor(send, "document.getElementById('txn-payee')?.value === 'Sample Pizza Night' && location.search.includes('txn=fin-pizza') && !location.search.includes('edit=') ? 'yes' : ''", "old edit link");
+    await evalPage(send, hidePortal);
+    await waitFor(send, sheetSettled, "old link sheet");
+    await pressLabel(send, evalPage, "Close", inSheet);
+    await waitFor(send, closed, "old link closed");
 
-    // A week link on a day that is not a Monday lands on that week, not dimmed and busy.
-    await send("Page.navigate", { url: `${base()}/finance/transactions?week=2026-11-12` });
-    await waitFor(send, `document.querySelector('[data-week="${WEEK}"]') && document.querySelector('[data-headline="transactions"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "mid-week link");
-    await evalPage(send, "document.querySelectorAll('nextjs-portal').forEach((node) => node.style.setProperty('display', 'none', 'important')); 'yes'");
+    // The arrows step back seven days and forward again; the URL keeps the window.
+    await pressLabel(send, evalPage, "Earlier days");
+    await waitFor(send, "document.querySelector('[data-end=\"2026-11-08\"]') && location.search.includes('end=2026-11-08') ? 'yes' : ''", "earlier");
+    assert.equal(await evalPage(send, "document.querySelector('[data-window-label]').innerText"), "Nov 2 – Nov 8");
+    await pressLabel(send, evalPage, "Later days");
+    await waitFor(send, "document.querySelector('[data-end=\"2026-11-15\"]') && location.search.includes('end=2026-11-15') ? 'yes' : ''", "later");
 
-    // With a bucket hidden, its spending stays listed but out of the headline, which still matches Spending,
-    // even when the buckets read fails: the hidden list comes with the week.
+    // With a bucket hidden, its spending stays listed (muted) but out of the figure, which still matches Spending.
     assert.equal(await evalPage(send, "fetch('/api/finance/categories/groceries', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hidden: true }) }).then((r) => r.status)"), 200);
-    await evalPage(send, `(() => { const real = window.fetch; window.fetch = (input, init) => { const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url; return url.includes("/api/finance/buckets") ? Promise.reject(new Error("blocked")) : real(input, init); }; return "yes"; })()`);
-    await pressLabel(send, evalPage, "Previous week");
-    await waitFor(send, `document.querySelector('[data-week="2026-11-02"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "hidden: previous");
-    await pressLabel(send, evalPage, "Next week");
-    await waitFor(send, `document.querySelector('[data-week="${WEEK}"]') && !document.querySelector('[aria-busy="true"]') ? 'yes' : ''`, "hidden: back");
+    await send("Page.reload", { ignoreCache: true });
+    await waitFor(send, `Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) < ${first.spent} ? 'yes' : ''`, "hidden out");
+    await evalPage(send, hidePortal);
     const hiddenLead = await lead(send);
-    const hiddenSpending = await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`);
-    assert.ok(hiddenLead.spent < first.spent, JSON.stringify(hiddenLead));
-    assert.equal(hiddenLead.spent, hiddenSpending);
-    assert.equal(hiddenLead.count, first.count);
-    const hiddenCents = first.spent - hiddenLead.spent;
-    // money() drops .00 on whole dollars.
-    assert.ok(hiddenLead.summary.endsWith(`$${hiddenCents % 100 ? (hiddenCents / 100).toFixed(2) : hiddenCents / 100} in hidden buckets, not counted`), hiddenLead.summary);
+    assert.equal(hiddenLead.spent, await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`));
+    assert.equal(hiddenLead.rows, first.rows);
+    assert.equal(hiddenLead.bars.reduce((sum, bar) => sum + bar.cents, 0), hiddenLead.spent);
+    assert.equal(await evalPage(send, `${row("Trader Joe's")}.getAttribute('data-excluded')`), "true");
     assert.equal(await evalPage(send, "fetch('/api/finance/categories/groceries', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hidden: false }) }).then((r) => r.status)"), 200);
     await send("Page.reload", { ignoreCache: true });
-    await waitFor(send, `Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) === ${first.spent} ? 'yes' : ''`, "shown again");
-    await evalPage(send, "document.querySelectorAll('nextjs-portal').forEach((node) => node.style.setProperty('display', 'none', 'important')); 'yes'");
+    await waitFor(send, spentIs(first.spent), "shown again");
+    await evalPage(send, hidePortal);
 
-    // Desktop: Add sits in the 600px column, and the panel opens to its right without covering it.
-    await fit(send, 1280, 900);
+    // Leave out of spending: the row stays listed, muted, and the figure drops by its amount.
     await openRow(send, "Sample Pizza Night");
-    const desk = JSON.parse(await evalPage(send, `(() => {
-      const add = document.querySelector('[aria-label="Add expense or income"]').getBoundingClientRect();
-      const head = document.querySelector('[data-headline="transactions"]').getBoundingClientRect();
-      const panel = document.querySelector("[data-overlay='panel']").getBoundingClientRect();
-      return JSON.stringify({ addRight: add.right, headRight: head.right, panelLeft: panel.left });
-    })()`));
-    assert.ok(desk.addRight <= desk.headRight + 21, JSON.stringify(desk));
-    assert.ok(desk.panelLeft >= desk.addRight, JSON.stringify(desk));
-    await pressLabel(send, evalPage, "Close");
-    await waitFor(send, closed, "desktop closed");
+    await pressLabel(send, evalPage, "Leave out of spending", inSheet);
+    await waitFor(send, "document.querySelector('[role=\"switch\"][aria-label=\"Leave out of spending\"]')?.getAttribute('aria-checked') === 'true' ? 'yes' : ''", "exclude on");
+    await save(send);
+    await waitFor(send, spentIs(first.spent - 3240), "exclude lowers spent");
+    assert.equal(await evalPage(send, `${row("Sample Pizza Night")}.getAttribute('data-excluded')`), "true");
+    assert.match(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /· Excluded$/);
+    assert.equal(await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`), first.spent - 3240);
+    await openRow(send, "Sample Pizza Night");
+    await pressLabel(send, evalPage, "Leave out of spending", inSheet);
+    await save(send);
+    await waitFor(send, spentIs(first.spent), "include restores spent");
 
-    // Offline: the screen says so, Add is off, and a row's panel offers no Edit.
+    // Repeats seeds a bill from the row; Joe picks the account and saves. Turning it off asks first.
+    await openRow(send, "Sample Pizza Night");
+    await waitFor(send, "document.querySelector('[data-recurring=\"off\"] [role=switch]') ? 'yes' : ''", "repeats offered");
+    await pressLabel(send, evalPage, "Repeats", inSheet);
+    await waitFor(send, `document.querySelector('[data-recur]') && ${still} ? 'yes' : ''`, "recur step");
+    const seeded = JSON.parse(await evalPage(send, "JSON.stringify({ name: document.getElementById('recur-name').value, amount: document.getElementById('recur-amount').value, date: document.getElementById('recur-date').value })"));
+    assert.deepEqual(seeded, { name: "Sample Pizza Night", amount: "32.40", date: "2026-12-10" });
+    await pointerClick(send, evalPage, "document.querySelector('[aria-label=\"Paid from\"] button')");
+    await pressLabel(send, evalPage, "Save", inSheet);
+    await waitFor(send, "!document.querySelector('[data-recur]') && document.querySelector('[data-recurring=\"on\"] [data-recurring-line]')?.innerText.startsWith('Monthly · next autopay Dec 10') ? 'yes' : ''", "recurring on");
+    const madeBill = await evalPage(send, `${api("/api/finance/bills")}.then((body) => JSON.stringify(body.bills.filter((bill) => bill.txnId === 'fin-pizza').map((bill) => [bill.name, bill.amountCents, bill.recurrence, bill.dueDate])))`);
+    assert.equal(madeBill, JSON.stringify([["Sample Pizza Night", 3240, "monthly", "2026-12-10"]]));
+    await pressLabel(send, evalPage, "Repeats", inSheet);
+    await waitFor(send, `document.querySelector('[role="alertdialog"]') && ${still} ? 'yes' : ''`, "stop confirm");
+    await pressLabel(send, evalPage, "Stop");
+    await waitFor(send, "!document.querySelector('[role=\"alertdialog\"]') && document.querySelector('[data-recurring=\"off\"]') ? 'yes' : ''", "recurring off");
+    assert.equal(await evalPage(send, `${api("/api/finance/bills")}.then((body) => body.bills.some((bill) => bill.txnId === 'fin-pizza') ? 'still' : 'gone')`), "gone");
+    await pressLabel(send, evalPage, "Close", inSheet);
+    await waitFor(send, closed, "closed after repeats");
+    // Recurring is not exclude: the figure is unchanged.
+    assert.equal((await lead(send)).spent, first.spent);
+
+    // Desktop: the bars sit to the left of the list, and the sheet slides in from the right edge.
+    await fit(send, 1280, 900);
+    const desk = JSON.parse(await evalPage(send, `(() => {
+      const bars = document.querySelector('[data-headline="transactions"]').getBoundingClientRect();
+      const list = document.querySelector('[data-list]').getBoundingClientRect();
+      return JSON.stringify({ barsRight: bars.right, listLeft: list.left, barsTop: bars.top, listTop: list.top });
+    })()`));
+    assert.ok(desk.barsRight <= desk.listLeft, JSON.stringify(desk));
+    // The bar filter, a chip and a sheet save at 1280.
+    await pointerClick(send, evalPage, "document.querySelector('[data-bar=\"2026-11-10\"]')");
+    await waitFor(send, "new URLSearchParams(location.search).get('day') === '2026-11-10' ? 'yes' : ''", "desk day");
+    await pointerClick(send, evalPage, "document.querySelector('[data-chip=\"dining-out\"]')");
+    await waitFor(send, "[...document.querySelectorAll('[data-txn]')].length && [...document.querySelectorAll('[data-txn]')].every((el) => el.innerText.includes('Dining Out')) && [...document.querySelectorAll('[data-day]')].every((el) => el.getAttribute('data-day') === '2026-11-10') ? 'yes' : ''", "desk filters");
+    await openRow(send, "Sample Pizza Night");
+    const side = JSON.parse(await evalPage(send, "(() => { const box = document.querySelector('[data-txn-sheet] [role=dialog]').getBoundingClientRect(); return JSON.stringify({ left: box.left, right: box.right, width: box.width, edge: document.querySelector('[data-txn-sheet]').getBoundingClientRect().right }); })()"));
+    assert.ok(Math.abs(side.right - side.edge) <= 1 && side.width === 400, JSON.stringify(side));
+    assert.equal(await evalPage(send, setText("txn-tags", "desk")), "desk");
+    await save(send);
+    assert.deepEqual(JSON.parse(await evalPage(send, `${api(`/api/finance/transactions/fin-pizza`)}.then((body) => JSON.stringify(body.tags))`)), ["desk"]);
+    await pointerClick(send, evalPage, "document.querySelector('[data-chip=\"clear\"]')");
+    await waitFor(send, `document.querySelectorAll('[data-txn]').length === ${first.rows} ? 'yes' : ''`, "desk cleared");
+
+    // Offline: the screen says so, Add is off, and a row's sheet cannot save.
     await fit(send, 390, 844);
     await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     await evalPage(send, "window.dispatchEvent(new Event('offline')); 'yes'");
     await waitFor(send, "document.querySelector('[data-state=\"offline\"]')?.innerText.includes('Can’t edit offline') && document.querySelector('[aria-label=\"Add expense or income\"]')?.disabled ? 'yes' : ''", "offline");
     await openRow(send, "Sample Pizza Night");
-    assert.equal(await evalPage(send, "document.querySelector('[data-txn-action=\"edit\"]') ? 'yes' : 'no'"), "no");
+    assert.equal(await evalPage(send, "document.querySelector('[data-txn-save]').disabled ? 'yes' : 'no'"), "yes");
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await evalPage(send, "window.dispatchEvent(new Event('online')); 'yes'");
-    await waitFor(send, "document.querySelector('[data-txn-action=\"edit\"]') ? 'yes' : ''", "online again");
-
-    // FN-8: Exclude from spending is a quiet switch in Edit. The row stays listed with a muted Excluded, and the
-    // lead drops by its amount, matching Spending's week once the write has landed.
-    const spentLead = (cents) => `!document.getElementById('txn-payee') && Number(document.querySelector('[data-headline="transactions"]')?.getAttribute('data-spent')) === ${cents} ? 'yes' : ''`;
-    await pressLabel(send, evalPage, "Edit");
-    await waitFor(send, panelSettled(true), "edit to exclude");
-    await pressLabel(send, evalPage, "Exclude from spending");
-    await waitFor(send, "document.querySelector('[role=\"switch\"][aria-label=\"Exclude from spending\"]')?.getAttribute('aria-checked') === 'true' ? 'yes' : ''", "exclude on");
-    await pressLabel(send, evalPage, "Save");
-    await waitFor(send, spentLead(first.spent - 3240), "exclude lowers spent");
-    assert.match(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /· Excluded$/);
-    assert.equal(await evalPage(send, `${api(`/api/finance/categories?period=week&week=${WEEK}`)}.then((body) => body.spentCents)`), first.spent - 3240);
-    await pressLabel(send, evalPage, "Edit");
-    await waitFor(send, panelSettled(true), "edit to include");
-    await pressLabel(send, evalPage, "Exclude from spending");
-    await pressLabel(send, evalPage, "Save");
-    await waitFor(send, spentLead(first.spent), "include restores spent");
-    assert.doesNotMatch(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /Excluded/);
-
-    // Make recurring seeds a bill from the row (its name, amount and next date on its day); Joe picks the account
-    // and saves. The row says Monthly and Bills lists it; Stop recurring takes it off Bills again.
-    await waitFor(send, "document.querySelector('[data-recurring=\"off\"] [data-txn-action=\"recur\"]') ? 'yes' : ''", "make recurring offered");
-    await pressLabel(send, evalPage, "Make recurring…");
-    await waitFor(send, `(() => {
-      const panel = document.querySelector("[data-overlay='panel'][data-state='open'][data-sheet]");
-      const form = document.querySelector('[data-recur]');
-      if (!panel || !form || !(${still})) return "";
-      const box = panel.getBoundingClientRect();
-      const inner = form.getBoundingClientRect();
-      return inner.left >= box.left - 1 && inner.right <= box.right + 1 && box.left >= -1 && box.right <= window.innerWidth + 2 ? "yes" : "";
-    })()`, "recur sheet");
-    const seeded = JSON.parse(await evalPage(send, "JSON.stringify({ name: document.getElementById('recur-name').value, amount: document.getElementById('recur-amount').value, date: document.getElementById('recur-date').value })"));
-    assert.deepEqual(seeded, { name: "Sample Pizza Night", amount: "32.40", date: "2026-12-10" });
-    await pointerClick(send, evalPage, "document.querySelector('[aria-label=\"Paid from\"] button')");
-    await pressLabel(send, evalPage, "Save");
-    await waitFor(send, "!document.querySelector('[data-recur]') && document.querySelector('[data-recurring=\"on\"] [data-recurring-line]')?.innerText.startsWith('Monthly · next autopay Dec 10') ? 'yes' : ''", "recurring on");
-    assert.match(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /· Monthly$/);
-    const madeBill = await evalPage(send, `${api("/api/finance/bills")}.then((body) => JSON.stringify(body.bills.filter((bill) => bill.txnId === 'fin-pizza').map((bill) => [bill.name, bill.amountCents, bill.recurrence, bill.dueDate])))`);
-    assert.equal(madeBill, JSON.stringify([["Sample Pizza Night", 3240, "monthly", "2026-12-10"]]));
-    // Recurring is not exclude: the spending lead is unchanged.
-    assert.equal((await lead(send)).spent, first.spent);
-    await pressLabel(send, evalPage, "Stop recurring…");
-    await waitFor(send, `document.querySelector('[role="alertdialog"]') && ${still} ? 'yes' : ''`, "stop confirm");
-    await pressLabel(send, evalPage, "Stop");
-    await waitFor(send, "!document.querySelector('[role=\"alertdialog\"]') && document.querySelector('[data-recurring=\"off\"]') ? 'yes' : ''", "recurring off");
-    assert.equal(await evalPage(send, `${api("/api/finance/bills")}.then((body) => body.bills.some((bill) => bill.txnId === 'fin-pizza') ? 'still' : 'gone')`), "gone");
-    assert.doesNotMatch(String(await evalPage(send, `${row("Sample Pizza Night")}?.innerText || ''`)), /Monthly/);
+    await waitFor(send, "!document.getElementById('txn-payee').disabled ? 'yes' : ''", "online again");
+    await pressLabel(send, evalPage, "Close", inSheet);
 
     // Put the row back as the seed had it.
     const restored = await evalPage(send, "fetch('/api/finance/transactions/fin-pizza', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payee: \"Joe's Pizza\", note: '', tags: [] }) }).then((r) => r.status)");

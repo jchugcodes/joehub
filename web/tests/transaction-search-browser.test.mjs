@@ -167,7 +167,7 @@ function setText(id, value) {
 
 const still = "!document.getAnimations().some((animation) => animation.playState === 'running' && animation.effect && animation.effect.getTiming().iterations !== Infinity)";
 const panelSettled = `(() => {
-  const panel = document.querySelector("[data-overlay='panel'][data-state='open']");
+  const panel = document.querySelector("[data-txn-sheet] [role=dialog]");
   if (!panel || !(${still})) return "";
   const box = panel.getBoundingClientRect();
   return box.width > 200 && box.left >= -1 && box.right <= window.innerWidth + 2 && box.top >= -1 && box.top < window.innerHeight - 100 ? "yes" : "";
@@ -182,7 +182,7 @@ const typed = (value) => `(() => {
   return el.value;
 })()`;
 
-test("search: finds across all time, groups by month, empty clears in one tap, error retries, a row opens its week", { timeout: 240000, skip }, async () => {
+test("search: finds across all time, groups by day, empty clears in one tap, error retries, a row opens its week", { timeout: 240000, skip }, async () => {
   const cookie = await boot();
   try {
     const { send, ws } = await attach(cookie);
@@ -194,16 +194,20 @@ test("search: finds across all time, groups by month, empty clears in one tap, e
 
     // Typing finds rows from other weeks, case ignored, and the URL carries the search.
     await evalPage(send, typed("JOE'S PIZZA"));
-    await waitFor(send, "document.querySelector('[data-search=\"results\"] [data-month]') && new URLSearchParams(location.search).get('q') === \"JOE'S PIZZA\" ? 'yes' : ''", "results");
-    assert.equal(await evalPage(send, "document.querySelector('[data-week-nav]') ? 'week still shown' : 'week hidden'"), "week hidden");
-    const names = await evalPage(send, "[...document.querySelectorAll('[data-search-results] [data-txn]')].map((el) => el.getAttribute('aria-label').split(',')[0]).join('|')");
+    await waitFor(send, "document.querySelector('[data-search=\"results\"] [data-day]') && new URLSearchParams(location.search).get('q') === \"JOE'S PIZZA\" ? 'yes' : ''", "results");
+    // The bars stay; the results reach past the seven days.
+    assert.equal(await evalPage(send, "document.querySelector('[data-week-bars]') ? 'bars' : 'none'"), "bars");
+    const days = JSON.parse(await evalPage(send, "JSON.stringify([...document.querySelectorAll('[data-search=\"results\"] [data-day]')].map((el) => el.getAttribute('data-day')))"));
+    assert.ok(days.some((day) => day < "2026-11-14"), JSON.stringify(days));
+    const names = await evalPage(send, "[...document.querySelectorAll('[data-search=\"results\"] [data-txn]')].map((el) => el.getAttribute('aria-label')).join('|')");
     assert.match(names, /Joe's Pizza/);
 
     // No match: an empty state, cleared in one tap, and the week comes back.
     await evalPage(send, typed("zzzz nothing"));
-    await waitFor(send, "document.querySelector('[data-search=\"empty\"] [data-search-reset]') ? 'yes' : ''", "empty state");
-    await onScreen(send, "document.querySelector('[data-search-reset]')", "clear button");
-    await pointerClick(send, evalPage, "document.querySelector('[data-search-reset]')");
+    const reset = "[...document.querySelectorAll('[data-search=\"empty\"] button')].find((el) => el.innerText.trim() === 'Clear filters')";
+    await waitFor(send, `${reset} ? 'yes' : ''`, "empty state");
+    await onScreen(send, reset, "clear button");
+    await pointerClick(send, evalPage, reset);
     await waitFor(send, "document.querySelector('[data-week-nav]') && !location.search.includes('q=') && document.querySelector('[data-search-input]').value === '' ? 'yes' : ''", "week back");
 
     // A failed search shows Retry, and Retry brings the results.
@@ -221,11 +225,14 @@ test("search: finds across all time, groups by month, empty clears in one tap, e
     await pressLabel(send, evalPage, "Retry");
     await waitFor(send, "document.querySelector('[data-search=\"results\"] [data-txn]') ? 'yes' : ''", "results after retry");
 
-    // A row opens its transaction on its own week.
-    await onScreen(send, "document.querySelector('[data-search-results] [data-txn]')", "result row");
-    await pointerClick(send, evalPage, "document.querySelector('[data-search-results] [data-txn]')");
-    await waitFor(send, "new URLSearchParams(location.search).get('txn') && new URLSearchParams(location.search).get('week') ? 'yes' : ''", "row url");
+    // A row from any week opens its sheet in place.
+    const hit = "document.querySelector('[data-search=\"results\"] [data-txn]')";
+    await onScreen(send, hit, "result row");
+    const id = await evalPage(send, `${hit}.getAttribute('data-txn')`);
+    await pointerClick(send, evalPage, hit);
+    await waitFor(send, `new URLSearchParams(location.search).get('txn') === ${JSON.stringify(id)} ? 'yes' : ''`, "row url");
     await waitFor(send, panelSettled, "panel");
+    await waitFor(send, "document.getElementById('txn-payee')?.value ? 'yes' : ''", "sheet fields");
     ws.close();
   } finally {
     await shutdown();

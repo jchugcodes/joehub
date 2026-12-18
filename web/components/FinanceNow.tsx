@@ -19,6 +19,7 @@ import { Notice } from "./Notice";
 import { Runway, type RunwayLine } from "./Runway";
 import { SetAsidePanel } from "./SetAsidePanel";
 import { SettingsLink } from "./SettingsLink";
+import { SortCard } from "./SortCard";
 import { NowSkeleton, RefreshBar } from "./Skeleton";
 import { Ticks } from "./Ticks";
 
@@ -393,18 +394,6 @@ function NextMove({ move, href }: { move: Move; href: string }) {
         <span className="block text-meta">{move.why}</span>
       </span>
       <span className="shrink-0 font-semibold">{move.action}</span>
-    </Link>
-  );
-}
-
-function SortCard({ count, href }: { count: number; href: string }) {
-  return (
-    <Link href={href} className="ds-sortcard ds-focus flex items-center gap-3.5 rounded-card bg-surface py-3 pl-4 pr-3 text-ink shadow-raised hover:text-ink focus:text-ink" data-sort-card={count}>
-      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-ds-sm bg-well" aria-hidden="true">
-        <Icon name="swipe" size={20} />
-      </span>
-      <span className="flex-1 text-section font-semibold">{count} to sort</span>
-      <span className="inline-flex min-h-tap items-center rounded-pill bg-ink px-5 font-semibold text-on-ink">Sort</span>
     </Link>
   );
 }
