@@ -216,10 +216,10 @@ test("finance now, goals, caps, and offline at 390 and 1280", { skip }, async ()
         await navigateTo(send, `${base()}/finance?asOf=${encodeURIComponent(AS_OF)}`);
         await waitFor(send, NOW_READY, `back ${width}`);
       }
-      // Goals live under Wealth (FV).
-      await pointerClick(send, evalPage, "document.querySelector(\"nav[aria-label='Finance sections'] a[href='/finance/accounts']\")");
-      await waitFor(send, "document.querySelector(\"nav[aria-label='Wealth screens'] a[href='/finance/goals']\") ? 'yes' : ''", `wealth ${width}`);
-      await pressLabel(send, evalPage, "Goals");
+      // Goals live one tap in from Wealth (FV, FY).
+      await pointerClick(send, evalPage, "document.querySelector(\"nav[aria-label='Finance sections'] a[href='/finance/wealth']\")");
+      await waitFor(send, "document.querySelector('main[data-ready=\"true\"] a[aria-label=\"Open goals\"]') ? 'yes' : ''", `wealth ${width}`, 60000);
+      await pressLabel(send, evalPage, "Open goals");
       await waitFor(send, "document.body.innerText.includes('Emergency fund') && document.body.innerText.includes('$8,400') ? 'yes' : ''", `goals ${width}`);
       await pointerClick(send, evalPage, "document.querySelector(\"a[href='/finance/goals/emergency-fund']\")");
       await waitFor(send, "document.body.innerText.includes('Emergency savings') && document.body.innerText.includes('$220') ? 'yes' : ''", `goal ${width}`);

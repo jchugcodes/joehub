@@ -218,7 +218,8 @@ export function FinanceAccounts({ selectedId = "" }: { selectedId?: string }) {
   // Account groups (AE): the open group's panel (not in the URL), the group form, and its draft.
   const [groupOpen, setGroupOpen] = useState("");
   // SB: the payoff plans panel (not in the URL), opened from the Debt section.
-  const [payoffOpen, setPayoffOpen] = useState(false);
+  // FY: Wealth's debt-free card opens it with ?payoff=1.
+  const [payoffOpen, setPayoffOpen] = useState(search.get("payoff") === "1");
   const [gmode, setGmode] = useState<"" | "new" | "edit">("");
   const [gName, setGName] = useState("");
   const [gPicked, setGPicked] = useState<string[]>([]);

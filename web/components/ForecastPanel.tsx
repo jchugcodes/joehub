@@ -1,9 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { buyAnswer, priceFromInput, priceMax } from "../lib/can-buy.mjs";
+import { runway } from "../lib/now.mjs";
 import { Block, LoadError, TextLine } from "./Skeleton";
 import { DeleteRow } from "./FieldGroup";
+import { Icon } from "./Icon";
+import { Legend } from "./Legend";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
+import { Runway } from "./Runway";
 
 type Unknown = { kind: string; billId?: string; incomeId?: string; owedId?: string; name: string; detail: string };
 type Event = { date: string; kind: string; name: string; billId?: string; incomeId?: string; owedId?: string; amountCents: number; balanceCents: number };
@@ -23,8 +28,12 @@ function centsFromInput(value: string) {
   const cents = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
   return Number.isSafeInteger(cents) && cents > 0 && cents <= 100_000_000 ? cents : null;
 }
+type Point = { date: string; endCents: number; lowCents: number };
 export type Forecast = {
   today: string;
+  daily: { date: string; balanceCents: number }[];
+  points: Point[];
+  setAsideCents: number;
   end: string;
   days: number;
   empty: boolean;
@@ -39,8 +48,9 @@ export type Forecast = {
 };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const ALERT = { color: "var(--chart-negative)" };
 const SHOWN = 8;
+const STEP_CENTS = 1_000;
+const START_PRICE = 10_000;
 
 function day(ymd: string) {
   const [, month, date] = ymd.split("-").map(Number);
@@ -53,6 +63,22 @@ function money(cents: number, signed = false) {
   const text = abs % 100 ? (abs / 100).toFixed(2) : String(abs / 100);
   const [whole, frac] = text.split(".");
   return `${sign}$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${frac ? `.${frac}` : ""}`;
+}
+
+function dayName(ymd: string) {
+  const [year, month, date] = ymd.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(Date.UTC(year, month - 1, date));
+}
+
+/** Whole dollars, rounded toward less money (down when positive, more negative when below zero), so a figure never promises more than there is. */
+function dollars(cents: number) {
+  const whole = cents < 0 ? Math.ceil(Math.abs(cents) / 100) : Math.floor(cents / 100);
+  return `${cents < 0 ? "−" : ""}$${whole.toLocaleString("en-US")}`;
+}
+
+/** A shortfall in whole dollars, rounded up so it is never understated. */
+function shortDollars(cents: number) {
+  return `$${Math.ceil(Math.max(0, cents) / 100).toLocaleString("en-US")}`;
 }
 
 function asOfLabel(iso: string) {
@@ -75,9 +101,10 @@ function Loading() {
 }
 
 /**
- * The 30-day cashflow panel: where cash lands, the lowest point, what comes in and goes out, what is not counted,
- * and the recurring income Joe entered (FG-2). Add and edit income open as a second view in the same panel,
- * the way Bills' Add and Edit do.
+ * FY "Can I buy it?": a price in, a date out. Drag the price (or type it) and the answer, the line and the low point
+ * move together. The line is checking and wallet over 30 days of bills and paydays only; the answer keeps bills and
+ * set-asides covered on every day (lib/can-buy.mjs). Below it: what is coming up, what is not counted, and the
+ * recurring income Joe entered (FG-2). Add and edit income open as a second view in the same panel.
  */
 export function ForecastPanel({ wide, asOf, onClose }: { wide: boolean; asOf: string; onClose: () => void }) {
   const [forecast, setForecast] = useState<Forecast | null>(null);
@@ -94,6 +121,8 @@ export function ForecastPanel({ wide, asOf, onClose }: { wide: boolean; asOf: st
   const [date, setDate] = useState("");
   const [recurrence, setRecurrence] = useState("biweekly");
   const [accountId, setAccountId] = useState("");
+  const [price, setPrice] = useState(START_PRICE);
+  const [priceText, setPriceText] = useState(String(START_PRICE / 100));
   const savingRef = useRef(false);
   const confirmRef = useRef<HTMLDivElement>(null);
   const suffix = asOf ? `?asOf=${encodeURIComponent(asOf)}` : "";
@@ -263,7 +292,23 @@ export function ForecastPanel({ wide, asOf, onClose }: { wide: boolean; asOf: st
   if (failed) content = <LoadError onRetry={() => void load()} />;
   else if (!forecast || !list) content = <Loading />;
   else if (mode) content = form;
-  else content = <ForecastBody forecast={forecast} list={list} all={all} onAll={() => setAll(true)} onAdd={openAdd} onEdit={openEdit} />;
+  else
+    content = (
+      <ForecastBody
+        forecast={forecast}
+        list={list}
+        all={all}
+        price={price}
+        priceText={priceText}
+        onPrice={(cents, text) => {
+          setPrice(cents);
+          setPriceText(text);
+        }}
+        onAll={() => setAll(true)}
+        onAdd={openAdd}
+        onEdit={openEdit}
+      />
+    );
 
   const action = mode ? (
     <button type="submit" form="income-form" disabled={!canSave} className="inline-flex h-11 min-w-11 items-center justify-center bg-transparent p-0 disabled:opacity-50">
@@ -276,7 +321,7 @@ export function ForecastPanel({ wide, asOf, onClose }: { wide: boolean; asOf: st
       <OverlayPanel
         wide={wide}
         depth={mode ? 1 : 0}
-        title={mode === "edit" ? "Edit income" : mode === "add" ? "Add income" : "Next 30 days"}
+        title={mode === "edit" ? "Edit income" : mode === "add" ? "Add income" : "Can I buy it?"}
         onClose={onClose}
         onBack={mode ? closeForm : undefined}
         form={Boolean(mode)}
@@ -296,74 +341,170 @@ export function ForecastPanel({ wide, asOf, onClose }: { wide: boolean; asOf: st
   );
 }
 
-function ForecastBody({ forecast, list, all, onAll, onAdd, onEdit }: { forecast: Forecast; list: IncomeList; all: boolean; onAll: () => void; onAdd: () => void; onEdit: (item: Income) => void }) {
-  if (forecast.empty || forecast.endCents == null || forecast.startCents == null) {
+function ForecastBody({
+  forecast,
+  list,
+  all,
+  price,
+  priceText,
+  onPrice,
+  onAll,
+  onAdd,
+  onEdit,
+}: {
+  forecast: Forecast;
+  list: IncomeList;
+  all: boolean;
+  price: number;
+  priceText: string;
+  onPrice: (cents: number, text: string) => void;
+  onAll: () => void;
+  onAdd: () => void;
+  onEdit: (item: Income) => void;
+}) {
+  const top = useMemo(() => priceMax(forecast), [forecast]);
+  const marks = useMemo(() => runway(forecast), [forecast]);
+  if (forecast.empty || forecast.endCents == null || forecast.startCents == null || !forecast.points?.length || !marks) {
     return (
       <div className="px-5 py-10 text-center" data-forecast="empty">
-        <p className="text-body">No cash accounts to forecast from.</p>
-        <p className="mt-1 text-meta text-muted">Add a checking or savings account on Accounts.</p>
+        <p className="text-body">No checking or wallet account to forecast from.</p>
+        <p className="mt-1 text-meta text-muted">Add one on Accounts.</p>
       </div>
     );
   }
 
+  const answer = buyAnswer(forecast, price);
   const events = all ? forecast.events : forecast.events.slice(0, SHOWN);
-  const lowest = forecast.lowest;
+  const aside = forecast.setAsideCents || 0;
+  const title = answer.answer === "today" ? "Yes, today." : answer.answer === "wait" && answer.date ? `Wait until ${dayName(answer.date)}.` : "Not within 30 days.";
+  const why =
+    answer.answer === "today"
+      ? `${dollars(answer.spareCents)} to spare at the low point`
+      : answer.answer === "wait"
+        ? `Today it would leave you ${shortDollars(answer.shortCents)} short`
+        : "Bills and set-asides need the rest";
+  const low = answer.low!;
+  const line = { ...marks, points: answer.ends, low };
+  const lowShort = low.cents < aside;
   return (
-    <div className="px-5 py-5" data-forecast="ready" data-end={forecast.endCents} data-lowest={lowest ? lowest.balanceCents : ""}>
-      <p className="text-meta text-muted">In {forecast.days} days · {day(forecast.end)}</p>
-      <p className="mt-2 text-ui-40 font-normal leading-none tracking-tight tabular-nums text-ink" style={forecast.endCents < 0 ? ALERT : undefined} data-forecast-end>
-        {money(forecast.endCents)}
-      </p>
-      <p className="mt-2 text-meta text-muted">
-        From {money(forecast.startCents)} in cash today
-        {forecast.asOf ? ` (balances as of ${asOfLabel(forecast.asOf)})` : ""}
-      </p>
+    <div className="px-5 py-5 font-outfit" data-forecast="ready" data-answer={answer.answer} data-buy-day={answer.day} data-price={answer.priceCents} data-lowest={low.cents} data-end={forecast.endCents}>
+      <div aria-live="polite">
+        <p className="text-[34px] font-semibold leading-10 tracking-[-0.035em]" data-buy-answer>
+          {title}
+        </p>
+        <p className={`mt-1.5 ${answer.answer === "today" ? "text-muted" : "text-ink"}`} data-buy-why>
+          {answer.answer === "today" ? null : <Icon name={answer.answer === "never" ? "alert" : "clock"} size={18} className="-mt-0.5 mr-1.5 inline-block align-middle" />}
+          {why}
+        </p>
+      </div>
+
+      <div className="mt-5 flex items-center justify-between gap-3">
+        <label htmlFor="buy-price" className="font-medium">
+          It costs
+        </label>
+        <span className="flex h-12 w-[150px] items-center rounded-ds-md bg-well px-3 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
+          <span className="text-figure font-semibold text-muted" aria-hidden="true">
+            <span className="ds-cur">$</span>
+          </span>
+          <input
+            id="buy-price"
+            value={priceText}
+            inputMode="decimal"
+            autoComplete="off"
+            aria-label="Price"
+            className="w-full min-w-0 bg-transparent text-right text-figure font-semibold tabular-nums outline-none focus-visible:outline-none"
+            onChange={(event) => {
+              const text = event.target.value;
+              const cents = priceFromInput(text);
+              onPrice(cents == null ? price : cents, text);
+            }}
+            data-price-input
+          />
+        </span>
+      </div>
+      <input
+        type="range"
+        className="ds-range mt-1"
+        min={0}
+        max={top}
+        step={STEP_CENTS}
+        value={Math.min(price, top)}
+        aria-label="Drag the price"
+        aria-valuetext={dollars(price)}
+        onChange={(event) => {
+          const cents = Number(event.target.value);
+          onPrice(cents, String(cents / 100));
+        }}
+        style={{ "--c": "var(--brand)", "--p": Math.min(100, (price / top) * 100) } as CSSProperties}
+        data-price-range
+      />
+
+      <div className="mt-3">
+        <div className="font-medium">If you bought it today</div>
+        <div className="mt-2">
+          <Runway
+            line={line}
+            lows={answer.lows}
+            base={forecast.points.map((point) => point.endCents)}
+            floor={aside}
+            label={`Cash for 30 days from checking and wallet, bills and paydays only, less ${dollars(price)} today. Lowest ${dollars(low.cents)} on ${dayName(low.date)}${aside ? `, with ${dollars(aside)} set aside` : ""}.`}
+          />
+        </div>
+        <div className="mt-3">
+          <Legend
+            items={[
+              { name: `low, ${low.date === forecast.today ? "today" : dayName(low.date)}`, value: dollars(low.cents), color: lowShort ? "var(--warn)" : "var(--ink)" },
+              ...(aside ? [{ name: "set aside", value: dollars(aside), color: "var(--muted)", hatch: true }] : []),
+            ]}
+          />
+        </div>
+        {lowShort ? (
+          <p className="mt-2 flex items-center gap-1.5 font-medium text-warn" data-buy-short>
+            <Icon name="alert" size={18} />
+            Short by {shortDollars(aside - low.cents)} at the low
+          </p>
+        ) : null}
+      </div>
+
       {forecast.stale ? (
-        <p className="mt-3 rounded-2xl border border-line px-3.5 py-3 text-meta text-muted" data-forecast-stale role="status">
-          Not live: {forecast.staleAccounts.join(", ")} {forecast.staleAccounts.length === 1 ? "has" : "have"} an older balance, so this starts from the last one saved.
+        <p className="mt-4 flex gap-2 rounded-card bg-well px-3.5 py-3 text-meta text-muted" data-forecast-stale role="status">
+          <Icon name="status" size={18} className="shrink-0" />
+          <span>
+            Not live: {forecast.staleAccounts.join(", ")} {forecast.staleAccounts.length === 1 ? "has" : "have"} an older balance, so this starts from the last one saved
+            {forecast.asOf ? ` (${asOfLabel(forecast.asOf)})` : ""}.
+          </span>
         </p>
       ) : null}
 
-      {lowest ? (
-        <div className="mt-6 flex items-baseline justify-between gap-3 border-t border-line pt-4" data-forecast-lowest>
-          <span className="text-body text-ink">Lowest point</span>
-          <span className="text-body font-medium tabular-nums" style={lowest.balanceCents < 0 ? ALERT : undefined}>
-            {money(lowest.balanceCents)} <span className="font-normal text-muted">{lowest.date === forecast.today ? "today" : day(lowest.date)}</span>
-          </span>
-        </div>
-      ) : null}
-
-      <h3 className="mt-6 text-meta text-muted">Coming up</h3>
+      <h3 className="mb-1 mt-6 text-section font-semibold">Coming up</h3>
       {forecast.events.length ? (
-        <ul className="mt-1 border-t border-line" data-forecast-events>
+        <ul data-forecast-events>
           {events.map((event, index) => (
-            <li key={`${event.billId || event.incomeId || event.owedId}-${event.date}-${index}`} className="flex min-h-[56px] items-center justify-between gap-3 border-b border-line py-2" data-forecast-event={event.billId || event.incomeId || event.owedId} data-kind={event.kind}>
-              <span className="min-w-0">
-                <span className="block truncate text-body text-ink">{event.name}</span>
-                <span className="block text-meta text-muted">{day(event.date)} · {event.kind === "income" ? "Income · " : event.kind === "owed" ? "Owed · " : ""}balance {money(event.balanceCents)}</span>
-              </span>
-              <span className="shrink-0 text-body font-medium tabular-nums text-ink">{money(event.amountCents, event.kind === "income")}</span>
+            <li key={`${event.billId || event.incomeId || event.owedId}-${event.date}-${index}`} className="flex min-h-[52px] items-center gap-3 border-t border-line py-2 first:border-t-transparent" data-forecast-event={event.billId || event.incomeId || event.owedId} data-kind={event.kind}>
+              <span className="w-[92px] shrink-0 whitespace-nowrap text-muted">{dayName(event.date)}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{event.name}</span>
+              <span className={`shrink-0 font-medium tabular-nums ${event.kind === "income" ? "text-gain" : ""}`}>{money(event.amountCents, event.kind === "income")}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-body text-muted" data-forecast-none>
+        <p className="text-muted" data-forecast-none>
           No bills in the next {forecast.days} days.
         </p>
       )}
       {forecast.events.length > SHOWN && !all ? (
-        <button type="button" className="mt-2 min-h-11 text-meta font-medium text-muted" onClick={onAll}>
+        <button type="button" className="ds-focus mt-1 min-h-11 font-medium text-accent" onClick={onAll}>
           Show all {forecast.events.length}
         </button>
       ) : null}
 
       {forecast.unknowns.length ? (
         <div className="mt-6" data-forecast-unknowns>
-          <h3 className="text-meta text-muted">Not counted</h3>
-          <ul className="mt-1 border-t border-line">
+          <h3 className="mb-1 text-section font-semibold">Not counted</h3>
+          <ul>
             {forecast.unknowns.map((item) => (
-              <li key={item.billId || item.incomeId || item.owedId} className="border-b border-line py-3" data-forecast-unknown={item.billId || item.incomeId || item.owedId}>
-                <span className="block text-body text-ink">{item.name}</span>
+              <li key={item.billId || item.incomeId || item.owedId} className="border-t border-line py-2.5 first:border-t-transparent" data-forecast-unknown={item.billId || item.incomeId || item.owedId}>
+                <span className="block font-medium">{item.name}</span>
                 <span className="block text-meta text-muted">{item.detail}</span>
               </li>
             ))}
@@ -373,35 +514,35 @@ function ForecastBody({ forecast, list, all, onAll, onAdd, onEdit }: { forecast:
 
       <div className="mt-6" data-forecast-income>
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-meta text-muted">Income</h3>
-          <button type="button" aria-label="Add income" onClick={onAdd} className="min-h-11 px-2 text-body font-medium text-accent">
+          <h3 className="text-section font-semibold">Income</h3>
+          <button type="button" aria-label="Add income" onClick={onAdd} className="ds-focus min-h-11 px-2 font-medium text-accent">
             Add
           </button>
         </div>
         {list.income.length ? (
-          <ul className="border-t border-line">
+          <ul>
             {list.income.map((item) => (
-              <li key={item.id} className="border-b border-line">
-                <button type="button" data-income-row={item.id} onClick={() => onEdit(item)} className="flex min-h-[56px] w-full items-center justify-between gap-3 py-2 text-left text-ink">
+              <li key={item.id} className="border-t border-line first:border-t-transparent">
+                <button type="button" data-income-row={item.id} onClick={() => onEdit(item)} className="ds-focus flex min-h-[56px] w-full items-center justify-between gap-3 py-2 text-left text-ink">
                   <span className="min-w-0">
-                    <span className="block truncate text-body">{item.name}</span>
+                    <span className="block truncate font-medium">{item.name}</span>
                     <span className="block truncate text-meta text-muted">
                       {REPEATS.find((entry) => entry.id === item.recurrence)?.name || item.recurrence} · next {day(item.upcoming)} · {item.accountName}
                     </span>
                   </span>
-                  <span className="shrink-0 text-body font-medium tabular-nums">{money(item.amountCents, true)}</span>
+                  <span className="shrink-0 font-medium tabular-nums text-gain">{money(item.amountCents, true)}</span>
                 </button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-body text-muted" data-income-none>
+          <p className="text-muted" data-income-none>
             No recurring income yet. Add a paycheck to count it here.
           </p>
         )}
       </div>
 
-      <p className="mt-6 text-meta text-muted">Cash balances, recurring bills, and the recurring income you entered.</p>
+      <p className="mt-6 text-meta text-muted">Checking and wallet, bills and paydays only. No guessed spending.</p>
     </div>
   );
 }
