@@ -131,7 +131,7 @@ const TOOLS = {
             type: "object",
             properties: {
               id: { type: "string", description: "Plaid transaction_id." },
-              accountId: { type: "string", description: "Plaid account_id, as sent to save_balances." },
+              accountId: { type: "string", description: "Plaid account_id, as sent to save_balances (never a hub id like acct-...)." },
               date: { type: "string", description: "YYYY-MM-DD." },
               name: { type: "string" },
               amount: { type: "number", description: "Dollars with Plaid's sign: positive is money out, negative is money in. Not zero." },
@@ -165,7 +165,7 @@ const TOOLS = {
           items: {
             type: "object",
             properties: {
-              id: { type: "string", description: "Plaid account_id." },
+              id: { type: "string", description: "Plaid account_id as Plaid sends it, never a hub id (acct-...)." },
               name: { type: "string" },
               type: { type: "string", description: "checking, savings, credit card, loan, student, brokerage, retirement, investment, or a Plaid type. Others save as other." },
               institution: { type: "string" },
@@ -632,12 +632,32 @@ function readBalance(raw, at, fields, now) {
   };
 }
 
+// The hub adds its own prefix (acct-plaid-, fin-plaid-) to Plaid ids. A hub id sent back (acct-..., fin-...) would be
+// prefixed again and saved as a second copy of the account, so it is refused instead.
+const HUB_ID = /^(acct|fin)-/i;
+const HUB_ID_MESSAGE =
+  "Send Plaid's own ids, not hub ids (acct-... or fin-...). The hub adds its prefix itself, so a hub id would save a second copy. " +
+  "Accounts Joe entered by hand are his to update; leave him an open loop with the new balance instead.";
+
+function hubIdFields(list, key) {
+  const fields = [];
+  list.forEach((raw, index) => {
+    if (!isPlainObject(raw)) return;
+    for (const name of ["id", "accountId", "replaces"]) {
+      if (typeof raw[name] === "string" && HUB_ID.test(raw[name].trim())) fields.push(`${key}[${index}].${name}`);
+    }
+  });
+  return fields;
+}
+
 function readBatch(args, key, cap, read, now) {
   const extra = Object.keys(args).filter((name) => name !== key);
   if (extra.length) return { error: fieldsError(extra.sort()) };
   const list = args[key];
   if (!Array.isArray(list) || !list.length) return { error: fieldsError([key]) };
   if (list.length > cap) return { error: toolError(`Send at most ${cap} ${key} per call.`, { fields: [key], max: cap }) };
+  const hub = hubIdFields(list, key);
+  if (hub.length) return { error: toolError(HUB_ID_MESSAGE, { fields: hub }) };
   const fields = [];
   const items = list.map((raw, index) => read(raw, `${key}[${index}]`, fields, now));
   if (fields.length) return { error: fieldsError(fields) };

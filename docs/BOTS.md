@@ -100,7 +100,7 @@ Task tools need `JOEHUB_BACKEND_TASKS=sqlite`; until then they answer "tasks not
 
 How Ledger's data lands in Finance:
 
-- Plaid account `X` is the account `acct-plaid-X`; Plaid transaction `Y` is the row `fin-plaid-Y` with sourceId `plaid:Y`. Sending the same id again updates that row or account, never a second one.
+- Plaid account `X` is the account `acct-plaid-X`; Plaid transaction `Y` is the row `fin-plaid-Y` with sourceId `plaid:Y`. Sending the same id again updates that row or account, never a second one. Send Plaid's own ids only: a hub id (`acct-...`, `fin-...`) is refused, because the hub would prefix it again and save a second copy. Accounts Joe entered by hand are his to update.
 - Amounts become whole cents. Money out is an expense. Money in is a refund when its category matches one of Joe's categories, otherwise income. A category that matches none is left empty for Joe to pick.
 - Ledger's first values stay on the row and each later save goes to `ledger.latest`, which shows until Joe corrects the row. Once he does, his values show and Ledger's keep landing in `ledger.latest` (FD). Manual rows and accounts are never changed, and debt terms Joe typed stay over Ledger's figures.
 - A posted transaction sent with `replaces` takes over its pending row instead of adding a new one, including a pending row already linked to a bill payment Joe recorded.
