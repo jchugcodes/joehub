@@ -547,23 +547,13 @@ test("tasks add and the unfinished list work at phone and desktop widths", { tim
 
     await size(send, 390, 844);
     await send("Page.navigate", { url: `${base()}/` });
-    await waitFor(send, "document.querySelector('a.tasks-type') ? 'yes' : ''", "home card");
+    // TD: Home is Today now. The old tasks card is gone; the hero shows the next open task.
+    await waitFor(send, "document.querySelector('[data-hero-task]') ? 'yes' : ''", "today hero");
     assert.equal(
-      await evalPage(
-        send,
-        "String((document.querySelector('a.tasks-type').innerText.match(/Open tasks/g) || []).length)",
-      ),
-      "1",
-    );
-    assert.equal(
-      await evalPage(
-        send,
-        "(() => { const text = document.querySelector('a.tasks-type').innerText; return text.includes('Open') && text.includes('Blocked') && text.includes('Due today') && text.includes('Buy synthetic oats') ? 'yes' : text; })()",
-      ),
+      await evalPage(send, "(document.body.innerText || '').includes('Buy synthetic oats') ? 'yes' : 'no'"),
       "yes",
     );
-    await evalPage(send, "document.querySelector('a.tasks-type').scrollIntoView({ block: 'center' }); 'yes'");
-    await shot(send, "tasks_home_card_390.png");
+    await shot(send, "tasks_today_390.png");
   } finally {
     await page.close();
     await stopProcess(chrome);
