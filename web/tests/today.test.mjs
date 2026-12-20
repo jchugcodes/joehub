@@ -29,7 +29,7 @@ import {
 const NOW = Date.parse("2026-12-17T14:00:00-05:00");
 const DAY = 24 * 60 * 60 * 1000;
 
-test("the hero's order is the Tasks page's default: newest first, ties by id, Done left out", () => {
+test("the hero's order is the Tasks page's default: late first, then newest first, ties by id, Done left out", () => {
   const tasks = [
     { id: "b", title: "Water the ferns", status: "To do", createdAt: 100 },
     { id: "a", title: "Return the library book", status: "Doing", createdAt: 300 },
@@ -40,6 +40,14 @@ test("the hero's order is the Tasks page's default: newest first, ties by id, Do
   assert.deepEqual(openTasksInOrder(tasks).map((task) => task.id), ["a", "d", "b"]);
   assert.deepEqual(openTasksInOrder([]), []);
   assert.deepEqual(openTasksInOrder(undefined), []);
+  // TG2: a late task jumps the queue, then today, then coming up, then no date.
+  const dated = [
+    ...tasks,
+    { id: "late", title: "Renew the sample permit", status: "To do", createdAt: 50, dueDate: "2026-12-15" },
+    { id: "today", title: "Pick up the sample parcel", status: "To do", createdAt: 60, dueDate: "2026-12-17" },
+    { id: "soon", title: "Clean the bike chain", status: "To do", createdAt: 70, dueDate: "2026-12-20" },
+  ];
+  assert.deepEqual(openTasksInOrder(dated, NOW).map((task) => task.id), ["late", "today", "soon", "a", "d", "b"]);
 });
 
 test("done today counts tasks finished on the Detroit day, not the UTC day", () => {

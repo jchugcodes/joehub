@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Icon } from "../../components/Icon";
-import { SettingsLink } from "../../components/SettingsLink";
+import { AreaHead, HeadButton } from "../../components/AreaHead";
+import { HeroCard } from "../../components/HeroCard";
+import { Notice } from "../../components/Notice";
+import { Ticks } from "../../components/Ticks";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { EditConflictNotice } from "../../components/EditConflictNotice";
@@ -18,8 +21,8 @@ import { useSkeletonPhase } from "../../components/SkeletonHold";
 import { readOverlayHold } from "../../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../../lib/skeleton-gate.mjs";
 import type { GroceryItem } from "../../lib/contract";
-import { existingName, groupGrocery, sectionSuggestions } from "../../lib/grocery.mjs";
-import { Wordmark } from "../../components/Brand";
+import { existingName, sectionSuggestions } from "../../lib/grocery.mjs";
+import { checkedInOrder, grocerySections, groceryTally, nameList } from "../../lib/grocery-view.mjs";
 
 const CACHE_DB = "joehub-grocery";
 const CACHE_STORE = "cache";
@@ -89,13 +92,6 @@ async function writeCache(items: GroceryItem[], savedAt: number) {
 function newKey() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   return `key-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function metaLine(item: GroceryItem) {
-  const quantity = item.quantity?.trim() || "";
-  const section = item.section?.trim() || "";
-  if (quantity && section) return `${quantity} · ${section}`;
-  return quantity || section;
 }
 
 function formatDetroit(ms: number) {
@@ -588,47 +584,50 @@ export default function GroceryPage() {
     }
   }
 
-  const groups = useMemo(() => groupGrocery(items) as { label: string; items: GroceryItem[] }[], [items]);
-  const sections = useMemo(() => sectionSuggestions(items) as string[], [items]);
+  const sections = useMemo(() => grocerySections(items) as { label: string; items: GroceryItem[]; left: number }[], [items]);
+  const suggestions = useMemo(() => sectionSuggestions(items) as string[], [items]);
   const hint = existingName(items, draft.name, editingId || "");
-  const checkedItems = items
-    .filter((item) => item.checked)
-    .slice()
-    .sort((left, right) => (left.checkedAt || left.updatedAt) - (right.checkedAt || right.updatedAt) || left.createdAt - right.createdAt || (left.id < right.id ? -1 : 1));
+  const tally = groceryTally(items) as { total: number; checked: number; left: number };
+  const checkedItems = checkedInOrder(items) as GroceryItem[];
   const checkedCount = checkedItems.length;
-  const checkedNames =
-    checkedItems.length <= 1
-      ? checkedItems.map((item) => item.name).join("")
-      : checkedItems.length === 2
-        ? `${checkedItems[0].name} and ${checkedItems[1].name}`
-        : `${checkedItems
-            .slice(0, -1)
-            .map((item) => item.name)
-            .join(", ")}, and ${checkedItems[checkedItems.length - 1].name}`;
+  const checkedNames = nameList(checkedItems.map((item) => item.name));
   const addDisabled = offline || mode !== "ready";
   const saveDisabled = offline || saving || (Boolean(editingId) && conflict?.kind === "gone");
   const selectedItem = items.find((item) => item.id === selectedId) || null;
   const panelOffline = overlayOn && (overlayHold === "offline" || offline);
   const panelOpen = overlayOn && (Boolean(selectedItem) || (sheet && Boolean(editingId)));
+  const listCard = "overflow-hidden rounded-card bg-surface shadow-raised";
+
+  function askClear() {
+    if (offline) {
+      setCheckNotice(true);
+      return;
+    }
+    setFormError("");
+    setConfirmClear(true);
+  }
 
   const banners = (
     <>
       {link === "offline" && savedAt ? (
-        <p role="status" data-offline="true" data-link="offline" className="pointer-events-none mx-4 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
-          Offline
-          <span className="mt-0.5 block text-meta font-normal text-muted">Last updated {formatDetroit(savedAt)}</span>
-          <span className="block text-meta font-normal text-muted">America/Detroit</span>
+        <p role="status" data-offline="true" data-link="offline" className="mx-5 mt-3 flex items-start gap-3 rounded-card bg-surface px-4 py-3 font-medium text-ink shadow-floating">
+          <Icon name="offline" size={20} className="mt-0.5 shrink-0" />
+          <span>
+            Offline
+            <span className="mt-0.5 block text-meta font-normal text-muted">Last updated {formatDetroit(savedAt)}</span>
+            <span className="block text-meta font-normal text-muted">America/Detroit</span>
+          </span>
         </p>
       ) : null}
       {link === "reconnecting" ? (
-        <p role="status" data-offline="true" data-link="reconnecting" className="pointer-events-none mx-4 mt-3 rounded-2xl border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_14%,var(--surface))] px-3.5 py-3 text-body font-medium text-ink">
+        <p role="status" data-offline="true" data-link="reconnecting" className="mx-5 mt-3 rounded-card bg-[color-mix(in_srgb,var(--warn)_14%,var(--surface))] px-4 py-3 font-medium text-ink shadow-floating">
           Reconnecting…
         </p>
       ) : null}
       {link === "back" ? (
-        <p role="status" data-link="back" className="pointer-events-none mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body font-medium text-ink">
+        <p role="status" data-link="back" className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-card bg-surface py-1 pl-4 pr-1 font-medium text-ink shadow-floating">
           <span>Back online</span>
-          <button type="button" className="pointer-events-auto min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setLink("live")}>
+          <button type="button" className="ds-focus pointer-events-auto min-h-11 rounded-pill px-3 text-meta font-medium text-muted" onClick={() => setLink("live")}>
             Dismiss
           </button>
         </p>
@@ -637,111 +636,133 @@ export default function GroceryPage() {
   );
 
   return (
-    <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`grocery-type ${wide ? "flex min-w-0 items-start gap-6 px-8 pt-4" : "min-w-0"}`}>
-      <div className={`relative min-w-0 flex-1 ${wide ? (sheet ? "max-w-[520px] opacity-50" : "max-w-[640px]") : ""}`}>
-        <header className={`relative flex items-start justify-between gap-3 ${wide ? "" : "px-5 pt-2"}`}>
-          {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
-          <div>
-            <p className="text-meta text-muted"><Wordmark /></p>
-            <h1 className="text-title font-medium">Grocery</h1>
-          </div>
-          <SettingsLink />
-        </header>
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20">{banners}</div>
-        {checkedCount > 0 ? (
-          <div data-checked-bar="true" className="relative z-30 mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-ink">
-            <p className="text-body text-ink">{checkedCount} checked</p>
-            <button
-              type="button"
-              className="flex min-h-11 items-center justify-center rounded-xl bg-ink px-4 text-body font-medium text-page disabled:opacity-50"
-              aria-disabled={offline || undefined}
-              onClick={() => {
-                if (offline) {
-                  setCheckNotice(true);
-                  return;
-                }
-                setFormError("");
-                setConfirmClear(true);
-              }}
-            >
-              Remove checked
+    <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`grocery-type ${wide ? "flex min-w-0 items-start gap-6 pr-5" : "min-w-0"}`}>
+      <div className={`relative min-w-0 flex-1 ${wide ? "max-w-[600px]" : ""}`}>
+        <AreaHead title="Grocery" bar={skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}>
+          {checkedCount > 0 ? (
+            <button type="button" data-clear-checked="" aria-disabled={offline || undefined} onClick={askClear} className="ds-focus inline-flex min-h-11 items-center rounded-pill px-3 font-semibold text-accent">
+              Clear {checkedCount}
             </button>
-          </div>
-        ) : null}
+          ) : null}
+          <HeadButton icon="plus" label="Add an item" onClick={openAdd} disabled={addDisabled} />
+        </AreaHead>
+        {/* The connection notes float over the top of the list, so the rows never move under a thumb. */}
+        <div className="pointer-events-none absolute inset-x-0 top-[48px] z-20">{banners}</div>
         {checkNotice ? (
-          <p role="status" data-check-notice="true" className="relative z-30 mx-4 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-body">
+          <p role="status" data-check-notice="true" className="relative z-30 mx-5 mt-3 flex items-center gap-2 rounded-card bg-surface px-4 py-3 font-medium shadow-raised">
+            <Icon name="offline" size={18} className="shrink-0" />
             Can't check off offline
           </p>
         ) : null}
         {listError ? (
-          <p role="alert" className="mx-4 mt-3 text-meta font-medium text-warn">
+          <p role="alert" className="relative z-30 mx-5 mt-3 flex items-center gap-2 text-meta font-medium text-warn">
+            <Icon name="alert" size={16} className="shrink-0" />
             {listError}
           </p>
         ) : null}
         {bones ? <GrocerySkeleton /> : null}
         {showError ? <LoadError onRetry={() => { setMode("loading"); restart(); void load(); }} /> : null}
         {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No items.</p> : null}
+        {!blocked && mode === "loading" && !skeletonOn ? (
+          <p className="mt-5 px-5 text-meta text-muted" role="status">
+            Loading the list…
+          </p>
+        ) : null}
+        {!blocked && mode === "error" && !skeletonOn ? (
+          <div className="reveal mt-3 px-5" data-state="error">
+            <Notice tone="warn" icon="alert" title="Grocery didn’t load" body="Your list is safe. Try again in a moment." action="Retry" onAction={() => void load()} />
+          </div>
+        ) : null}
         {!blocked && mode === "ready" && items.length === 0 ? (
-          <div className="reveal mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
-            <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--table-header)] text-ink" data-empty-icon="true">
-              <Icon name="check-square" size={28} />
-            </span>
-            <p className="mt-4 text-section font-medium">No items</p>
-            <button
-              type="button"
-              className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
-              onClick={openAdd}
-              disabled={addDisabled}
-            >
-              Add an item
-            </button>
+          <div className="reveal mt-3 px-5" data-empty="true">
+            <div className="rounded-card bg-surface p-5 shadow-raised" data-notice="plain">
+              <span className="text-ink" data-empty-icon="true">
+                <Icon name="groceries" size={28} />
+              </span>
+              <h2 className="mt-3 text-section font-semibold">No items</h2>
+              <p className="mt-1 text-muted">The list is empty.</p>
+            </div>
           </div>
         ) : null}
         {!blocked && mode === "ready" && items.length > 0 ? (
-          <div className="reveal" data-reveal="grocery">
-            {groups.map((group) => (
-              <section key={group.label} aria-label={group.label}>
-                <h2 className="mt-4 flex items-baseline justify-between px-5 text-section font-medium">
+          <div className="reveal mt-2 space-y-3 px-5" data-reveal="grocery">
+            <div data-grocery-hero="" data-left={tally.left} data-in-cart={tally.checked}>
+              <HeroCard
+                notch={
+                  <>
+                    <b>{tally.checked}</b> in the cart
+                  </>
+                }
+                label="To get"
+                value={tally.left}
+              >
+                <Ticks
+                  count={Math.min(40, Math.max(8, tally.total * 3))}
+                  height={26}
+                  label={`${tally.checked} of ${tally.total} in the cart`}
+                  parts={[
+                    { value: tally.checked, color: "var(--brand)" },
+                    { value: tally.left, color: "var(--hero-low)" },
+                  ]}
+                />
+              </HeroCard>
+            </div>
+            {sections.map((group) => (
+              <section key={group.label} aria-label={group.label} data-section-left={group.left}>
+                <h2 className="flex min-h-tap items-center justify-between text-section font-semibold">
                   <span>{group.label}</span>
-                  <span className="text-meta font-normal text-muted">{group.items.length}</span>
+                  <span className="font-medium text-muted">{group.left || <Icon name="check" size={18} />}</span>
                 </h2>
-                <ul className="mt-2 space-y-2 px-4">
+                <ul className={listCard}>
                   {group.items.map((item: GroceryItem) => {
-                    const meta = metaLine(item);
+                    const quantity = item.quantity?.trim() || "";
+                    const selected = overlayOn && wide && item.id === selectedId;
                     return (
-                      <SwipeRow key={item.id} disabled={offline || mode !== "ready"} onDelete={() => {
+                      <SwipeRow
+                        key={item.id}
+                        disabled={offline || mode !== "ready"}
+                        onDelete={() => {
                           if (selectedId === item.id) setSelectedId("");
                           swipe.begin(item.id);
-                        }} aria-current={overlayOn && wide && item.id === selectedId ? "true" : undefined} data-selected={overlayOn && wide && item.id === selectedId ? "true" : undefined} className={`card flex min-w-0 items-center ${overlayOn && wide && item.id === selectedId ? "row-selected" : ""}`}>
+                        }}
+                        aria-current={selected ? "true" : undefined}
+                        data-selected={selected ? "true" : undefined}
+                        className="flex min-w-0 items-stretch pl-4 pr-1 before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-line first:before:hidden"
+                        style={{ backgroundColor: selected ? "var(--selected-row)" : "var(--surface)", ...(selected ? { boxShadow: "inset 0 0 0 1px var(--selected-row-line)" } : {}) }}
+                      >
+                        {/* The whole row is the checkbox, for one hand in the store. The small button at the end opens the item. */}
                         <button
                           type="button"
                           role="checkbox"
                           aria-checked={item.checked ? "true" : "false"}
                           aria-label={item.checked ? `Uncheck ${item.name}` : `Check ${item.name}`}
-                          className="grid h-11 w-11 shrink-0 place-items-center"
+                          className="ds-focus flex min-h-row min-w-0 flex-1 items-center gap-3 rounded-ds-sm py-2 text-left"
                           onClick={() => void toggle(item)}
                         >
-                          {item.checked ? (
-                            <span className="grid h-6 w-6 place-items-center rounded-full bg-ink text-page" aria-hidden="true">
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                                <path d="M5 12.5 10 17.5 19 7.5" />
-                              </svg>
+                          <span className="ds-check" data-on={item.checked ? "true" : "false"} aria-hidden="true">
+                            <Icon name="check" size={16} strokeWidth={3} />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span data-item-name="" className={`block text-ui-17 font-medium leading-[22px] [overflow-wrap:anywhere] ${item.checked ? "text-muted line-through" : ""}`}>
+                              {item.name}
                             </span>
-                          ) : (
-                            <span className="h-6 w-6 rounded-full border border-subtle-border" aria-hidden="true" />
-                          )}
+                            {item.notes ? <span className="block truncate text-meta leading-[18px] text-muted">{item.notes}</span> : null}
+                          </span>
+                          {quantity ? (
+                            <span data-item-quantity="" className={`max-w-[38%] shrink-0 truncate text-right tabular-nums ${item.checked ? "text-muted" : "text-muted-strong"}`}>
+                              {quantity}
+                            </span>
+                          ) : null}
                         </button>
                         <button
                           type="button"
                           data-item-id={item.id}
-                          className="min-h-11 min-w-0 flex-1 py-3.5 pr-3.5 text-left disabled:opacity-60"
+                          className="ds-focus grid w-11 shrink-0 place-items-center rounded-pill text-muted disabled:opacity-50"
                           aria-label={`Edit ${item.name}`}
                           disabled={offline}
                           onClick={() => (overlayOn ? openItem(item) : openEdit(item))}
                         >
-                          <p className={`break-words text-body font-medium ${item.checked ? "text-muted line-through" : ""}`}>{item.name}</p>
-                          {meta ? <p className="mt-1 break-words text-meta text-muted">{meta}</p> : null}
-                          {item.notes ? <p className="mt-1 break-words text-meta text-muted">{item.notes}</p> : null}
+                          <Icon name="more" size={20} />
                         </button>
                       </SwipeRow>
                     );
@@ -749,34 +770,14 @@ export default function GroceryPage() {
                 </ul>
               </section>
             ))}
-            {wide ? (
-              <button
-                type="button"
-                className="ml-4 mt-4 flex min-h-12 max-w-[200px] items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
-                onClick={openAdd}
-                disabled={addDisabled}
-              >
-                Add an item
-              </button>
-            ) : null}
           </div>
         ) : null}
       </div>
       {wide && !sheet && !panelOpen ? (
-        <aside className="card h-fit w-[400px] shrink-0 p-5">
-          <h2 className="text-section font-medium">Select an item</h2>
+        <aside className="mt-[52px] h-fit w-[360px] shrink-0 rounded-card bg-surface p-5 shadow-raised" data-item-aside="">
+          <Icon name="groceries" size={28} className="text-muted" />
+          <h2 className="mt-3 text-section font-semibold text-muted">Select an item</h2>
         </aside>
-      ) : null}
-      {!wide && items.length > 0 ? (
-        <button
-          type="button"
-          aria-label="Add an item"
-          className="reveal fixed bottom-[100px] right-5 z-20 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-floating disabled:opacity-50"
-          onClick={openAdd}
-          disabled={addDisabled}
-        >
-          <Icon name="plus" size={24} strokeWidth={2.2} />
-        </button>
       ) : null}
       {(() => {
         const itemForm = (
@@ -856,12 +857,12 @@ export default function GroceryPage() {
                     className={WELL_FIELD}
                   >
                     <option value="">None</option>
-                    {sections.map((section) => (
+                    {suggestions.map((section) => (
                       <option key={section} value={section}>
                         {section}
                       </option>
                     ))}
-                    {draft.section && !sections.includes(draft.section) ? <option value={draft.section}>{draft.section}</option> : null}
+                    {draft.section && !suggestions.includes(draft.section) ? <option value={draft.section}>{draft.section}</option> : null}
                   </select>
                 </div>
               </FieldRow>

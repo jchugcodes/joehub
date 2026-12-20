@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Icon } from "../../components/Icon";
-import { SettingsLink } from "../../components/SettingsLink";
+import { AreaHead, HeadButton } from "../../components/AreaHead";
+import { Notice } from "../../components/Notice";
+import { Ticks } from "../../components/Ticks";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "../../components/LivePages";
 import { ConfirmDialog, OverlayPanel } from "../../components/OverlayPanel";
 import { changedFields, resolveEdit } from "../../lib/live-conflict.mjs";
@@ -17,7 +19,7 @@ import { readSkeletonHold } from "../../lib/skeleton-gate.mjs";
 import { ManageLists, Swatch, TaskListMenu, listAccent, type TaskList } from "../../components/TaskLists";
 import { detroitCalendarDate } from "../../lib/detroit-date.mjs";
 import { nextPaletteColor, resolveTaskList } from "../../lib/list-display.mjs";
-import { Wordmark } from "../../components/Brand";
+import { byCreated, dueGroups, dueText, isLate, lateFirst } from "../../lib/tasks-view.mjs";
 import { SwipeRow, UndoNote } from "../../components/SwipeRow";
 import { useSwipeDelete } from "../../lib/use-swipe-delete";
 import { tabMemory, useTabRecall, useTabRemember } from "../../lib/use-tab-memory";
@@ -54,23 +56,25 @@ interface Draft {
   project: string;
 }
 
+/** A bot at work on this task: the Tangerine wash, what it is doing, and its progress as ticks. */
 function BotLine({ bot }: { bot: NonNullable<Task["bot"]> }) {
   const progress = typeof bot.progress === "number" ? Math.max(0, Math.min(100, bot.progress)) : null;
-  const waiting = progress == null;
+  const saysPercent = progress != null && bot.detail.includes(`${progress}%`);
   return (
-    <div className={`mt-2 rounded-xl px-3 py-2.5 ${waiting ? "bg-[#3A86C81F] text-[#3A86C8]" : "bg-brand/[0.12] text-accent"}`} data-bot={bot.name}>
-      <div className="flex items-start gap-2">
-        {waiting ? <Icon name="bot" size={16} className="mt-0.5 shrink-0" /> : null}
-        <p className="min-w-0 text-meta">
-          <span className="font-medium">{bot.name}</span>
-          <span className="font-normal text-muted"> {bot.detail}</span>
+    <div className="rounded-card px-4 py-3 font-outfit text-ink" style={{ background: "color-mix(in srgb, var(--brand) 12%, var(--surface))" }} data-bot={bot.name}>
+      <div className="flex items-start gap-3">
+        <Icon name="bot" size={20} className="mt-px shrink-0" />
+        <p className="min-w-0 flex-1 text-meta leading-[20px]">
+          <span className="font-semibold">{bot.name}</span>
+          <span className="text-muted-strong"> {bot.detail}</span>
         </p>
+        {progress != null && !saysPercent ? <span className="shrink-0 font-semibold tabular-nums">{progress}%</span> : null}
       </div>
-      {waiting ? null : (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface" aria-hidden="true">
-          <div className="h-full rounded-full bg-brand" style={{ width: `${progress}%` }} />
+      {progress != null ? (
+        <div className="mt-2">
+          <Ticks count={30} height={18} label={`${bot.name} is ${progress}% done`} parts={[{ value: progress, color: "var(--brand)" }, { value: 100 - progress, color: "color-mix(in srgb, var(--ink) 18%, transparent)" }]} />
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -133,11 +137,6 @@ function completedLabel(ms: number) {
   const day = Number(ymd.slice(8, 10));
   if (!month || !day) return "Completed";
   return `Completed ${MONTHS[month - 1]} ${day}`;
-}
-
-function taskMeta(task: Task, lists: TaskList[] = [], today = detroitToday()) {
-  const list = task.project ? resolveTaskList(task.project, lists).label : "";
-  return [list, task.priority, task.dueDate ? dueLabel(task.dueDate, today) : ""].filter(Boolean).join(" · ");
 }
 
 function formatDetroit(ms: number) {
@@ -222,6 +221,8 @@ export default function TasksPage() {
   const [manageSaving, setManageSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [selectedId, setSelectedId] = useState("");
+  // TG2: finishing a task says Done with Undo for a few seconds; Undo reopens it.
+  const [doneNote, setDoneNote] = useState<Task | null>(null);
   const savingRef = useRef(false);
   const actingRef = useRef(false);
   const idemRef = useRef("");
@@ -247,6 +248,9 @@ export default function TasksPage() {
     },
   });
   const tasks = useMemo(() => (swipe.hidden.length ? allTasks.filter((task) => !swipe.hidden.includes(task.id)) : allTasks), [allTasks, swipe.hidden]);
+  // Read by async handlers, which would otherwise see the swipe state from when they started.
+  const hiddenRef = useRef<string[]>([]);
+  hiddenRef.current = swipe.hidden;
   const kept = useMemo<TasksMemory>(() => ({ tasks, lists, savedAt }), [tasks, lists, savedAt]);
   // A search shows only its matches, so only the full list is kept.
   useTabRemember(MEMORY_KEY, kept, mode === "ready" && whole && !activeQuery);
@@ -756,6 +760,8 @@ export default function TasksPage() {
       if (snap) writeCache(snap.tasks.map((item) => (item.id === nextTask.id ? nextTask : item)), at);
       setTasks((current) => current.map((item) => (item.id === nextTask.id ? nextTask : item)));
       setSavedAt(at);
+      // A row swiped away while this was saving gets no Done note.
+      if (!hiddenRef.current.includes(nextTask.id)) setDoneNote(nextTask);
       if (!queryRef.current.trim()) void load();
     } catch {
       // The list stays as it was. Complete stays available once the network returns.
@@ -778,6 +784,7 @@ export default function TasksPage() {
       }
       if (!response.ok || !body || !("id" in body)) return;
       const nextTask = body as Task;
+      setDoneNote((current) => (current?.id === nextTask.id ? null : current));
       const snap = readCache();
       const without = (snap?.tasks || []).filter((item) => item.id !== nextTask.id);
       rememberUnfinished([nextTask, ...without], Date.now());
@@ -791,6 +798,12 @@ export default function TasksPage() {
       actingRef.current = false;
     }
   }
+
+  useEffect(() => {
+    if (!doneNote) return undefined;
+    const timer = window.setTimeout(() => setDoneNote(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [doneNote]);
 
   function submitSearch(event: React.FormEvent) {
     event.preventDefault();
@@ -821,10 +834,14 @@ export default function TasksPage() {
   const controlsDisabled = offline || mode !== "ready";
   const openTasks = tasks.filter((task) => task.status !== "Done");
   const completedTasks = activeQuery ? [] : tasks.filter((task) => task.status === "Done");
-  const groups = useMemo(() => {
-    const dir = sortOrder === "oldest" ? 1 : -1;
-    const ordered = [...(activeQuery ? tasks : openTasks)].sort((left, right) => dir * ((left.createdAt || 0) - (right.createdAt || 0)) || (left.id < right.id ? -1 : 1));
-    if (activeQuery || group === "all") return [{ key: "all", label: "", items: ordered }];
+  // A test's pinned time (asOf) also sets which tasks are late; otherwise it is today in Detroit.
+  const asOfAt = asOf ? (/^\d{4}-\d{2}-\d{2}$/.test(asOf) ? Number.NaN : Date.parse(asOf)) : Number.NaN;
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? asOf : Number.isFinite(asOfAt) ? detroitToday(asOfAt) : detroitToday();
+  const sections = useMemo(() => {
+    const order = sortOrder;
+    if (activeQuery) return [{ key: "all", label: "", items: lateFirst(tasks, today, order) as Task[] }];
+    if (group === "all") return dueGroups(openTasks, today, order) as { key: string; label: string; items: Task[] }[];
+    const ordered = lateFirst(openTasks, today, order) as Task[];
     const labelFor = (task: Task) => (group === "status" ? task.status : resolveTaskList(task.project, lists).label);
     const statusOrder = ["Doing", "To do", "Blocked"];
     const seen = [...new Set(ordered.map(labelFor))];
@@ -833,206 +850,221 @@ export default function TasksPage() {
         ? [...statusOrder.filter((status) => seen.includes(status as Task["status"])), ...seen.filter((status) => !statusOrder.includes(status))]
         : [...seen.filter((label) => label !== "No list").sort((a, b) => a.localeCompare(b)), ...seen.filter((label) => label === "No list")];
     return labels.map((label) => ({ key: label, label, items: ordered.filter((task) => labelFor(task) === label) }));
-  }, [activeQuery, group, lists, openTasks, sortOrder, tasks]);
-  const showFab = !blocked && !wide && !offline && mode === "ready" && !activeQuery && openTasks.length > 0;
+  }, [activeQuery, group, lists, openTasks, sortOrder, tasks, today]);
   const selectedTask = tasks.find((task) => task.id === selectedId) || null;
   const panelOffline = overlayOn && (overlayHold === "offline" || offline);
   const panelOpen = overlayOn && (Boolean(selectedTask) || (sheet === "edit" && Boolean(editingId)));
-  const showAddBar = !blocked && !showFab && !offline && !activeQuery && wide && openTasks.length > 0;
+  const lateCount = openTasks.filter((task) => isLate(task, today)).length;
   function renderTask(task: Task) {
     const done = task.status === "Done";
-    const meta = taskMeta(task, lists);
+    const late = isLate(task, today);
+    const when = dueText(task, today);
+    const list = task.project ? resolveTaskList(task.project, lists) : null;
     const statusColor = STATUS_VAR[task.status] || "var(--muted)";
     const listColor = listAccent(resolveTaskList(task.project, lists).color);
     const accent = activeQuery ? "" : group === "status" ? statusColor : group === "project" && listColor ? listColor : "";
-    const created = createdLabel(task.createdAt);
     const selected = overlayOn && wide && task.id === selectedId;
+    const bot = task.bot && !done ? task.bot : null;
+    const progress = bot && typeof bot.progress === "number" ? Math.max(0, Math.min(100, bot.progress)) : null;
+    // One line under the name: what state it is in, where it lives, when it is due (in warn when late), then the note.
+    const parts: { text: string; warn?: boolean; when?: boolean }[] = done
+      ? [{ text: typeof task.completedAt === "number" ? completedLabel(task.completedAt) : "Completed" }]
+      : [
+          ...(group !== "status" && task.status !== "To do" ? [{ text: task.status }] : []),
+          ...(group !== "project" && list ? [{ text: list.label }] : []),
+          // The Today group already says when.
+          ...(when && !(group === "all" && !activeQuery && when === "Today") ? [{ text: when, warn: late, when: true }] : []),
+          ...(task.notes ? [{ text: task.notes }] : []),
+        ];
+    const shadow = [accent ? `inset 3px 0 0 ${accent}` : "", selected ? "inset 0 0 0 1px var(--selected-row-line)" : ""].filter(Boolean).join(", ");
     return (
       <SwipeRow
         key={task.id}
         disabled={offline || mode !== "ready"}
         onDelete={() => {
           if (selectedId === task.id) setSelectedId("");
+          setDoneNote(null);
           swipe.begin(task.id);
         }}
         aria-current={selected ? "true" : undefined}
         data-selected={selected ? "true" : undefined}
-        className="card flex min-w-0 items-start gap-1 p-2"
-        style={accent || selected ? { boxShadow: [accent ? `inset 4px 0 0 ${accent}` : "", selected ? "inset 0 0 0 1px var(--selected-row-line)" : "", "var(--shadow-raised)"].filter(Boolean).join(", "), backgroundColor: selected ? "var(--selected-row)" : accent ? `color-mix(in srgb, ${accent} 8%, transparent)` : undefined } : undefined}
+        className="flex min-w-0 items-start gap-3 px-4 before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-line first:before:hidden"
+        style={{
+          backgroundColor: selected ? "var(--selected-row)" : bot ? "color-mix(in srgb, var(--brand) 12%, var(--surface))" : "var(--surface)",
+          ...(shadow ? { boxShadow: shadow } : {}),
+        }}
       >
         <button
           type="button"
           data-complete={done ? undefined : "true"}
           data-reopen={done ? "true" : undefined}
-          className="grid h-11 w-11 shrink-0 place-items-center disabled:opacity-50"
+          className="ds-focus -ml-2 mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-pill disabled:opacity-50"
           aria-label={done ? `Reopen ${task.title}` : `Complete ${task.title}`}
           disabled={controlsDisabled}
           onClick={() => void (done ? reopenTask(task) : completeTask(task))}
         >
-          <span
-            className="grid h-6 w-6 place-items-center rounded-full border-2"
-            style={done ? { borderColor: "var(--ink)", background: "var(--ink)", color: "var(--page)" } : { borderColor: "var(--subtle-border)" }}
-          >
-            {done ? <Icon name="check" size={14} /> : null}
+          <span className="ds-check" data-on={done ? "true" : "false"} aria-hidden="true">
+            <Icon name="check" size={16} strokeWidth={3} />
           </span>
         </button>
-        <div className="min-w-0 flex-1 py-2 pr-2">
-          <button type="button" className="block w-full text-left disabled:opacity-50" aria-label={`Edit ${task.title}`} disabled={offline} onClick={() => (overlayOn ? openTask(task) : openEdit(task))}>
-            <div className="flex items-start justify-between gap-3">
-              <h2 className={`min-w-0 break-words text-body font-medium ${done ? "text-muted line-through" : ""}`}>{task.title}</h2>
-              <span data-done={done ? "true" : undefined} className="shrink-0 rounded-full px-2.5 py-1 text-meta font-medium" style={{ color: statusColor, backgroundColor: `color-mix(in srgb, ${statusColor} 8%, transparent)` }}>
-                {task.status}
-              </span>
-            </div>
-            {meta ? <p className="mt-1 break-words text-meta text-muted">{meta}</p> : null}
-            {created ? <p className="mt-1 text-meta text-muted">{created}</p> : null}
-            {task.notes ? <p className="mt-2 break-words text-meta leading-relaxed">{task.notes}</p> : null}
-            {done && typeof task.completedAt === "number" ? <p className="mt-1 text-meta text-muted">{completedLabel(task.completedAt)}</p> : null}
-            {task.bot ? <BotLine bot={task.bot} /> : null}
-          </button>
-          {done ? (
-            <button
-              type="button"
-              data-reopen="true"
-              className="mt-2 flex min-h-11 items-center justify-center rounded-xl border border-line px-3 text-body font-medium disabled:opacity-50"
-              aria-label={`Reopen ${task.title}`}
-              disabled={controlsDisabled}
-              onClick={() => void reopenTask(task)}
-            >
-              Reopen
-            </button>
+        <button
+          type="button"
+          className="ds-focus min-h-row min-w-0 flex-1 py-2.5 text-left disabled:opacity-50"
+          aria-label={`Edit ${task.title}`}
+          disabled={offline}
+          onClick={() => (overlayOn ? openTask(task) : openEdit(task))}
+        >
+          <span data-done={done ? "true" : undefined} className={`block font-medium leading-[22px] [overflow-wrap:anywhere] ${done ? "text-muted line-through" : ""}`}>
+            {task.title}
+          </span>
+          {parts.length ? (
+            <span className="block truncate text-meta leading-[18px] text-muted" data-task-sub="">
+              {parts.map((part, at) => (
+                <span key={at} data-when={part.when ? (part.warn ? "late" : "due") : undefined} className={part.warn ? "font-medium text-warn" : undefined}>
+                  {at ? " · " : ""}
+                  {part.text}
+                </span>
+              ))}
+            </span>
           ) : null}
-        </div>
+          {bot ? (
+            <span className="mt-2 block pb-1" data-bot-row={bot.name}>
+              <span className="flex items-center gap-1.5 text-meta leading-[18px]">
+                <Icon name="bot" size={16} className="shrink-0" />
+                <span className="font-semibold">{bot.name}</span>
+                <span className="min-w-0 truncate text-muted-strong">{bot.detail}</span>
+              </span>
+              {progress != null ? (
+                <span className="mt-2 block">
+                  <Ticks count={30} height={16} label={`${bot.name} is ${progress}% done`} parts={[{ value: progress, color: "var(--brand)" }, { value: 100 - progress, color: "color-mix(in srgb, var(--ink) 18%, transparent)" }]} />
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </button>
+        {task.priority === "High" && !done ? (
+          <span className="mt-[21px] shrink-0 text-ink" title="High priority" data-priority="High">
+            <Icon name="flag" size={18} />
+            <span className="sr-only">High priority</span>
+          </span>
+        ) : null}
       </SwipeRow>
     );
   }
+  const listCard = "overflow-hidden rounded-card bg-surface shadow-raised";
 
   return (
-    <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`tasks-type ${wide ? "flex min-w-0 items-start gap-6" : "min-w-0"}`}>
-      <div className="relative min-w-0 flex-1">
-      <header className="relative flex items-start justify-between gap-3 px-5 pt-3">
-        {skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}
-        <div>
-          <p className="text-meta text-muted"><Wordmark /></p>
-          <h1 className="text-title font-medium">Tasks</h1>
-        </div>
-        <div className="flex shrink-0 items-center">
-          <SettingsLink />
-          <button type="button" aria-label="Search tasks" className="grid h-11 w-11 place-items-center text-ink" onClick={() => document.getElementById("task-search")?.focus()}>
-            <Icon name="search" size={22} />
-          </button>
-        </div>
-      </header>
+    <div data-ready={mode === "loading" || (skeletonOn && phase === "skeleton" && hold !== "skel") ? undefined : "true"} data-layout={wide ? "panel" : "sheet"} className={`tasks-type ${wide ? "flex min-w-0 items-start gap-6 pr-5" : "min-w-0"}`}>
+      <div className={`relative min-w-0 flex-1 ${wide ? "max-w-[600px]" : ""}`}>
+      <AreaHead title="Tasks" bar={skeletonOn && (reloading || refreshing) ? <RefreshBar /> : null}>
+        <HeadButton icon="plus" label="Add a task" onClick={openAdd} disabled={addDisabled} />
+      </AreaHead>
       {link === "offline" && savedAt ? (
-        <p role="status" data-offline="true" data-link="offline" className="mx-4 mt-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-meta font-medium text-ink">
-          Offline
-          <span className="mt-0.5 block text-meta font-normal text-muted">Last updated {formatDetroit(savedAt)}</span>
-          <span className="block text-meta font-normal text-muted">America/Detroit</span>
+        <p role="status" data-offline="true" data-link="offline" className="mx-5 mt-3 flex items-start gap-3 rounded-card bg-surface px-4 py-3 font-medium text-ink shadow-raised">
+          <Icon name="offline" size={20} className="mt-0.5 shrink-0" />
+          <span>
+            Offline
+            <span className="mt-0.5 block text-meta font-normal text-muted">Last updated {formatDetroit(savedAt)}</span>
+            <span className="block text-meta font-normal text-muted">America/Detroit</span>
+          </span>
         </p>
       ) : null}
       {link === "reconnecting" ? (
-        <p role="status" data-offline="true" data-link="reconnecting" className="mx-4 mt-3 rounded-2xl border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_14%,var(--surface))] px-3.5 py-3 text-meta font-medium text-ink">
+        <p role="status" data-offline="true" data-link="reconnecting" className="mx-5 mt-3 rounded-card bg-[color-mix(in_srgb,var(--warn)_14%,var(--surface))] px-4 py-3 font-medium text-ink">
           Reconnecting…
         </p>
       ) : null}
       {link === "back" ? (
-        <p role="status" data-link="back" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-meta font-medium text-ink">
+        <p role="status" data-link="back" className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-card bg-surface py-1 pl-4 pr-1 font-medium text-ink shadow-raised">
           <span>Back online</span>
-          <button type="button" className="min-h-11 px-2 text-meta font-medium text-muted" onClick={() => setLink("live")}>
+          <button type="button" className="ds-focus min-h-11 rounded-pill px-3 text-meta font-medium text-muted" onClick={() => setLink("live")}>
             Dismiss
           </button>
         </p>
       ) : null}
-      {offline ? (
-        <div className="mt-3 px-4">
-          <button type="button" className="flex min-h-11 w-full items-center justify-center rounded-xl border border-line bg-surface px-4 text-body font-medium text-muted" disabled>
-            Add a task
-          </button>
-        </div>
-      ) : null}
       {gone ? (
-        <p role="alert" data-missing="true" className="mx-4 mt-3 rounded-xl bg-line px-3 py-2 text-meta font-medium">
+        <p role="alert" data-missing="true" className="mx-5 mt-3 flex items-center gap-2 rounded-card bg-surface px-4 py-3 text-meta font-medium shadow-raised">
+          <Icon name="alert" size={18} className="shrink-0 text-warn" />
           {gone}
         </p>
       ) : null}
       {mode === "ready" && !activeQuery && tasks.length === 0 ? null : (
-      <>
-      <form className="mt-4 px-4" onSubmit={submitSearch}>
-        <label className="sr-only" htmlFor="task-search">
-          Search tasks
-        </label>
-        <div className="flex min-h-12 items-center gap-2 rounded-full border border-line bg-surface px-3">
-          <Icon name="search" size={18} className="shrink-0 text-muted" />
-          <input
-            id="task-search"
-            type="search"
-            value={query}
-            placeholder="Search tasks"
-            disabled={controlsDisabled}
-            onChange={(event) => setQuery(event.target.value)}
-            className="min-w-0 flex-1 bg-transparent py-3 text-base outline-none disabled:opacity-50"
-            autoComplete="off"
-          />
-          {query ? (
-            <button type="button" className="min-h-11 shrink-0 px-2 text-body text-muted disabled:opacity-50" onClick={clearSearch} disabled={controlsDisabled}>
-              Clear
-            </button>
-          ) : null}
-        </div>
-      </form>
-      <div className="mt-3 flex flex-wrap items-center gap-2 px-4" role="group" aria-label="Group tasks">
-        {(
-          [
-            ["all", "All"],
-            ["status", "Status"],
-            ["project", "List"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={group === value}
-            className={`min-h-11 rounded-full px-3 text-meta font-medium ${group === value ? "bg-ink text-page" : "border border-line bg-surface text-muted"}`}
-            onClick={() => setGroup(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="relative mt-1 flex justify-end px-4">
-        <button
-          type="button"
-          className="inline-flex min-h-11 items-center px-2 text-meta font-medium text-muted"
-          aria-expanded={sortOpen}
-          aria-haspopup="menu"
-          onClick={() => setSortOpen((open) => !open)}
-        >
-          {sortOrder === "newest" ? "Newest first" : "Oldest first"}
-        </button>
-        {sortOpen ? (
-          <div role="menu" className="absolute right-4 top-11 z-10 min-w-40 rounded-xl border border-line bg-surface p-1 shadow-lg">
-            {(["newest", "oldest"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="menuitemradio"
-                aria-checked={sortOrder === value}
-                className="flex min-h-11 w-full items-center justify-between px-3 text-left text-body"
-                onClick={() => {
-                  setSortOrder(value);
-                  setSortOpen(false);
-                }}
-              >
-                <span>{value === "newest" ? "Newest first" : "Oldest first"}</span>
-                {sortOrder === value ? <span aria-hidden="true">✓</span> : null}
+      <div className="mt-2 space-y-2 px-5">
+        <form onSubmit={submitSearch}>
+          <label className="sr-only" htmlFor="task-search">
+            Search tasks
+          </label>
+          <div className="flex min-h-tap items-center gap-2 rounded-ds-md bg-well px-3">
+            <Icon name="search" size={18} className="shrink-0 text-muted-strong" />
+            <input
+              id="task-search"
+              type="search"
+              value={query}
+              placeholder="Search tasks"
+              disabled={controlsDisabled}
+              onChange={(event) => setQuery(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent py-2.5 text-base outline-none placeholder:text-muted-strong disabled:opacity-50"
+              autoComplete="off"
+            />
+            {query ? (
+              <button type="button" className="ds-focus min-h-11 shrink-0 rounded-pill px-2 text-meta font-medium text-muted-strong disabled:opacity-50" onClick={clearSearch} disabled={controlsDisabled}>
+                Clear
+              </button>
+            ) : null}
+          </div>
+        </form>
+        {activeQuery ? null : (
+        <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 gap-2" role="group" aria-label="Group tasks">
+            {(
+              [
+                ["all", "All", "calendar"],
+                ["status", "Status", "status"],
+                ["project", "List", "list"],
+              ] as const
+            ).map(([value, label, icon]) => (
+              <button key={value} type="button" aria-pressed={group === value} className="ds-chip ds-focus px-3" onClick={() => setGroup(value)}>
+                <Icon name={icon} size={18} />
+                {label}
               </button>
             ))}
           </div>
-        ) : null}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              className="ds-focus inline-flex min-h-11 items-center rounded-pill px-2 text-meta font-medium text-muted-strong"
+              aria-expanded={sortOpen}
+              aria-haspopup="menu"
+              onClick={() => setSortOpen((open) => !open)}
+            >
+              {sortOrder === "newest" ? "Newest first" : "Oldest first"}
+            </button>
+            {sortOpen ? (
+              <div role="menu" className="absolute right-0 top-11 z-10 min-w-40 rounded-ds-md bg-surface p-1 shadow-floating">
+                {(["newest", "oldest"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={sortOrder === value}
+                    className="ds-focus flex min-h-11 w-full items-center justify-between gap-3 rounded-ds-sm px-3 text-left"
+                    onClick={() => {
+                      setSortOrder(value);
+                      setSortOpen(false);
+                    }}
+                  >
+                    <span>{value === "newest" ? "Newest first" : "Oldest first"}</span>
+                    {sortOrder === value ? <Icon name="check" size={18} /> : null}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        )}
       </div>
-      </>
       )}
-      {activeQuery ? <p className="mt-2 px-5 text-meta text-muted">{tasks.length} {tasks.length === 1 ? "match" : "matches"}</p> : null}
+      {activeQuery ? <p className="mt-3 px-5 text-meta text-muted">{tasks.length} {tasks.length === 1 ? "match" : "matches"}</p> : null}
       {bones ? <TasksSkeleton /> : null}
       {showError ? <LoadError onRetry={() => { setMode("loading"); restart(); void load(); }} /> : null}
       {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No tasks.</p> : null}
@@ -1042,27 +1074,18 @@ export default function TasksPage() {
         </p>
       ) : null}
       {!blocked && mode === "error" && !skeletonOn ? (
-        <div className="px-4">
-          <div className="card mt-4 p-4">
-            <h2 className="text-section font-medium">Tasks unavailable</h2>
-            <p className="mt-2 text-body leading-relaxed text-muted">The unfinished list couldn’t be loaded.</p>
-          </div>
-          <button
-            type="button"
-            className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl border border-ink px-4 text-body font-medium"
-            onClick={() => void load()}
-          >
-            Retry
-          </button>
+        <div className="reveal mt-3 px-5" data-state="error">
+          <Notice tone="warn" icon="alert" title="Tasks unavailable" body="Tasks didn’t load. Your list is safe." action="Retry" onAction={() => void load()} />
         </div>
       ) : null}
       {!blocked && mode === "ready" && activeQuery && tasks.length === 0 ? (
-        <div className="reveal px-4" data-search-empty="true">
-          <div className="card mt-4 p-4">
-            <h2 className="text-section font-medium">No tasks match this search.</h2>
+        <div className="reveal mt-3 px-5" data-search-empty="true">
+          <div className="rounded-card bg-surface p-5 shadow-raised">
+            <Icon name="search" size={28} />
+            <h2 className="mt-3 text-section font-semibold">No tasks match this search.</h2>
             <button
               type="button"
-              className="mt-3 flex min-h-11 items-center text-body font-medium disabled:opacity-50"
+              className="ds-focus mt-3 inline-flex min-h-tap items-center justify-center rounded-pill bg-ink px-5 font-semibold text-on-ink disabled:opacity-50"
               onClick={clearSearch}
               disabled={controlsDisabled}
             >
@@ -1072,34 +1095,30 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && !activeQuery && openTasks.length === 0 ? (
-        <div className="reveal mt-16 flex flex-col items-center px-5 text-center" data-empty="true">
-          <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--table-header)] text-ink" data-empty-icon="true">
-            <Icon name="check-square" size={28} />
-          </span>
-          <h2 className="mt-4 text-section font-medium">No unfinished tasks</h2>
-          {!offline ? (
-            <button
-              type="button"
-              className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
-              onClick={openAdd}
-              disabled={addDisabled}
-            >
-              Add a task
-            </button>
-          ) : null}
+        <div className="reveal mt-3 px-5" data-empty="true">
+          <div className="rounded-card bg-surface p-5 shadow-raised" data-notice="plain">
+            <span className="text-ink" data-empty-icon="true">
+              <Icon name="check" size={28} />
+            </span>
+            <h2 className="mt-3 text-section font-semibold">No unfinished tasks</h2>
+            <p className="mt-1 text-muted">{completedTasks.length ? "Everything is done." : "Your list is clear."}</p>
+          </div>
         </div>
       ) : null}
       {!blocked && mode === "ready" && (activeQuery ? tasks.length > 0 : openTasks.length > 0) ? (
-        <div className="reveal mt-4 space-y-4" data-reveal="tasks">
-          {groups.map((section) => (
-            <section key={section.key} aria-label={section.label || undefined}>
+        <div className="reveal mt-3 space-y-3 px-5" data-reveal="tasks" data-late={lateCount}>
+          {sections.map((section) => (
+            <section key={section.key} aria-label={section.label || undefined} data-group={section.key}>
               {section.label ? (
-                <h2 className="flex items-center justify-between px-5 text-meta font-medium">
-                  <span>{section.label}</span>
+                <h2 className={`flex min-h-tap items-center justify-between text-section font-semibold ${section.key === "late" ? "text-warn" : ""}`}>
+                  <span className="flex items-center gap-2">
+                    {section.key === "late" ? <Icon name="alert" size={18} /> : null}
+                    {section.label}
+                  </span>
                   <span className="font-medium text-muted">{section.items.length}</span>
                 </h2>
               ) : null}
-              <ul aria-label={activeQuery ? "Search results" : "Unfinished tasks"} className={`${section.label ? "mt-2" : ""} space-y-3 px-4`}>
+              <ul aria-label={activeQuery ? "Search results" : "Unfinished tasks"} className={listCard}>
                 {section.items.map((task) => renderTask(task))}
               </ul>
             </section>
@@ -1107,36 +1126,19 @@ export default function TasksPage() {
         </div>
       ) : null}
       {!blocked && mode === "ready" && !activeQuery && completedTasks.length > 0 ? (
-        <section aria-label="Completed" className="reveal mt-6" data-completed="true">
-          <h2 className="flex items-center justify-between px-5 text-meta font-medium">
+        <section aria-label="Completed" className="reveal mt-3 px-5" data-completed="true">
+          <h2 className="flex min-h-tap items-center justify-between text-section font-semibold">
             <span>Completed</span>
             <span className="font-medium text-muted">{completedTasks.length}</span>
           </h2>
-          <ul className="mt-2 space-y-3 px-4">{[...completedTasks].sort((left, right) => (sortOrder === "oldest" ? 1 : -1) * ((left.createdAt || 0) - (right.createdAt || 0)) || (left.id < right.id ? -1 : 1)).map((task) => renderTask(task))}</ul>
+          <ul className={listCard}>{[...completedTasks].sort(byCreated(sortOrder)).map((task) => renderTask(task))}</ul>
         </section>
-      ) : null}
-      {showAddBar && !offline ? (
-        <div className="reveal mt-4 px-4">
-          <button
-            type="button"
-            className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-brand px-4 text-body font-medium text-on-brand disabled:opacity-50"
-            onClick={openAdd}
-            disabled={addDisabled}
-          >
-            Add a task
-          </button>
-        </div>
-      ) : null}
-      {showFab ? (
-        <button type="button" aria-label="Add a task" className="reveal fixed bottom-24 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-on-brand shadow-floating" onClick={openAdd}>
-          <Icon name="plus" size={22} />
-          <span className="sr-only">Add a task</span>
-        </button>
       ) : null}
       </div>
       {wide && !sheet && !panelOpen ? (
-        <aside className="card mt-4 h-fit w-[420px] shrink-0 p-5">
-          <h2 className="pt-8 text-center text-section font-medium text-muted">Select a task</h2>
+        <aside className="mt-[52px] h-fit w-[360px] shrink-0 rounded-card bg-surface p-5 shadow-raised" data-task-aside="">
+          <Icon name="list" size={28} className="text-muted" />
+          <h2 className="mt-3 text-section font-semibold text-muted">Select a task</h2>
         </aside>
       ) : null}
       {(() => {
@@ -1503,6 +1505,20 @@ export default function TasksPage() {
         </div>
       ) : null}
       <UndoNote swipe={swipe} noun="Task" wide={wide} />
+      {doneNote && !swipe.note && !swipe.error ? (
+        <div className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 ${wide ? "bottom-6" : "bottom-[calc(var(--primary-nav-height,84px)+12px)]"}`}>
+          <div role="status" data-done-note={doneNote.id} className="reveal pointer-events-auto flex min-h-tap w-full max-w-md items-center justify-between gap-3 rounded-card bg-surface pl-4 font-outfit text-ui-16 font-medium shadow-floating">
+            <span className="flex min-w-0 items-center gap-2">
+              <Icon name="check" size={20} className="shrink-0" />
+              <span className="truncate">Done</span>
+            </span>
+            <button type="button" aria-label={`Undo done: ${doneNote.title}`} disabled={offline} onClick={() => void reopenTask(doneNote)} className="ds-focus inline-flex min-h-tap shrink-0 items-center gap-1.5 rounded-pill px-4 font-semibold text-accent disabled:opacity-50">
+              <Icon name="undo" size={18} />
+              Undo
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
