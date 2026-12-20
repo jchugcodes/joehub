@@ -1,4 +1,4 @@
-/** "back" uses the session history. "/tasks" is the direct-load fallback. */
+/** "back" uses the session history. Today ("/"), where Settings lives, is the direct-load fallback. */
 export function settingsBack(referrer, historyLength, origin) {
   let sameOrigin = false;
   try {
@@ -10,5 +10,5 @@ export function settingsBack(referrer, historyLength, origin) {
   // A client navigation does not set a referrer. An extra history entry with
   // an empty referrer is that in-app visit. An outside referrer is a direct load.
   if (!referrer && historyLength > 1) return "back";
-  return "/tasks";
+  return "/";
 }

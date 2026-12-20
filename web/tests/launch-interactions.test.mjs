@@ -113,7 +113,7 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
         JOEHUB_DEV_AUTH: "1",
         JOEHUB_SESSION_SECRET: "launch-browser-secret-value",
         JOEHUB_SCREENSHOTS: "1",
-        // Production nav, so the gate would send any path it sees to /tasks.
+        // Production nav, so the gate would send any path it sees to Today (/).
         NEXT_PUBLIC_VERCEL_ENV: "production",
         // next.config.ts stamps the version from these, as on a Vercel build.
         VERCEL_GIT_COMMIT_MESSAGE: "Add a quiet About section to Settings (#91)",
@@ -165,11 +165,11 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
       assert.equal(response.headers.get("content-type"), type, path);
     }
     // Crafted paths that only start like an icon or the manifest still meet the gate, which in production
-    // sends anything outside the live pages to /tasks. Only the exact file names skip it.
+    // sends anything outside the live pages to Today (/). Only the exact file names skip it.
     for (const path of ["/icon.svg.html", "/icon.svgx", "/favicon.icox", "/faviconXico", "/apple-icon.png.json", "/manifest.webmanifest/x", "/brand/icon-192.pngx", "/brand/other.png", "/brandx", "/_next/staticx"]) {
       const response = await fetch(`${base}${path}`, { redirect: "manual" });
       assert.equal(response.status, 307, path);
-      assert.equal(new URL(response.headers.get("location"), base).pathname, "/tasks", path);
+      assert.equal(new URL(response.headers.get("location"), base).pathname, "/", path);
     }
 
     chrome = startChrome(chromeBin, cdp, mkdtempSync(`${tmpdir()}/chrome-launch-`));
@@ -205,9 +205,9 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
       assert.equal(first.covers, true);
       assert.equal(first.version, "joehub v0.91");
       assert.ok(first.at < LAUNCH.fallbackMs, `checked at ${first.at}ms`);
-      // While it is up, a tap lands on the launch screen, not on the Grocery tab hidden under it.
+      // While it is up, a tap lands on the launch screen, not on the Finance tab hidden under it.
       const tab = JSON.parse(await page.evaluate(`(() => {
-        const link = document.querySelector("nav[aria-label='Primary'] a[href='/grocery']");
+        const link = document.querySelector("nav[aria-label='Primary'] a[href='/finance']");
         const rect = link.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
@@ -229,7 +229,7 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
       // link without JavaScript, and the full load it starts comes from a joehub page, so the next
       // document skips the launch screen from its first frame.
       await tap();
-      await page.waitFor("location.pathname === '/grocery' && document.readyState !== 'loading' ? 'yes' : ''", "tap after the fallback");
+      await page.waitFor("location.pathname === '/finance' && document.readyState !== 'loading' ? 'yes' : ''", "tap after the fallback");
       const followed = JSON.parse(await page.evaluate(`(() => {
         const el = document.querySelector(".launch-screen");
         return JSON.stringify({ skip: document.documentElement.dataset.launch, display: el ? getComputedStyle(el).display : "gone", referrer: document.referrer.startsWith(location.origin + "/") });
@@ -248,13 +248,16 @@ test("the launch screen is the first frame, hands off, never sticks, and stays o
       assert.equal(await page.evaluate("document.querySelector('.launch-screen') ? 'there' : 'gone'"), "gone");
 
       // Client navigation keeps the root layout, so the launch screen never comes back.
-      await page.evaluate("document.querySelector(\"nav[aria-label='Primary'] a[href='/grocery']\").click()");
-      await page.waitFor("location.pathname === '/grocery' && document.querySelector('h1')?.textContent === 'Grocery' ? 'yes' : ''", "grocery");
+      await page.evaluate("document.querySelector(\"nav[aria-label='Primary'] a[href='/journal']\").click()");
+      await page.waitFor("location.pathname === '/journal' && document.querySelector('h1') ? 'yes' : ''", "journal");
       await new Promise((resolve) => setTimeout(resolve, 600));
       const navigated = JSON.parse(await page.evaluate("JSON.stringify({ ...window.__launch, now: document.querySelectorAll('.launch-screen').length })"));
       assert.equal(navigated.added, 1);
       assert.equal(navigated.now, 0);
-      await page.evaluate("document.querySelector(\"nav[aria-label='Primary'] a[href='/tasks']\").click()");
+      // TD: Tasks is one tap in from Today: Today's hero opens it.
+      await page.evaluate("document.querySelector(\"nav[aria-label='Primary'] a[href='/']\").click()");
+      await page.waitFor("location.pathname === '/' && document.querySelector('[data-hero] button') ? 'yes' : ''", "today");
+      await page.evaluate("(document.querySelector(\"[data-hero] button[aria-label='All tasks']\") || [...document.querySelectorAll('[data-hero] button')].find((button) => button.textContent.includes('See tasks'))).click()");
       await page.waitFor("location.pathname === '/tasks' && document.querySelector(\"[data-ready='true'] h1\")?.textContent === 'Tasks' ? 'yes' : ''", "back to tasks");
       assert.equal(await page.evaluate("String(window.__launch.added) + ':' + document.querySelectorAll('.launch-screen').length"), "1:0");
 

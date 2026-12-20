@@ -157,52 +157,33 @@ export function SpendingSkeleton({ period = "month" }: { period?: string }) {
   );
 }
 
-export function HomeSkeleton() {
+/** TD Today: the date line, the Up next hero, four tiles (2 by 2, a row of four on desktop) and, on desktop, the task list. */
+export function HomeSkeleton({ header = true }: { header?: boolean }) {
   return (
-    <div data-skeleton="home" aria-busy="true" className="px-4 pb-8 pt-2">
-      <div className="flex items-start justify-between px-1">
-        <span className="flex flex-col gap-2">
-          <TextLine height={12} width={120} />
-          <TextLine height={24} width={168} />
-        </span>
-        <Circle size={40} />
+    <div data-skeleton="home" aria-busy="true" aria-label="Loading" className="px-5 pb-10 pt-2 lg:flex lg:items-start lg:gap-6">
+      <div className="min-w-0 flex-1 space-y-3 lg:max-w-[600px]">
+        {header ? (
+          <div className="flex min-h-tap items-center justify-between">
+            <TextLine height={24} width={176} />
+            <Circle size={28} />
+          </div>
+        ) : null}
+        <Block height={300} radius={28} className="block" />
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((at) => (
+            <Block key={at} height={132} radius={20} className="block" />
+          ))}
+        </div>
       </div>
-      <Card className="mt-4 p-4">
-        <div className="flex items-center justify-between">
-          <TextLine height={13} width={72} />
-          <TextLine height={12} width={24} />
-        </div>
-        <div className="mt-3 flex gap-3">
-          <Block width={72} height={64} />
-          <Block width={72} height={64} />
-          <Block width={72} height={64} />
-        </div>
-        <div className="mt-4 flex items-center gap-3">
-          <Circle size={28} />
-          <TextLine height={13} width="46%" />
-          <TextLine height={13} width={48} />
-        </div>
-        <Block height={40} radius={12} className="mt-3" />
-      </Card>
-      <Card className="mt-3 p-4">
-        <TextLine height={13} width={88} />
-        <TextLine height={17} width="55%" className="mt-3" />
-        <TextLine height={12} width="40%" className="mt-2" />
-        <Block height={10} radius={999} className="mt-4" />
-      </Card>
-      <Card className="mt-3 p-4">
-        <TextLine height={13} width={64} />
-        <div className="mt-3 flex gap-4">
-          <Block width={64} height={56} />
-          <Block width={64} height={56} />
-          <Block width={64} height={56} />
-        </div>
-      </Card>
+      <div className={`hidden w-[360px] shrink-0 space-y-2 lg:block ${header ? "pt-14" : "pt-11"}`}>
+        {[0, 1, 2, 3, 4].map((at) => (
+          <Block key={at} height={52} radius={14} className="block" />
+        ))}
+      </div>
     </div>
   );
 }
 
-/** One bill row: the name and amount over its muted line, and the chevron's space. */
 function BillBone() {
   return (
     <li className="border-b border-line">

@@ -5,6 +5,7 @@ import { StoreError } from "./store-upstash.mjs";
 import { buyLine } from "./can-buy.mjs";
 import { setAsideSnapshot } from "./set-asides.mjs";
 import { nowSnapshot } from "./now.mjs";
+import { doneTodayCount, groceryCount, journalStreak, moneyTile, nextInterview, openTasksInOrder } from "./today.mjs";
 import { wealthSnapshot } from "./wealth.mjs";
 import { planSnapshot } from "./plan.mjs";
 import { payoffPlans, STRATEGIES } from "./payoff.mjs";
@@ -1272,6 +1273,60 @@ export async function handleGroceryItemGet(id, headers, env, store, limiter, now
     return { status: 200, body: item };
   } catch (error) {
     if (error instanceof StoreError || error) return { status: 503, body: { detail: "unavailable" } };
+    return { status: 503, body: { detail: "unavailable" } };
+  }
+}
+
+/**
+ * TD Today: everything the Today screen shows, in one request (the API is rate limited): the open tasks in the
+ * Tasks page's order and how many were done today, Safe to spend (lib/now.mjs, the same figure as Finance Now),
+ * the grocery count, the next scheduled interview and the journal streak (lib/today.mjs). Tasks are required; any
+ * other part that fails to read comes back as { failed: true }, so its tile says so instead of showing a guess.
+ */
+async function todayMoney(store, at) {
+  if (typeof store.financeAccounts !== "function" || typeof store.financeBills !== "function") throw new Error("unavailable");
+  const [accounts, bills, income, rows] = await Promise.all([
+    store.financeAccounts(at),
+    store.financeBills(at),
+    typeof store.financeIncome === "function" ? store.financeIncome(at) : { income: [] },
+    typeof store.financeSetAsideRows === "function" ? store.financeSetAsideRows() : { setAsides: [], income: [] },
+  ]);
+  const setAsideCents = setAsideSnapshot(rows.setAsides, rows.income, accounts.accounts, at).totals.setAsideCents;
+  return moneyTile(nowSnapshot({ accounts: accounts.accounts, bills: bills.bills, income: income.income, setAsideCents, caps: [], reviewCount: null, now: at }));
+}
+
+function part(settled) {
+  return settled.status === "fulfilled" && settled.value ? settled.value : { failed: true };
+}
+
+export async function handleToday(headers, env, store, limiter, now, ip, url = "") {
+  const gate = await requireTasks(headers, env, store, limiter, now, ip);
+  if (gate.blocked) return gate.blocked;
+  if (gate.result) return gate.result;
+  if (!store || typeof store.listUnfinishedTasks !== "function") return { status: 503, body: { detail: "unavailable" } };
+  const at = financeWhen(now, url).now;
+  try {
+    const [tasks, money, grocery, jobs, journal] = await Promise.allSettled([
+      store.listUnfinishedTasks(at),
+      todayMoney(store, at),
+      typeof store.listGrocery === "function" ? store.listGrocery(at).then((items) => groceryCount(Array.isArray(items) ? items : items && items.items)) : Promise.reject(new Error("unavailable")),
+      typeof store.listJobs === "function" ? store.listJobs().then((body) => ({ next: nextInterview(body && body.jobs, at) })) : Promise.reject(new Error("unavailable")),
+      typeof store.listJournalEntries === "function" ? store.listJournalEntries().then((body) => journalStreak(body && body.entries, at)) : Promise.reject(new Error("unavailable")),
+    ]);
+    if (tasks.status !== "fulfilled") return { status: 503, body: { detail: "unavailable" } };
+    return {
+      status: 200,
+      body: {
+        today: detroitYmd(at),
+        tasks: openTasksInOrder(tasks.value),
+        doneToday: doneTodayCount(tasks.value, at),
+        money: part(money),
+        grocery: part(grocery),
+        interview: part(jobs),
+        journal: part(journal),
+      },
+    };
+  } catch {
     return { status: 503, body: { detail: "unavailable" } };
   }
 }

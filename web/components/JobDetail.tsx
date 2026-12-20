@@ -8,6 +8,7 @@ import { Icon } from "./Icon";
 import { ReviewActions } from "./JobsInbox";
 import { arrangementName, fitName, JobEditor, outcomeName, stageName, useJobs, type Job } from "./JobsData";
 import { Block, Card, TextLine } from "./Skeleton";
+import { interviewWhen } from "../lib/today.mjs";
 
 /** JE: one real job, every field. A field that was never filled in says "Not added"; nothing is invented. */
 
@@ -184,6 +185,11 @@ export function JobDetail({ id }: { id: string }) {
           <Fact label="Stage" fact="stage">
             {stageName(job.stage)}
           </Fact>
+          {job.interviewAt ? (
+            <Fact label="Interview" fact="interview">
+              {interviewWhen(job.interviewAt) || job.interviewAt}
+            </Fact>
+          ) : null}
           <Fact label="Outcome" fact="outcome">
             {job.outcome ? outcomeName(job.outcome) : "Open"}
           </Fact>

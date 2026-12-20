@@ -34,6 +34,8 @@ export type Job = {
   source?: { role: string; name: string };
   review?: string;
   snoozeUntil?: string;
+  // TD: the next scheduled interview, a Detroit date with an optional time ("2026-12-19" or "2026-12-19T10:00").
+  interviewAt?: string;
   createdAt: number;
   updatedAt: number;
 };
@@ -97,6 +99,8 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
   const [fit, setFit] = useState("");
   const [questions, setQuestions] = useState("");
   const [blockers, setBlockers] = useState<string[]>([]);
+  const [interviewDate, setInterviewDate] = useState("");
+  const [interviewTime, setInterviewTime] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -138,6 +142,15 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     };
   }, [live, load]);
 
+  // TD: a job saved from the Add sheet: read the list again.
+  useEffect(() => {
+    const onAdded = () => {
+      if (!busy.current) void load(true);
+    };
+    window.addEventListener("joehub-added", onAdded);
+    return () => window.removeEventListener("joehub-added", onAdded);
+  }, [load]);
+
   function openAdd() {
     setMode("add");
     setEditingId("");
@@ -154,6 +167,8 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     setFit("");
     setQuestions("");
     setBlockers([]);
+    setInterviewDate("");
+    setInterviewTime("");
     setError("");
   }
 
@@ -173,6 +188,9 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     setFit(job.fit || "");
     setQuestions(job.questions || "");
     setBlockers(job.blockers ? job.blockers.slice() : []);
+    const [day = "", time = ""] = (job.interviewAt || "").split("T");
+    setInterviewDate(day);
+    setInterviewTime(time);
     setError("");
   }
 
@@ -195,7 +213,9 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     setSaving(true);
     setError("");
     try {
-      const payload = { company, title, location, link, notes, stage, outcome: outcome || null, description, pay, arrangement, fit, questions, blockers: blockers.map((item) => item.trim()).filter(Boolean) };
+      // TD: a time needs a date; with no date the interview is cleared.
+      const interviewAt = interviewDate ? (interviewTime ? `${interviewDate}T${interviewTime}` : interviewDate) : "";
+      const payload = { company, title, location, link, notes, stage, outcome: outcome || null, description, pay, arrangement, fit, questions, blockers: blockers.map((item) => item.trim()).filter(Boolean), interviewAt };
       const response = await fetch(mode === "edit" ? `/api/jobs/${editingId}` : "/api/jobs", {
         method: mode === "edit" ? "PATCH" : "POST",
         headers: { "content-type": "application/json" },
@@ -264,7 +284,7 @@ export function useJobs({ live = false }: { live?: boolean } = {}) {
     setConfirming,
     deleteError,
     setDeleteError,
-    form: { company, setCompany, title, setTitle, location, setLocation, link, setLink, notes, setNotes, stage, setStage, outcome, setOutcome, description, setDescription, pay, setPay, arrangement, setArrangement, fit, setFit, questions, setQuestions, blockers, setBlockers },
+    form: { company, setCompany, title, setTitle, location, setLocation, link, setLink, notes, setNotes, stage, setStage, outcome, setOutcome, description, setDescription, pay, setPay, arrangement, setArrangement, fit, setFit, questions, setQuestions, blockers, setBlockers, interviewDate, setInterviewDate, interviewTime, setInterviewTime },
   };
 }
 
@@ -340,6 +360,24 @@ export function JobEditor({ state, wide }: { state: JobsState; wide: boolean }) 
               <input id="job-pay" value={form.pay} onChange={touch(form.setPay)} maxLength={80} autoComplete="off" className={INPUT} />
             </label>
             <Pills label="Stage" field="stage" items={STAGES} value={form.stage} onPick={(id) => { form.setStage(id); state.setError(""); }} />
+            <fieldset className="mb-4" data-field="interviewAt">
+              <legend className="mb-1.5 block text-body">Interview (optional)</legend>
+              <div className="flex min-w-0 gap-2">
+                <label className="min-w-0 flex-[3]">
+                  <span className="sr-only">Interview date</span>
+                  <input id="job-interview-date" type="date" value={form.interviewDate} onChange={touch(form.setInterviewDate)} className={INPUT} />
+                </label>
+                <label className="min-w-0 flex-[2]">
+                  <span className="sr-only">Interview time (optional)</span>
+                  <input id="job-interview-time" type="time" value={form.interviewTime} onChange={touch(form.setInterviewTime)} disabled={!form.interviewDate} className={`${INPUT} disabled:opacity-50`} />
+                </label>
+              </div>
+              {form.interviewDate ? (
+                <button type="button" data-clear-interview="" onClick={() => { form.setInterviewDate(""); form.setInterviewTime(""); state.setError(""); }} className="mt-1 inline-flex min-h-11 items-center text-body font-medium text-accent">
+                  Clear interview
+                </button>
+              ) : null}
+            </fieldset>
             <Pills label="Outcome" field="outcome" items={OUTCOMES} value={form.outcome} onPick={(id) => { form.setOutcome(id); state.setError(""); }} />
             <Pills label="Work arrangement" field="arrangement" items={ARRANGEMENTS} value={form.arrangement} onPick={(id) => { form.setArrangement(id); state.setError(""); }} />
             <Pills label="Fit" field="fit" items={FITS} value={form.fit} onPick={(id) => { form.setFit(id); state.setError(""); }} />

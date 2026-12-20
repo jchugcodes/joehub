@@ -1,5 +1,5 @@
 import { devPagesOpen, productionLike, readAuthConfig } from "./auth-config.mjs";
-import { isGatedPath, productionNav, TASKS_PATH } from "./live-pages.mjs";
+import { HOME_PATH, isGatedPath, productionNav } from "./live-pages.mjs";
 import { readKeyPrefix } from "./keys.mjs";
 import { openCookie } from "./seal.mjs";
 import { renewed, safeNext, shouldRenew } from "./session-ttl.mjs";
@@ -53,7 +53,7 @@ export async function decide(request, env, now) {
     return { type: "next" };
   }
   if (productionNav(env) && pathname !== SIGNIN_PATH && !pathname.startsWith("/api/") && isGatedPath(pathname)) {
-    return { type: "redirect", location: TASKS_PATH };
+    return { type: "redirect", location: HOME_PATH };
   }
   const config = readAuthConfig(env);
   if (!config.ok) return unavailable(pathname);

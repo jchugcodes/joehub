@@ -132,16 +132,16 @@ test("bot progress is visible and read-only, and other tabs stay on DM Sans", { 
           nav: nav ? getComputedStyle(nav).fontFamily : "",
         };
       })()`);
-      if (path === "/finance") {
+      // TD: the tab bar is on Outfit everywhere, and Today (/) is a design-system screen like Finance.
+      assert.match(face.nav, /Outfit|__Outfit/i, `${path} nav ${JSON.stringify(face)}`);
+      if (path === "/finance" || path === "/") {
         assert.match(face.family, /Outfit|__Outfit/i, `${path} ${JSON.stringify(face)}`);
-        assert.match(face.nav, /Outfit|__Outfit/i, `${path} nav ${JSON.stringify(face)}`);
       } else {
         assert.match(face.family, /DM Sans|__DM_Sans/i, `${path} ${JSON.stringify(face)}`);
         assert.doesNotMatch(face.family, /Outfit/i, path);
-        assert.match(face.nav, /DM Sans|__DM_Sans/i, `${path} nav ${JSON.stringify(face)}`);
       }
       if (path === "/") {
-        assert.match(face.card, /Outfit|__Outfit/i, JSON.stringify(face));
+        assert.equal(face.card, "", JSON.stringify(face));
         const cardShot = await send("Page.captureScreenshot", { format: "png" });
         writeFileSync(`${ARTIFACTS}/tasks_home_card_390.png`, Buffer.from(cardShot.result.data, "base64"));
       } else {

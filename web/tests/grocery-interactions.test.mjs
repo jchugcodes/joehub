@@ -233,7 +233,7 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
         const links = [...document.querySelectorAll("nav[aria-label='Primary'] a")];
         return {
           labels: links.map((link) => link.innerText.replace(/\\s+/g, " ").trim()),
-          home: links.find((link) => link.innerText.includes("Home"))?.getAttribute("aria-current") || "",
+          home: links.find((link) => link.innerText.includes("Today"))?.getAttribute("aria-current") || "",
           jobs: links.find((link) => link.innerText.includes("Jobs"))?.getAttribute("aria-current") || "",
           font: getComputedStyle(document.querySelector("h1")).fontFamily,
           outfit: getComputedStyle(document.documentElement).getPropertyValue("--font-outfit").trim(),
@@ -241,7 +241,8 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
         };
       })()`,
     );
-    assert.deepEqual(nav.labels.map((label) => label.split(" ").pop()), ["Home", "Finance", "Jobs", "Journal", "More"]);
+    // TD: the bar is Today, Finance, Add (a button, not a link), Jobs, Journal; Grocery keeps Today selected.
+    assert.deepEqual(nav.labels.map((label) => label.split(" ").pop()), ["Today", "Finance", "Jobs", "Journal"]);
     assert.equal(nav.home, "page");
     assert.equal(nav.jobs, "");
     const outfitName = nav.outfit.replaceAll(/['"]/g, "").trim();

@@ -399,7 +399,7 @@ test("the route stays off Redis and the production page pins are unchanged", asy
   const handler = await readFile(new URL("../lib/ingest.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(handler, /joehub_session|createUpstash|UPSTASH|redis/i);
   for (const [file, pin] of [
-    ["../lib/live-pages.mjs", "8c53fe460304bd1f06698858ea4800a44ee50c9d"],
+    ["../lib/live-pages.mjs", "203106ffced48458e3da85324ad77e32beaa7819"],
     ["../lib/overlay-flag.mjs", "c3af66a42247cd7baf351e56a2736c1defc28245"],
   ]) {
     const bytes = await readFile(new URL(file, import.meta.url));

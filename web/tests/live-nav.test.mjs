@@ -91,6 +91,8 @@ async function withPage(cdp, url, width, cookie = "") {
           finance: [...document.querySelectorAll("nav[aria-label='Finance sections'] a")].map((link) => (link.textContent || "").trim()),
           fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth && nav.scrollWidth <= nav.clientWidth + 1,
           title: (document.querySelector("h1") || {}).textContent || "",
+          add: nav.querySelector("button[data-capture]") ? (nav.querySelector("button[data-capture]").getAttribute("aria-label") || "") : "",
+          today: Boolean(document.querySelector("[data-today]")),
           example: document.body.innerText.includes("EXAMPLE DATA"),
           jobs: document.body.innerText.includes("JOBS"),
           journal: document.body.innerText.includes("JOURNAL"),
@@ -106,15 +108,14 @@ async function withPage(cdp, url, width, cookie = "") {
           active: (() => {
             const link = nav.querySelector("a[aria-current='page']");
             if (!link) return null;
-            const icon = link.querySelector("span");
-            return { color: getComputedStyle(link).color, bg: icon ? getComputedStyle(icon).backgroundColor : "" };
+            return { color: getComputedStyle(link).color, bg: getComputedStyle(link).backgroundColor, href: link.getAttribute("href") };
           })(),
         };
       })()`,
       returnByValue: true,
     });
     value = ready.result?.result?.value;
-    const productionFinance = value && value.labels.join("|") === "Tasks|Grocery|Finance|Jobs|Journal" && url.endsWith("/finance");
+    const productionFinance = value && value.labels.join("|") === "Today|Finance|Jobs|Journal" && url.endsWith("/finance");
     const financePage = /\/finance(\/|$)/.test(url);
     const laidOut = value && value.labels.length > 0 && (financePage ? value.finance.length > 0 && value.tabVisible : true) && (url.endsWith("/grocery") ? value.title === "Grocery" : true);
     if (laidOut && !(productionFinance && !value.net)) break;
@@ -134,27 +135,33 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     await waitForChrome(cdp, chrome);
     server = await boot(false);
     const full = await withPage(cdp, `${server.base}/`, 390);
-    assert.deepEqual(full.labels, ["Home", "Finance", "Jobs", "Journal", "More"]);
+    // TD: one bar everywhere: Today, Finance, Add (a button, not a link), Jobs, Journal.
+    assert.deepEqual(full.labels, ["Today", "Finance", "Jobs", "Journal"]);
+    assert.equal(full.add, "Add");
     const previewFinance = await withPage(cdp, `${server.base}/finance`, 390);
     assert.deepEqual(previewFinance.finance, ["Now", "Plan", "Activity", "Wealth"]);
     await stopProcess(server.child);
     server = await boot(true);
 
     const home = await withPage(cdp, `${server.base}/`, 390, server.cookie);
-    assert.deepEqual(home.labels, ["Tasks", "Grocery", "Finance", "Jobs", "Journal"]);
+    assert.deepEqual(home.labels, ["Today", "Finance", "Jobs", "Journal"]);
+    assert.equal(home.add, "Add");
     assert.ok(home.heights.every((height) => height >= 44), JSON.stringify(home.heights));
     assert.ok(home.icons.every((count) => count === 1));
-    assert.equal(home.title, "Tasks");
+    assert.equal(home.today, true);
+    assert.equal(home.active.href, "/");
     assert.equal(home.example, false);
     assert.equal(home.active.color, "rgb(168, 78, 0)");
     assert.match(home.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
     const wide = await withPage(cdp, `${server.base}/`, 1280, server.cookie);
-    assert.deepEqual(wide.labels, ["Tasks", "Grocery", "Finance", "Jobs", "Journal"]);
+    assert.deepEqual(wide.labels, ["Today", "Finance", "Jobs", "Journal"]);
     assert.equal(wide.active.color, "rgb(168, 78, 0)");
     assert.match(wide.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
     const grocery = await withPage(cdp, `${server.base}/grocery`, 390, server.cookie);
     assert.equal(grocery.title, "Grocery");
-    assert.deepEqual(grocery.labels, ["Tasks", "Grocery", "Finance", "Jobs", "Journal"]);
+    assert.deepEqual(grocery.labels, ["Today", "Finance", "Jobs", "Journal"]);
+    // Grocery keeps Today selected.
+    assert.equal(grocery.active.href, "/");
     assert.equal(grocery.active.color, "rgb(168, 78, 0)");
     assert.match(grocery.active.bg, /rgba\(255,\s*122,\s*0,\s*0\.14\)/);
     const finance = await withPage(cdp, `${server.base}/finance`, 390, server.cookie);
@@ -171,7 +178,7 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     assert.equal(authed.status, 200);
     const anon = await fetch(`${server.base}/finance/spending`, { redirect: "manual" });
     if (anon.status >= 300 && anon.status < 400) {
-      assert.notEqual(new URL(anon.headers.get("location"), server.base).pathname, "/tasks");
+      assert.notEqual(new URL(anon.headers.get("location"), server.base).pathname, "/");
     } else {
       assert.equal(anon.status, 200);
     }
@@ -179,22 +186,25 @@ test("production hides gated nav and preview shows the full bar", { skip: chrome
     for (const path of ["/finance/goals", "/finance/goals/emergency-fund"]) {
       const response = await fetch(`${server.base}${path}`, { redirect: "manual" });
       if (response.status >= 300 && response.status < 400) {
-        assert.notEqual(new URL(response.headers.get("location"), server.base).pathname, "/tasks", path);
+        assert.notEqual(new URL(response.headers.get("location"), server.base).pathname, "/", path);
       } else {
         assert.equal(response.status, 200, path);
       }
     }
     const settings = await fetch(`${server.base}/more/settings`, { redirect: "manual" });
     assert.equal(settings.status, 200);
-    for (const path of ["/", "/more", "/more/database", "/more/settings/extra", "/finance/debts", "/not-a-page"]) {
+    // TD: Today (/) is live; gated pages send you to Today.
+    const todayRead = await fetch(`${server.base}/`, { headers: { cookie: `joehub_session=${server.cookie}` }, redirect: "manual" });
+    assert.equal(todayRead.status, 200);
+    for (const path of ["/more", "/more/database", "/more/settings/extra", "/finance/debts", "/not-a-page"]) {
       const response = await fetch(`${server.base}${path}`, { redirect: "manual" });
       assert.equal(response.status, 307, path);
-      assert.equal(new URL(response.headers.get("location"), server.base).pathname, "/tasks", path);
+      assert.equal(new URL(response.headers.get("location"), server.base).pathname, "/", path);
     }
-    // Jobs and Journal are live: five tabs, the active state follows /jobs, and no tab row overflows at 390 or desktop width.
+    // Jobs and Journal are live: five places, the active state follows /jobs, and no tab row overflows at 390 or desktop width.
     for (const width of [390, 1280]) {
       const jobsPage = await withPage(cdp, `${server.base}/jobs`, width, server.cookie);
-      assert.deepEqual(jobsPage.labels, ["Tasks", "Grocery", "Finance", "Jobs", "Journal"], String(width));
+      assert.deepEqual(jobsPage.labels, ["Today", "Finance", "Jobs", "Journal"], String(width));
       assert.ok(jobsPage.heights.every((height) => height >= 44), JSON.stringify(jobsPage.heights));
       assert.equal(jobsPage.active.color, "rgb(168, 78, 0)");
       assert.equal(jobsPage.fits, true, `nav fits at ${width}`);

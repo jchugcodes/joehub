@@ -5,14 +5,14 @@ import { financeTabs, isGatedPath, primaryTabs, productionNav } from "../lib/liv
 
 const open = { NODE_ENV: "development", JOEHUB_DEV_AUTH: "1", JOEHUB_SESSION_SECRET: "live-pages-test-secret" };
 
-test("preview and dev keep the full nav", () => {
+test("preview and dev share the TD bar: Today, Finance, Add, Jobs, Journal", () => {
   assert.equal(productionNav({}), false);
   assert.equal(productionNav({ VERCEL_ENV: "preview" }), false);
   assert.equal(productionNav({ VERCEL_ENV: "development" }), false);
   assert.equal(productionNav({ NODE_ENV: "production" }), false);
   assert.deepEqual(
     primaryTabs({ VERCEL_ENV: "preview" }).map((tab) => tab.label),
-    ["Home", "Finance", "Jobs", "Journal", "More"],
+    ["Today", "Finance", "Add", "Jobs", "Journal"],
   );
   assert.deepEqual(
     financeTabs({}).map((tab) => tab.label),
@@ -20,15 +20,15 @@ test("preview and dev keep the full nav", () => {
   );
 });
 
-test("production keeps Tasks, Grocery, Finance, Jobs, Journal and the live finance subtabs", () => {
+test("production shows the same five places and the live finance subtabs", () => {
   for (const env of [{ VERCEL_ENV: "production" }, { NEXT_PUBLIC_VERCEL_ENV: "production" }]) {
     assert.equal(productionNav(env), true);
     assert.deepEqual(
       primaryTabs(env).map((tab) => ({ href: tab.href, label: tab.label })),
       [
-        { href: "/tasks", label: "Tasks" },
-        { href: "/grocery", label: "Grocery" },
+        { href: "/", label: "Today" },
         { href: "/finance", label: "Finance" },
+        { href: "add", label: "Add" },
         { href: "/jobs", label: "Jobs" },
         { href: "/journal", label: "Journal" },
       ],
@@ -44,13 +44,13 @@ test("production keeps Tasks, Grocery, Finance, Jobs, Journal and the live finan
 
 test("production middleware redirects gated pages and leaves auth and api alone", async () => {
   const env = { ...open, NEXT_PUBLIC_VERCEL_ENV: "production" };
-  for (const path of ["/", "/more", "/more/database", "/finance/debts", "/not-a-page"]) {
+  for (const path of ["/more", "/more/database", "/finance/debts", "/not-a-page"]) {
     const decision = await decide(new Request(`http://127.0.0.1${path}`), env, Date.now());
     assert.equal(decision.type, "redirect", path);
-    assert.equal(decision.location, "/tasks", path);
+    assert.equal(decision.location, "/", path);
     assert.equal(isGatedPath(path), true);
   }
-  for (const path of ["/tasks", "/grocery", "/finance", "/finance/categories", "/finance/accounts", "/finance/bills", "/finance/spending", "/finance/transactions", "/finance/caps", "/finance/goals", "/finance/goals/emergency-fund", "/jobs", "/jobs/one", "/journal", "/journal/one", "/more/settings"]) {
+  for (const path of ["/", "/tasks", "/grocery", "/finance", "/finance/categories", "/finance/accounts", "/finance/bills", "/finance/spending", "/finance/transactions", "/finance/caps", "/finance/goals", "/finance/goals/emergency-fund", "/jobs", "/jobs/one", "/journal", "/journal/one", "/more/settings"]) {
     const decision = await decide(new Request(`http://127.0.0.1${path}`), env, Date.now());
     assert.equal(decision.type, "next", path);
     assert.equal(isGatedPath(path), false, path);
@@ -80,6 +80,7 @@ test("production middleware redirects gated pages and leaves auth and api alone"
 test("production gate list is the live pages plus appearance settings", async () => {
   const env = { ...open, NEXT_PUBLIC_VERCEL_ENV: "production" };
   const live = [
+    "/",
     "/tasks",
     "/tasks/one",
     "/grocery",
@@ -101,7 +102,6 @@ test("production gate list is the live pages plus appearance settings", async ()
     "/more/settings/data",
   ];
   const gated = [
-    "/",
     "/more",
     "/more/database",
     "/more/design",
@@ -119,8 +119,20 @@ test("production gate list is the live pages plus appearance settings", async ()
     assert.equal(isGatedPath(path), true, path);
     const decision = await decide(new Request(`http://127.0.0.1${path}`), env, Date.now());
     assert.equal(decision.type, "redirect", path);
-    assert.equal(decision.location, "/tasks", path);
+    assert.equal(decision.location, "/", path);
   }
   const preview = await decide(new Request("http://127.0.0.1/more"), open, Date.now());
   assert.equal(preview.type, "next");
+});
+
+test("Tasks, Grocery and More keep Today selected; Add is never a selected page", async () => {
+  const { primaryTabFor } = await import("../lib/live-pages.mjs");
+  for (const path of ["/", "/tasks", "/tasks/one", "/grocery", "/grocery/one", "/more", "/more/settings", "/more/settings/data", "/more/database"]) {
+    assert.equal(primaryTabFor(path), "/", path);
+  }
+  assert.equal(primaryTabFor("/finance/plan"), "/finance");
+  assert.equal(primaryTabFor("/jobs/one"), "/jobs");
+  assert.equal(primaryTabFor("/journal"), "/journal");
+  assert.equal(primaryTabFor("/taskss"), "");
+  assert.equal(primaryTabFor("add"), "");
 });
