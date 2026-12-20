@@ -159,6 +159,9 @@ test("the Add sheet sends one request through each area's create API", () => {
   assert.deepEqual(addRequest("Job", { text: " Lumen Labs (example) ", role: " Designer " }), { url: "/api/jobs", idempotent: false, body: { company: "Lumen Labs (example)", title: "Designer" } });
   assert.deepEqual(parseGroceryLine("Salt, pepper, 2"), { name: "Salt, pepper", quantity: "2" });
   assert.deepEqual(parseGroceryLine(", 2"), { name: ", 2", quantity: "" });
+  assert.deepEqual(parseGroceryLine("Salt, pepper"), { name: "Salt, pepper", quantity: "" }, "a word after the comma stays in the name");
+  assert.deepEqual(parseGroceryLine("Tomatoes, canned"), { name: "Tomatoes, canned", quantity: "" });
+  assert.deepEqual(parseGroceryLine("Eggs, 12 large"), { name: "Eggs", quantity: "12 large" });
 });
 
 const devEnv = { JOEHUB_DEV_AUTH: "1", JOEHUB_SESSION_SECRET: "today-unit-secret-value", NODE_ENV: "development" };

@@ -59,6 +59,8 @@ export function TodayScreen({ hold = "", asOf = "" }: { hold?: string; asOf?: st
   const [wide, setWide] = useState(false);
   const loadedAt = useRef(0);
   const acting = useRef(false);
+  // Mirrors acting so Done and Undo show as unavailable while a save is in flight, instead of ignoring taps.
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -110,6 +112,7 @@ export function TodayScreen({ hold = "", asOf = "" }: { hold?: string; asOf?: st
   async function complete(task: Task) {
     if (!data || acting.current) return;
     acting.current = true;
+    setBusy(true);
     setActionError("");
     const before = data;
     // The next task slides in at once; a failed save puts this one back.
@@ -128,12 +131,14 @@ export function TodayScreen({ hold = "", asOf = "" }: { hold?: string; asOf?: st
       setActionError("That didn’t save. The task is still open.");
     } finally {
       acting.current = false;
+      setBusy(false);
     }
   }
 
   async function reopen(task: Task) {
     if (acting.current) return;
     acting.current = true;
+    setBusy(true);
     setUndo(null);
     try {
       const response = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/reopen`, { method: "POST" });
@@ -144,6 +149,7 @@ export function TodayScreen({ hold = "", asOf = "" }: { hold?: string; asOf?: st
       setActionError("Undo didn’t save. The task is still done.");
     } finally {
       acting.current = false;
+      setBusy(false);
     }
   }
 
@@ -187,11 +193,12 @@ export function TodayScreen({ hold = "", asOf = "" }: { hold?: string; asOf?: st
               wide={wide}
               onSkip={() => setSkip((value) => value + 1)}
               onDone={complete}
+              busy={busy}
               onAll={() => router.push("/tasks")}
             />
             <Tiles data={empty ? null : data} wide={wide} go={(href) => router.push(href)} />
           </div>
-          {wide ? <TaskList tasks={tasks} onDone={complete} /> : null}
+          {wide ? <TaskList tasks={tasks} onDone={complete} busy={busy} /> : null}
         </div>
       )}
       {undo ? (
@@ -201,7 +208,7 @@ export function TodayScreen({ hold = "", asOf = "" }: { hold?: string; asOf?: st
               <Icon name="check" size={20} className="shrink-0" />
               <span className="truncate">Done</span>
             </span>
-            <button type="button" onClick={() => void reopen(undo.task)} className="ds-focus inline-flex min-h-tap shrink-0 items-center gap-1.5 px-4 font-semibold text-accent">
+            <button type="button" disabled={busy} onClick={() => void reopen(undo.task)} className="ds-focus inline-flex min-h-tap shrink-0 items-center gap-1.5 px-4 font-semibold text-accent">
               <Icon name="undo" size={18} />
               Undo
             </button>
@@ -219,6 +226,7 @@ function UpNext({
   wide,
   onSkip,
   onDone,
+  busy = false,
   onAll,
 }: {
   tasks: Task[];
@@ -227,6 +235,7 @@ function UpNext({
   wide: boolean;
   onSkip: () => void;
   onDone: (task: Task) => void;
+  busy?: boolean;
   onAll: () => void;
 }) {
   if (!tasks.length) {
@@ -263,6 +272,7 @@ function UpNext({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            disabled={busy}
             onClick={() => onDone(task)}
             data-hero-done=""
             className="ds-focus inline-flex min-h-tap items-center justify-center gap-2 rounded-pill bg-on-hero px-5 font-semibold text-hero transition-transform duration-quick active:scale-[0.98] motion-reduce:active:scale-100"
@@ -303,7 +313,8 @@ function Tiles({ data, wide, go }: { data: Body | null; wide: boolean; go: (href
   const interview = ok<InterviewPart>(data?.interview);
   const journal = ok<JournalPart>(data?.journal);
   const next = interview?.next || null;
-  const safe = money ? Math.floor(money.safeCents / 100) : 0;
+  // Matches Finance Now: whole dollars rounded down when there is room, the shortfall rounded when short.
+  const safe = money ? (money.short ? Math.round(Math.abs(money.safeCents) / 100) : Math.floor(money.safeCents / 100)) : 0;
   return (
     <div className={`grid gap-2 ${wide ? "grid-cols-4" : "grid-cols-2"}`} data-tiles="">
       <div data-tile="money" data-state={!money ? "failed" : money.empty ? "empty" : money.short ? "short" : "ok"}>
@@ -314,7 +325,7 @@ function Tiles({ data, wide, go }: { data: Body | null; wide: boolean; go: (href
           pct={money && !money.empty ? money.pct : 0}
           over={Boolean(money && money.short)}
           value={!money ? "–" : money.empty ? "–" : <Money value={money.short ? -safe : safe} />}
-          sub={!money ? "didn’t load" : money.empty ? "add an account" : money.short ? "short before payday" : "safe to spend"}
+          sub={!money ? "didn’t load" : money.empty ? "add an account" : money.short ? "short" : "safe to spend"}
           onClick={() => go("/finance")}
         />
       </div>
@@ -356,7 +367,7 @@ function Tiles({ data, wide, go }: { data: Body | null; wide: boolean; go: (href
 }
 
 /** Desktop only: the full task list beside the hero, each with its own Done. */
-function TaskList({ tasks, onDone }: { tasks: Task[]; onDone: (task: Task) => void }) {
+function TaskList({ tasks, onDone, busy = false }: { tasks: Task[]; onDone: (task: Task) => void; busy?: boolean }) {
   return (
     <aside className="w-[360px] shrink-0 pt-1" aria-labelledby="today-tasks-title" data-today-list={tasks.length}>
       <div className="flex min-h-tap items-center justify-between">
@@ -374,6 +385,7 @@ function TaskList({ tasks, onDone }: { tasks: Task[]; onDone: (task: Task) => vo
               <button
                 type="button"
                 aria-label={`Mark done: ${task.title}`}
+                disabled={busy}
                 onClick={() => onDone(task)}
                 className="ds-focus -mx-2 grid h-11 w-11 shrink-0 place-items-center rounded-pill"
               >

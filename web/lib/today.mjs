@@ -145,7 +145,8 @@ export function parseGroceryLine(line) {
   if (at <= 0) return { name: text, quantity: "" };
   const name = text.slice(0, at).trim();
   const quantity = text.slice(at + 1).trim();
-  if (!name) return { name: text, quantity: "" };
+  // Only a part that starts with a digit is a quantity ("Eggs, 12"); "Salt, pepper" stays one name.
+  if (!name || !/^\d/.test(quantity)) return { name: text, quantity: "" };
   return { name, quantity };
 }
 
