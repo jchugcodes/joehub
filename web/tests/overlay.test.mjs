@@ -102,7 +102,8 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.match(grocery, /ConfirmDialog/);
   assert.match(grocery, /Delete this item\?/);
   assert.match(grocery, /text-left text-body text-ink/);
-  assert.match(grocery, /row-selected/);
+  // TG2: the selected row takes the same wash as Tasks.
+  assert.match(grocery, /var\(--selected-row\)/);
   assert.match(grocery, /Check off/);
   assert.doesNotMatch(grocery, /overlay-flag/);
   assert.doesNotMatch(grocery, /NEXT_PUBLIC_/);

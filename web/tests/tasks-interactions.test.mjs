@@ -364,7 +364,13 @@ test("tasks add and the unfinished list work at phone and desktop widths", { tim
       send,
       `(() => ({
         doing: document.body.innerText.includes("Doing"),
-        due: document.body.innerText.includes("Due Nov 20"),
+        // TG2: the row says when it is due ("Nov 20"), or how late it is once that day has passed, in warn.
+        due: (() => {
+          const row = [...document.querySelectorAll("ul[aria-label='Unfinished tasks'] li")].find((el) => el.innerText.includes("Buy synthetic oats"));
+          const when = row?.querySelector("[data-when]");
+          if (!when) return false;
+          return when.getAttribute("data-when") === "late" ? /\\d+ days? late/.test(when.textContent) : when.textContent.includes("Nov 20");
+        })(),
         project: document.body.innerText.includes("Errands"),
         notes: document.body.innerText.includes("A made-up reminder."),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
