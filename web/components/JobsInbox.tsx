@@ -284,6 +284,8 @@ function JobDeck({ jobs, today: day, replaceJob }: { jobs: Job[]; today: string;
   const [snoozing, setSnoozing] = useState(false);
   const [until, setUntil] = useState("");
   const [dir, setDir] = useState(0);
+  // The stamp names what a button sent ("Interested"), not just the swipe direction.
+  const [stampText, setStampText] = useState("");
   const [flying, setFlying] = useState(false);
   const card = useRef<HTMLDivElement | null>(null);
   const stamp = useRef<HTMLSpanElement | null>(null);
@@ -307,6 +309,7 @@ function JobDeck({ jobs, today: day, replaceJob }: { jobs: Job[]; today: string;
     setSnoozing(false);
     setUntil("");
     setDir(0);
+    setStampText("");
   }, [job?.id]);
 
   async function decide(target: Job, action: Action, date = "") {
@@ -375,6 +378,7 @@ function JobDeck({ jobs, today: day, replaceJob }: { jobs: Job[]; today: string;
         return;
       }
       const width = el.offsetWidth || 1;
+      setStampText(action === "interested" ? "Interested" : "");
       paint(from || way * 40);
       const run = play(
         el,
@@ -404,7 +408,12 @@ function JobDeck({ jobs, today: day, replaceJob }: { jobs: Job[]; today: string;
     function onKey(event: KeyboardEvent) {
       const state = live.current;
       const target = event.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || "")) return;
+      // Only when nothing else has focus, or focus is on the deck itself: arrows on a chip, a button or an
+      // open sheet must not save or pass a role.
+      if (document.querySelector("[role='dialog'][aria-modal='true']")) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && !card.current?.contains(active)) return;
       const key = event.key.toLowerCase();
       const isUndo = (key === "u" && !event.metaKey && !event.ctrlKey) || ((event.metaKey || event.ctrlKey) && key === "z");
       if (isUndo && !event.altKey) {
@@ -545,8 +554,8 @@ function JobDeck({ jobs, today: day, replaceJob }: { jobs: Job[]; today: string;
             >
               <span className="ds-topfield" style={blue} />
               <span ref={wash} className="ds-wash" style={blue} aria-hidden="true" />
-              <span ref={stamp} className="ds-stamp" aria-hidden="true" data-deck-stamp={dir < 0 ? "pass" : "save"}>
-                {dir < 0 ? "Pass" : "Save"}
+              <span ref={stamp} className="ds-stamp" aria-hidden="true" data-deck-stamp={dir < 0 ? "pass" : stampText ? "interested" : "save"}>
+                {dir < 0 ? "Pass" : stampText || "Save"}
               </span>
               <div className="flex items-start justify-between">
                 <span className="ds-big-ico" style={blue}>

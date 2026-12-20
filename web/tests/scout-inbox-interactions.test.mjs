@@ -237,9 +237,9 @@ test("scout inbox: found roles and blocked jobs, decide, snooze, undo and the de
       await tap(send, "[data-deck-action='undo']", "undo pass");
       await waitFor(send, `JSON.parse(${counts}).pass === "0" && JSON.parse(${counts}).new === "2" && ${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "pass undone");
       // Swipe the planner left this time and undo with the keyboard.
-      await evalPage(send, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' })); 'yes'");
+      await evalPage(send, "document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' })); 'yes'");
       await waitFor(send, `JSON.parse(${counts}).pass === "1" ? "yes" : ""`, "arrow passes");
-      await evalPage(send, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'u' })); 'yes'");
+      await evalPage(send, "document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'u' })); 'yes'");
       await waitFor(send, `JSON.parse(${counts}).pass === "0" && ${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "U undoes");
       await tap(send, "[data-deck-action='pass']", "pass again");
       await waitFor(send, `${top} === ${JSON.stringify(ids["Operations Analyst"])} ? "yes" : ""`, "analyst on top");
@@ -274,7 +274,7 @@ test("scout inbox: found roles and blocked jobs, decide, snooze, undo and the de
     await tap(send, "[data-bucket='new']", "To review filter");
     await waitFor(send, `${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "planner back in the deck");
     // Right saves (here with →): it waits under Saved, stored as JB's save. Undo takes it back.
-    await evalPage(send, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); 'yes'");
+    await evalPage(send, "document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); 'yes'");
     await waitFor(send, `JSON.parse(${counts}).save === "1" && JSON.parse(${counts}).new === "0" ? "yes" : ""`, "right saves");
     assert.equal(JSON.parse(await evalPage(send, stored))["Route Planner"][0], "save");
     await tap(send, "[data-deck-action='undo']", "undo save");

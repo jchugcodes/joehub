@@ -58,7 +58,14 @@ export function JobsViews({ state, forced = "", onRetry, wide = false }: { state
     // A page left open past midnight: the hero and the inbox count catch up when it comes back.
     const refresh = () => setNow(Date.now());
     document.addEventListener("visibilitychange", refresh);
-    return () => document.removeEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    // Once a minute, so an interview that has passed leaves the hero while the page stays open. No request.
+    const tick = window.setInterval(refresh, 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(tick);
+    };
   }, []);
 
   useEffect(() => {
@@ -172,7 +179,7 @@ export function JobsViews({ state, forced = "", onRetry, wide = false }: { state
           </div>
 
           {mode === "board" ? (
-            <Board jobs={jobs} stage={stage} />
+            <Board jobs={matches} stage={stage} />
           ) : (
             <div id="list" className="mt-3">
               <div className="grid min-w-0 grid-cols-2 gap-2">
@@ -341,7 +348,7 @@ function Board({ jobs, stage }: { jobs: Job[]; stage: string }) {
   return (
     <>
       <p className="mt-2 flex justify-end">
-        <span className="text-meta text-muted-strong lg:hidden">swipe →</span>
+        {stage ? null : <span className="text-meta text-muted-strong lg:hidden">swipe →</span>}
       </p>
       <div
         id="board"
