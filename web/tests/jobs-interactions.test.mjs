@@ -124,7 +124,7 @@ after(async () => {
 test("the board scroller is a named region and arrow keys reveal off-screen columns", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
   const value = await withPage("/jobs", 320, 800, async (send) => {
     for (let i = 0; i < 40; i++) {
-      const ready = await evalPage(send, "document.querySelector(\"[aria-label='Pipeline columns']\") && document.querySelector(\"[aria-label='Jobs sections'] [data-hydrated='true']\") ? 'yes' : ''");
+      const ready = await evalPage(send, "document.querySelector(\"[aria-label='Pipeline columns']\") && document.querySelector(\"[data-jobs-ready='true']\") ? 'yes' : ''");
       if (ready === "yes") break;
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
@@ -159,7 +159,7 @@ test("the board scroller is a named region and arrow keys reveal off-screen colu
   assert.equal(value.offerVisible, true, "Offer stayed off screen after arrow keys");
 });
 
-test("the board hints at swipe only and the columns use the dark surface", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
+test("the board hints at swipe only, the columns use the dark surface, and the Scout card leads to the inbox", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {
   const value = await withPage("/jobs", 390, 800, async (send) => {
     for (let i = 0; i < 40; i++) {
       const ready = await evalPage(send, "document.querySelector(\"[aria-label='Pipeline columns'] section\") ? 'yes' : ''");
@@ -170,7 +170,7 @@ test("the board hints at swipe only and the columns use the dark surface", { tim
       const column = document.querySelector("[aria-label='Pipeline columns'] section");
       const board = document.getElementById("board");
       const hintEl = board?.previousElementSibling?.querySelector("span");
-      const tabHintEl = [...document.querySelectorAll("[aria-label='Jobs sections'] > span")].find((el) => (el.textContent || "").includes("swipe"));
+      const scout = document.querySelector("[data-scout-card]");
       const shown = (el) => Boolean(el) && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
       const hint = hintEl?.textContent?.trim() || "";
       const light = getComputedStyle(column).backgroundColor;
@@ -179,26 +179,26 @@ test("the board hints at swipe only and the columns use the dark surface", { tim
       document.documentElement.classList.remove("dark");
       return {
         hint,
-        tabHint: (tabHintEl?.textContent || "").replace(/\\s+/g, " ").trim(),
+        scout: scout ? [scout.getAttribute("href"), scout.innerText.replace(/\\s+/g, " ").trim()] : [],
         boardShown: shown(hintEl),
-        tabShown: shown(tabHintEl),
+        views: [...document.querySelectorAll("[role='radiogroup'][aria-label='View'] [data-view]")].map((el) => [el.textContent.trim(), el.getAttribute("aria-checked")]),
         drag: document.body.innerText.includes("drag cards"),
         grip: Boolean(board.querySelector("svg")),
         seeAll: document.body.innerText.includes("See all 24"),
-        tabs: [...document.querySelectorAll("[aria-label='Jobs sections'] a")].map((link) => (link.textContent || "").trim()),
+        tabs: document.querySelectorAll("[aria-label='Jobs sections']").length,
         light,
         dark,
       };
     })()`);
   });
   assert.equal(value.hint, "swipe →");
-  assert.equal(value.tabHint, "swipe");
+  assert.deepEqual(value.scout, ["/jobs/inbox", "Inbox clear"]);
   assert.equal(value.boardShown, true);
-  assert.equal(value.tabShown, true);
+  assert.deepEqual(value.views, [["Board", "true"], ["List", "false"]]);
   assert.equal(value.drag, false);
   assert.equal(value.grip, false);
   assert.equal(value.seeAll, false);
-  assert.deepEqual(value.tabs, ["Overview", "Board", "List", "Inbox"]);
+  assert.equal(value.tabs, 0, "JJ: no section tabs; the Scout card and the Board/List switch replace them");
   assert.notEqual(value.light, "rgb(22, 29, 24)");
   assert.equal(value.dark, "rgb(22, 29, 24)");
 });
@@ -213,14 +213,17 @@ test("swipe hints hide once the jobs page no longer needs to scroll", { timeout:
     return evalPage(send, `(() => {
       const board = document.getElementById("board");
       const boardHint = board?.previousElementSibling?.querySelector("span");
-      const tabHint = [...document.querySelectorAll("[aria-label='Jobs sections'] > span")].find((el) => (el.textContent || "").includes("swipe"));
       const hidden = (el) => Boolean(el) && getComputedStyle(el).display === "none";
-      return { board: hidden(boardHint), tabs: hidden(tabHint), width: window.innerWidth };
+      const hero = document.querySelector("[data-jobs-hero]");
+      const scout = document.querySelector("[data-scout-card]");
+      // JJ at 1280: the hero on the left, the Scout card and the pipeline beside it.
+      const side = hero && scout ? scout.getBoundingClientRect().left > hero.getBoundingClientRect().right - 1 : false;
+      return { board: hidden(boardHint), side, width: window.innerWidth };
     })()`);
   });
   assert.equal(value.width, 1280);
   assert.equal(value.board, true);
-  assert.equal(value.tabs, true);
+  assert.equal(value.side, true);
 });
 
 test("the jobs page shows your jobs and no demo pipeline", { timeout: 120000, skip: chromeBin ? false : "google-chrome is not installed" }, async () => {

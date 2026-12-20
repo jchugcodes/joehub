@@ -108,7 +108,7 @@ const steady = (label) => `new Promise((resolve) => {
 
 const columns = `JSON.stringify(Object.fromEntries([...document.querySelectorAll("[data-column]")].map((column) => [column.getAttribute("data-column"), [...column.querySelectorAll("[data-job-card]")].map((card) => card.querySelector("span").innerText.trim())])))`;
 const counts = `JSON.stringify([...document.querySelectorAll("[data-stage-count]")].map((item) => item.innerText.replace(/\\s+/g, " ").trim()))`;
-const rows = `JSON.stringify([...document.querySelectorAll("[data-job-row]")].map((row) => row.querySelector("span span").innerText.trim()))`;
+const rows = `JSON.stringify([...document.querySelectorAll("[data-job-row]")].map((row) => row.querySelector("[data-job-row-title]").innerText.trim()))`;
 const status = `document.querySelector("[data-job-count]") ? document.querySelector("[data-job-count]").innerText.trim() : ""`;
 const fits = "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? 'fit' : String(document.documentElement.scrollWidth)";
 
@@ -165,16 +165,24 @@ test("jobs: board columns, then the list with search, a filter, no results and C
 
     // Board: one column per stage with the right cards, and a count per stage.
     await open();
-    assert.equal(await evalPage(send, "document.querySelector('[data-view=\"board\"]').getAttribute('aria-pressed')"), "true");
+    assert.equal(await evalPage(send, "document.querySelector('[data-view=\"board\"]').getAttribute('aria-checked')"), "true");
     assert.deepEqual(JSON.parse(await evalPage(send, columns)), {
       saved: ["Operations Analyst"],
       applied: ["Product Planner"],
       interviewing: ["Operations Lead"],
       offer: [],
     });
-    assert.deepEqual(JSON.parse(await evalPage(send, counts)), ["Saved 1", "Applied 1", "Interviewing 1", "Offer 0"]);
+    // JJ: the pipeline is one bar per stage, its count above its name.
+    assert.deepEqual(JSON.parse(await evalPage(send, counts)), ["1 Saved", "1 Applied", "1 Interviewing", "0 Offer"]);
     assert.equal(await evalPage(send, "document.querySelector('[data-column=\"applied\"] [data-job-outcome]').innerText.trim()"), "Rejected");
     assert.equal(await evalPage(send, fits), "fit");
+
+    // JJ: tap a stage to filter; tap it again for all of them.
+    await pointerClick(send, evalPage, "document.querySelector('[data-stage-count=\"interviewing\"]')");
+    await waitFor(send, `document.querySelector('[data-stage-count="interviewing"]').getAttribute('aria-pressed') === 'true' && ${columns} === JSON.stringify({ interviewing: ["Operations Lead"] }) ? 'yes' : ''`, "stage filter on the board");
+    assert.equal(await evalPage(send, "document.querySelector('[data-jobs-heading]').innerText.trim()"), "Interviewing");
+    await pointerClick(send, evalPage, "document.querySelector('[data-stage-count=\"interviewing\"]')");
+    await waitFor(send, "document.querySelectorAll('[data-column]').length === 4 && document.querySelector('[data-jobs-heading]').innerText.trim() === 'All jobs' ? 'yes' : ''", "stage filter cleared");
 
     // Tapping a card opens the job's detail page (JE); Edit opens the panel and Cancel closes it without a change.
     await pointerClick(send, evalPage, "document.querySelector('[data-column=\"saved\"] [data-job-card]')");
@@ -196,10 +204,17 @@ test("jobs: board columns, then the list with search, a filter, no results and C
     await waitFor(send, "document.querySelector('[data-job-row]') ? 'yes' : ''", "list view");
     assert.deepEqual(JSON.parse(await evalPage(send, rows)).slice().sort(), ["Operations Analyst", "Operations Lead", "Product Planner"]);
     assert.equal(await evalPage(send, status), "3 jobs");
+    // JJ: each row's ticks show how far it got: one per stage, filled through its own.
+    const ticks = `JSON.stringify(Object.fromEntries([...document.querySelectorAll("[data-job-row]")].map((row) => [row.querySelector("[data-job-row-title]").innerText.trim(), row.querySelector("[data-ticks]").getAttribute("aria-label")])))`;
+    assert.deepEqual(JSON.parse(await evalPage(send, ticks)), {
+      "Operations Analyst": "Saved, stage 1 of 4",
+      "Product Planner": "Applied, stage 2 of 4",
+      "Operations Lead": "Interviewing, stage 3 of 4",
+    });
 
     // The choice is remembered: a reload comes back to the list.
     await send("Page.navigate", { url: `${base()}/jobs` });
-    await waitFor(send, "document.querySelector('[data-view=\"list\"][aria-pressed=\"true\"]') && document.querySelector('[data-job-row]') ? 'yes' : ''", "list remembered");
+    await waitFor(send, "document.querySelector('[data-view=\"list\"][aria-checked=\"true\"]') && document.querySelector('[data-job-row]') ? 'yes' : ''", "list remembered");
 
     // Search, case-insensitive, matches company or title.
     assert.equal(await evalPage(send, "document.querySelector('[data-job-search]') ? (document.querySelector('[data-job-search]').focus(), 'yes') : ''"), "yes");
