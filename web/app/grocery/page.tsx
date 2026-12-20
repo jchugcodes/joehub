@@ -649,13 +649,13 @@ export default function GroceryPage() {
         {/* The connection notes float over the top of the list, so the rows never move under a thumb. */}
         <div className="pointer-events-none absolute inset-x-0 top-[48px] z-20">{banners}</div>
         {checkNotice ? (
-          <p role="status" data-check-notice="true" className="mx-5 mt-3 flex items-center gap-2 rounded-card bg-surface px-4 py-3 font-medium shadow-raised">
+          <p role="status" data-check-notice="true" className="relative z-30 mx-5 mt-3 flex items-center gap-2 rounded-card bg-surface px-4 py-3 font-medium shadow-raised">
             <Icon name="offline" size={18} className="shrink-0" />
             Can't check off offline
           </p>
         ) : null}
         {listError ? (
-          <p role="alert" className="mx-5 mt-3 flex items-center gap-2 text-meta font-medium text-warn">
+          <p role="alert" className="relative z-30 mx-5 mt-3 flex items-center gap-2 text-meta font-medium text-warn">
             <Icon name="alert" size={16} className="shrink-0" />
             {listError}
           </p>

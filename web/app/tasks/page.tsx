@@ -139,11 +139,6 @@ function completedLabel(ms: number) {
   return `Completed ${MONTHS[month - 1]} ${day}`;
 }
 
-function taskMeta(task: Task, lists: TaskList[] = [], today = detroitToday()) {
-  const list = task.project ? resolveTaskList(task.project, lists).label : "";
-  return [list, task.priority, task.dueDate ? dueLabel(task.dueDate, today) : ""].filter(Boolean).join(" · ");
-}
-
 function formatDetroit(ms: number) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Detroit",
@@ -253,6 +248,9 @@ export default function TasksPage() {
     },
   });
   const tasks = useMemo(() => (swipe.hidden.length ? allTasks.filter((task) => !swipe.hidden.includes(task.id)) : allTasks), [allTasks, swipe.hidden]);
+  // Read by async handlers, which would otherwise see the swipe state from when they started.
+  const hiddenRef = useRef<string[]>([]);
+  hiddenRef.current = swipe.hidden;
   const kept = useMemo<TasksMemory>(() => ({ tasks, lists, savedAt }), [tasks, lists, savedAt]);
   // A search shows only its matches, so only the full list is kept.
   useTabRemember(MEMORY_KEY, kept, mode === "ready" && whole && !activeQuery);
@@ -762,7 +760,8 @@ export default function TasksPage() {
       if (snap) writeCache(snap.tasks.map((item) => (item.id === nextTask.id ? nextTask : item)), at);
       setTasks((current) => current.map((item) => (item.id === nextTask.id ? nextTask : item)));
       setSavedAt(at);
-      setDoneNote(nextTask);
+      // A row swiped away while this was saving gets no Done note.
+      if (!hiddenRef.current.includes(nextTask.id)) setDoneNote(nextTask);
       if (!queryRef.current.trim()) void load();
     } catch {
       // The list stays as it was. Complete stays available once the network returns.
@@ -1513,7 +1512,7 @@ export default function TasksPage() {
               <Icon name="check" size={20} className="shrink-0" />
               <span className="truncate">Done</span>
             </span>
-            <button type="button" aria-label={`Undo done: ${doneNote.title}`} disabled={offline} onClick={() => { const task = doneNote; setDoneNote(null); void reopenTask(task); }} className="ds-focus inline-flex min-h-tap shrink-0 items-center gap-1.5 rounded-pill px-4 font-semibold text-accent disabled:opacity-50">
+            <button type="button" aria-label={`Undo done: ${doneNote.title}`} disabled={offline} onClick={() => void reopenTask(doneNote)} className="ds-focus inline-flex min-h-tap shrink-0 items-center gap-1.5 rounded-pill px-4 font-semibold text-accent disabled:opacity-50">
               <Icon name="undo" size={18} />
               Undo
             </button>
