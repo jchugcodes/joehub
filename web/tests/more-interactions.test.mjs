@@ -442,7 +442,7 @@ test("more pages stay inside 320px and 200% text and answer the Tab key", { time
         })()`,
       );
       assert.ok(value.overflow <= 1, `${path} at ${width}${enlarge ? " text 200%" : ""} overflows by ${value.overflow}px`);
-      assert.deepEqual(value.tabs, ["Home", "Finance", "Jobs", "Journal", "More"]);
+      assert.deepEqual(value.tabs, ["Today", "Finance", "Jobs", "Journal"]);
       assert.equal(value.tabsInside, true, `${path} clips a primary tab`);
       if (enlarge) assert.ok(Math.abs(value.title - 44) < 0.6, `${path} title computed ${value.title}px`);
     }
@@ -459,7 +459,7 @@ test("more pages stay inside 320px and 200% text and answer the Tab key", { time
     assert.equal(await evalValue(send, "document.activeElement?.id"), "more-accounts");
     await tab(send);
     const afterAccounts = await evalValue(send, "(document.activeElement?.innerText || '').trim()");
-    assert.match(afterAccounts, /Home/);
+    assert.match(afterAccounts, /Today/);
     assert.equal(await evalValue(send, "document.body.innerText.includes('Appearance')"), true);
     assert.equal(afterAccounts.includes("Appearance"), false);
 

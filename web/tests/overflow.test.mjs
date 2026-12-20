@@ -71,7 +71,7 @@ function readyExpression(path) {
   const laidOut = `(() => {
     const nav = document.querySelector("nav[aria-label='Primary']");
     const links = nav ? [...nav.querySelectorAll("a")] : [];
-    if (links.length !== 5 || getComputedStyle(nav).position !== "fixed") return false;
+    if (links.length !== 4 || getComputedStyle(nav).position !== "fixed") return false;
     const boxes = links.map((link) => link.getBoundingClientRect());
     const tops = boxes.map((box) => box.top);
     const row = Math.max(...tops) - Math.min(...tops) < 2;
@@ -184,7 +184,7 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
       const value = measured.result?.result?.value;
       assert.ok(value, `no measurement for ${path} at ${width}`);
       assert.ok(value.overflow <= 1, `${path} at ${width}${enlarge ? " text 200%" : ""} overflows by ${value.overflow}px`);
-      assert.deepEqual(value.tabLabels, ["Home", "Finance", "Jobs", "Journal", "More"], JSON.stringify(value.tabLabels));
+      assert.deepEqual(value.tabLabels, ["Today", "Finance", "Jobs", "Journal"], JSON.stringify(value.tabLabels));
       assert.equal(value.tabsInside, true, `a primary tab is clipped on ${path} at ${width} enlarge=${enlarge} ${JSON.stringify(value.tabBoxes)} inner check`);
       assert.ok(value.tabOverflow <= 1, `primary nav overflows by ${value.tabOverflow}px`);
       if (path === "/finance/goals") {
@@ -195,7 +195,7 @@ test("finance tabs do not widen the page", { timeout: 180000, skip: chromeBin ? 
         if (enlarge) {
           assert.ok(Math.abs(value.selectedTab - 44) < 0.6, `Finance title tab computed ${value.selectedTab}px, root ${value.root}`);
           assert.ok(Math.abs(value.goal - 34) < 0.6, `goal title computed ${value.goal}px`);
-          assert.ok(Math.abs(value.tabLabel - 21) < 0.6, `tab label computed ${value.tabLabel}px`);
+          assert.ok(Math.abs(value.tabLabel - 22) < 0.6, `tab label computed ${value.tabLabel}px`);
         } else if (width === 390) {
           assert.equal(value.accountsFit, true, "Wealth is cut off at 390px");
           assert.ok(Math.abs(value.selectedTab - 22) < 0.6, `Finance title tab computed ${value.selectedTab}px at normal size`);

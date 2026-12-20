@@ -14,10 +14,10 @@ test("appearance defaults to system and resolves light, dark, and the OS scheme"
   assert.equal(appearanceIsDark("light", true), false);
 });
 
-test("settings back falls back to tasks on a direct load", () => {
+test("settings back falls back to Today on a direct load", () => {
   const origin = "http://127.0.0.1:3000";
-  assert.equal(settingsBack("", 1, origin), "/tasks");
-  assert.equal(settingsBack("https://example.com/out", 4, origin), "/tasks");
+  assert.equal(settingsBack("", 1, origin), "/");
+  assert.equal(settingsBack("https://example.com/out", 4, origin), "/");
   assert.equal(settingsBack(`${origin}/tasks`, 2, origin), "back");
   assert.equal(settingsBack("", 2, origin), "back");
 });

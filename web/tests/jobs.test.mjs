@@ -172,6 +172,17 @@ async function journey(store, label) {
   assert.deepEqual((await store.listJobs()).jobs.find((job) => job.id === id).blockers, ["Start date is in March"], label);
   assert.equal((await store.listJobs()).jobs.find((job) => job.id === id).link, "https://example.com/jobs/1", `${label}: a refused edit changed nothing`);
 
+  // TD: the interview date holds on this store, a bad one is refused and changes nothing, an empty one clears it.
+  assert.equal((await store.patchJob(id, { interviewAt: "2026-12-04T10:30" }, NOW + 17)).status, 200, label);
+  assert.equal((await store.listJobs()).jobs.find((job) => job.id === id).interviewAt, "2026-12-04T10:30", label);
+  assert.equal((await store.patchJob(id, { title: "Analyst" }, NOW + 18)).status, 200, label);
+  assert.equal((await store.listJobs()).jobs.find((job) => job.id === id).interviewAt, "2026-12-04T10:30", `${label}: an edit without it keeps it`);
+  const badDate = await store.patchJob(id, { interviewAt: "2026-02-30" }, NOW + 19);
+  assert.deepEqual([badDate.status, badDate.body.field], [400, "interviewAt"], label);
+  assert.equal((await store.listJobs()).jobs.find((job) => job.id === id).interviewAt, "2026-12-04T10:30", label);
+  assert.equal((await store.patchJob(id, { interviewAt: "" }, NOW + 20)).status, 200, label);
+  assert.equal("interviewAt" in (await store.listJobs()).jobs.find((job) => job.id === id), false, `${label}: cleared`);
+
   // Delete is permanent and only removes that job.
   assert.deepEqual((await store.deleteJob(id)).body, { deleted: true, id }, label);
   assert.deepEqual((await store.listJobs()).jobs.map((job) => job.id), [other.body.id], label);

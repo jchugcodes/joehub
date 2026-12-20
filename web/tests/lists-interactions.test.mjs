@@ -202,7 +202,7 @@ test("list create, rename, color, and delete keep the tasks", { timeout: 180000,
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.navigate", { url: `${base()}/tasks` });
     await waitFor(send, "document.querySelector(\"[data-ready='true'] h1\")?.textContent === 'Tasks' ? 'yes' : ''", "tasks");
-    await waitFor(send, "document.body.innerText.includes('Carry the sample bag') && document.body.innerText.includes('Home') ? 'yes' : ''", "legacy name");
+    await waitFor(send, "document.body.innerText.includes('Carry the sample bag') ? 'yes' : ''", "tasks listed");
 
     assert.equal(await press(send, "Edit Carry the sample bag"), "yes");
     await waitFor(send, "document.getElementById('task-project') ? 'yes' : ''", "list field");

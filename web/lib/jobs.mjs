@@ -4,12 +4,16 @@
  * all optional: description, pay, arrangement, fit, questions and blockers (a short list). An empty value means
  * "not added"; nothing is invented. They live in the same JSON document, so no store needs a migration.
  * The stage is where it is in the pipeline; the outcome is how it ended, and null while it is still open.
+ * TD: `interviewAt` is the next scheduled interview, a Detroit date with an optional wall-clock time
+ * ("2026-12-19" or "2026-12-19T10:00"). It is left off the document when there is none. Like the fields above it
+ * lives in the job's JSON document (jobs_docs.body on libSQL), so no store needs a migration.
  *
  * The functions here take the saved list and return the next one, like income.mjs, so memory, Upstash and
  * libSQL share one set of rules. A failed or invalid write returns the list unchanged.
  */
 
 import { detroitCalendarDate } from "./detroit-date.mjs";
+import { interviewParts, interviewWhen } from "./today.mjs";
 
 export const JOB_STAGES = ["saved", "applied", "interviewing", "offer"];
 export const JOB_OUTCOMES = ["accepted", "declined", "rejected", "withdrawn"];
@@ -46,6 +50,23 @@ function choice(source, fallback, key) {
   const value = source[key] !== undefined ? source[key] : fallback[key];
   if (value == null) return "";
   return typeof value === "string" ? value.trim() : "\u0000invalid";
+}
+
+/**
+ * TD: a scheduled interview. Empty (or null) clears it. Otherwise a real Detroit date, YYYY-MM-DD, with an optional
+ * wall-clock time, THH:MM from 00:00 to 23:59, between the years 2000 and 2099. No seconds and no offset: the
+ * time is what the invite says in Detroit.
+ */
+export function readInterviewAt(value) {
+  if (value == null) return { ok: true, value: "" };
+  if (typeof value !== "string") return fail("Enter the interview date as YYYY-MM-DD, with an optional time as HH:MM.", "interviewAt");
+  const clean = value.trim();
+  if (!clean) return { ok: true, value: "" };
+  const parts = interviewParts(clean);
+  if (!parts) return fail("Enter the interview date as YYYY-MM-DD, with an optional time as HH:MM.", "interviewAt");
+  const year = Number(parts.date.slice(0, 4));
+  if (year < 2000 || year > 2099) return fail("Enter a real interview date.", "interviewAt");
+  return { ok: true, value: clean };
 }
 
 function readJob(body, fallback = {}) {
@@ -93,7 +114,11 @@ function readJob(body, fallback = {}) {
   const outcome = source.outcome !== undefined ? source.outcome : fallback.outcome != null ? fallback.outcome : null;
   const cleanOutcome = outcome === "" ? null : outcome;
   if (cleanOutcome !== null && !JOB_OUTCOMES.includes(cleanOutcome)) return fail("Choose an outcome.", "outcome");
-  return { ok: true, draft: { company, title, location, link, notes, stage, outcome: cleanOutcome, description, pay, arrangement, fit, questions, blockers } };
+  const interview = readInterviewAt(source.interviewAt !== undefined ? source.interviewAt : fallback.interviewAt);
+  if (!interview.ok) return interview;
+  const draft = { company, title, location, link, notes, stage, outcome: cleanOutcome, description, pay, arrangement, fit, questions, blockers };
+  if (interview.value) draft.interviewAt = interview.value;
+  return { ok: true, draft };
 }
 
 // JG and JH: history, contacts and messages live on the job doc. They are changed only through PATCH ops
@@ -125,6 +150,9 @@ function changeEvents(before, after) {
   if (before.stage !== after.stage) out.push({ kind: "stage", text: `Stage: ${STAGE_LABEL[before.stage] || before.stage} \u2192 ${STAGE_LABEL[after.stage] || after.stage}` });
   if ((before.outcome || null) !== (after.outcome || null)) {
     out.push({ kind: "outcome", text: `Outcome: ${before.outcome ? OUTCOME_LABEL[before.outcome] : "Open"} \u2192 ${after.outcome ? OUTCOME_LABEL[after.outcome] : "Open"}` });
+  }
+  if ((before.interviewAt || "") !== (after.interviewAt || "")) {
+    out.push({ kind: "interview", text: after.interviewAt ? `Interview: ${interviewWhen(after.interviewAt)}` : "Interview cleared" });
   }
   return out;
 }
@@ -316,6 +344,7 @@ export function patchJob(list, id, body, now = Date.now()) {
   const parsed = readJob(body, current[index]);
   if (!parsed.ok) return { status: 400, body: { detail: parsed.detail, field: parsed.field }, jobs: current };
   let next = { ...current[index], ...parsed.draft, updatedAt: now };
+  if (!parsed.draft.interviewAt) delete next.interviewAt;
   const changes = changeEvents(current[index], next);
   if (changes.length) next = { ...next, events: withEvents(next, changes, now) };
   const copy = current.slice();

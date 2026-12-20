@@ -1,26 +1,21 @@
 /**
- * Production shows only the live primary tabs (Tasks, Grocery, Finance, Jobs, Journal) and the live Finance tabs.
- * Preview and local dev keep the full nav. Flip a Finance subtab on by setting live: true.
+ * TD: one tab bar everywhere, production included: Today, Finance, Add, Jobs, Journal. Add is not a page: it is the
+ * mark with a plus in the middle of the bar, and it opens the Add sheet (components/AddSheet.tsx). Tasks, Grocery
+ * and Settings (More) are one tap in from Today and keep Today selected (`also`).
+ * Production shows only the live pages and the live Finance tabs. Today (/) is live; /more and its preview pages
+ * stay gated, except Settings: Appearance, About, and the read-only Data viewer (DV).
  * The Debts page is retired (SA): debts live on Accounts. The old path stays gated in production.
- * Settings is the one production page outside those tabs: Appearance, About, and the read-only Data viewer (DV).
  */
 
-export const DEV_PRIMARY = [
-  { href: "/", label: "Home", icon: "home" },
-  { href: "/finance", label: "Finance", icon: "finance" },
-  { href: "/jobs", label: "Jobs", icon: "jobs" },
-  { href: "/journal", label: "Journal", icon: "journal" },
-  { href: "/more", label: "More", icon: "more" },
-];
+export const HOME_PATH = "/";
+export const ADD_TAB = "add";
 
-export const TASKS_PATH = "/tasks";
-
-export const LIVE_PRIMARY = [
-  { href: TASKS_PATH, label: "Tasks", icon: "check" },
-  { href: "/grocery", label: "Grocery", icon: "groceries" },
-  { href: "/finance", label: "Finance", icon: "finance" },
-  { href: "/jobs", label: "Jobs", icon: "jobs" },
-  { href: "/journal", label: "Journal", icon: "journal" },
+export const PRIMARY = [
+  { href: HOME_PATH, label: "Today", icon: "home", also: ["/tasks", "/grocery", "/more"] },
+  { href: "/finance", label: "Finance", icon: "finance", also: [] },
+  { href: ADD_TAB, label: "Add", icon: "plus", also: [] },
+  { href: "/jobs", label: "Jobs", icon: "jobs", also: [] },
+  { href: "/journal", label: "Journal", icon: "journal", also: [] },
 ];
 
 /**
@@ -51,15 +46,32 @@ export const FINANCE_TABS = [
 ];
 
 const LIVE_PREFIXES = ["/tasks", "/grocery", "/finance", "/jobs", "/journal"];
-const LIVE_EXACT = new Set(["/more/settings", "/more/settings/data"]);
+const LIVE_EXACT = new Set([HOME_PATH, "/more/settings", "/more/settings/data"]);
 const GATED_FINANCE = ["/finance/debts"];
 
 export function productionNav(env = process.env) {
   return env.VERCEL_ENV === "production" || env.NEXT_PUBLIC_VERCEL_ENV === "production";
 }
 
+/** Production and preview share one bar (TD); `env` stays so callers need not change. */
 export function primaryTabs(env = process.env) {
-  return productionNav(env) ? LIVE_PRIMARY : DEV_PRIMARY;
+  void env;
+  return PRIMARY;
+}
+
+function under(pathname, prefix) {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/** The primary tab a page keeps selected: its own, or Today for Tasks, Grocery and More/Settings. Add never is. */
+export function primaryTabFor(pathname) {
+  const path = String(pathname || "");
+  for (const tab of PRIMARY) {
+    if (tab.href === ADD_TAB) continue;
+    if (tab.href === HOME_PATH ? path === HOME_PATH : under(path, tab.href)) return tab.href;
+    if (tab.also.some((prefix) => under(path, prefix))) return tab.href;
+  }
+  return "";
 }
 
 export function financeTabs(env = process.env) {
@@ -80,10 +92,6 @@ export function showMonthBudget(production, month) {
   if (month == null || month.planCents == null || month.percent == null) return false;
   if (production && month.saved !== true) return false;
   return true;
-}
-
-function under(pathname, prefix) {
-  return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
 export function isGatedPath(pathname) {

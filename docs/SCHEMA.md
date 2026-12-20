@@ -49,6 +49,12 @@ Privileged maintenance is the only writer of those meta tables. That means the m
 
 `event_kind` is `migration_baseline` for an imported starting point, or `transition` for a real status change. Inserting an application writes one history row in the same transaction. Updating `status` writes another. `company_id` and `contact_id` stay null unless the payload includes an id that exists, or `raw_company` / `raw_contact` matches exactly one row (contacts are matched inside the resolved company when there is one). Raw text is stored as given, including case and surrounding spaces.
 
+### Web app jobs (`jobs_docs`)
+
+The web app's Jobs area keeps each job as one JSON document (`jobs_docs.body` on Turso; the same shape on Upstash and in memory), with the rules in `web/lib/jobs.mjs`. Optional fields are left off or empty when not added, so a new field needs no migration.
+
+- `interviewAt` (TD, Dec 2026): the next scheduled interview, a Detroit date with an optional wall-clock time, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` (no seconds, no offset; years 2000–2099). An empty value or `null` clears it, and the key is then dropped from the document. Setting, changing or clearing it adds an `interview` line to the job's history. Today's interview tile shows the soonest one that is still ahead.
+
 ## Cato
 
 - `events`: `title`, `starts_at`, optional `ends_at`, `location`, `notes`.

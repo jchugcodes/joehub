@@ -2,20 +2,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AddSheet, type AddKind } from "./AddSheet";
+import { ADD_DONE, ADD_HREF } from "../lib/add.mjs";
+import { BrandMark } from "./Brand";
 import { Icon } from "./Icon";
 import { applyAppearance } from "../lib/appearance.mjs";
 import { installExpiredFetch } from "../lib/expired-fetch.mjs";
-import { DEV_PRIMARY, LIVE_PRIMARY } from "../lib/live-pages.mjs";
-import { useOverlays, useProductionNav } from "./LivePages";
+import { ADD_TAB, PRIMARY, primaryTabFor } from "../lib/live-pages.mjs";
+import { useOverlays } from "./LivePages";
 
-function matches(tab: { href: string; label: string }, pathname: string) {
-  if (tab.label === "Home") return pathname === "/" || pathname.startsWith("/tasks") || pathname.startsWith("/grocery");
-  if (tab.href === "/") return pathname === "/" || pathname.startsWith("/tasks");
-  return pathname === tab.href || pathname.startsWith(`${tab.href}/`);
-}
-
-// The selected tab is the v10 selected-nav state on every tab: accent text on a light brand-fill pill.
+// The selected tab is the selected-nav state on every tab: accent text on a light brand wash.
 const ACTIVE_TEXT = "text-accent";
 const ACTIVE_PILL = "bg-brand/[0.14]";
 // Other tabs use the AA muted text, so their labels pass on the glass bar (tests/depth.test.mjs).
@@ -42,16 +39,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const tasksScreen = pathname.startsWith("/tasks");
-  const groceryScreen = pathname.startsWith("/grocery");
-  const financeScreen = pathname.startsWith("/finance");
-  const outfitScreen = tasksScreen || groceryScreen || financeScreen;
   const navRef = useRef<HTMLElement>(null);
-  const production = useProductionNav();
   const overlays = useOverlays();
-  const tabs = production ? LIVE_PRIMARY : DEV_PRIMARY;
+  const selected = primaryTabFor(pathname);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<AddKind | "">("");
+
+  // The note after a save stays a few seconds, then goes.
+  useEffect(() => {
+    if (!added) return;
+    const timer = setTimeout(() => setAdded(""), 4000);
+    return () => clearTimeout(timer);
+  }, [added]);
   const signin = pathname === "/signin";
-  const wideColumn = pathname.startsWith("/tasks") || pathname.startsWith("/grocery") || pathname.startsWith("/finance") || pathname.startsWith("/more/settings") || (overlays && pathname.startsWith("/jobs")) || (overlays && pathname.startsWith("/journal"));
+  const wideColumn = pathname === "/" || pathname.startsWith("/tasks") || pathname.startsWith("/grocery") || pathname.startsWith("/finance") || pathname.startsWith("/more/settings") || (overlays && pathname.startsWith("/jobs")) || (overlays && pathname.startsWith("/journal"));
 
   useEffect(() => {
     const nav = navRef.current;
@@ -79,24 +80,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       {signin ? null : (
-      <nav ref={navRef} aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30">
-        {/* The floating level: a glass bar (app/globals.css), so the page reads as passing under it. */}
-        <ul className="glass-bar flex min-h-[84px] w-full min-w-0 items-stretch border-t border-tab-line px-2 py-2">
-          {tabs.map((tab) => {
-            const current = matches(tab, pathname);
-            const tone = current ? ACTIVE_TEXT : INACTIVE_TEXT;
-            const pill = current ? ACTIVE_PILL : "";
+      <nav ref={navRef} aria-label="Primary" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)]">
+        {/* TD: the floating glass bar (app/globals.css), five places with Add, the mark with a plus, in the middle. */}
+        <ul className="glass-bar pointer-events-auto mx-auto grid min-h-[68px] w-full max-w-[480px] min-w-0 grid-cols-5 items-center rounded-[28px] px-1 shadow-floating">
+          {PRIMARY.map((tab) => {
+            if (tab.href === ADD_TAB) {
+              return (
+                <li key={tab.href} className="flex min-w-0 justify-center">
+                  <button
+                    type="button"
+                    aria-label="Add"
+                    aria-haspopup="dialog"
+                    aria-expanded={adding}
+                    data-capture="true"
+                    onClick={() => setAdding(true)}
+                    className="ds-focus relative grid h-14 w-14 place-items-center rounded-[18px] transition-transform duration-quick active:scale-95 motion-reduce:active:scale-100"
+                  >
+                    <BrandMark size={52} />
+                    <Icon name="plus" size={20} strokeWidth={2.6} className="absolute left-[calc(50%+10px)] top-[calc(50%+10px)] -translate-x-1/2 -translate-y-1/2 text-on-brand" />
+                  </button>
+                </li>
+              );
+            }
+            const current = selected === tab.href;
             return (
-              <li key={tab.href} className="flex min-w-0 flex-1 basis-0">
+              <li key={tab.href} className="flex min-w-0">
                 <Link
                   href={tab.href}
                   aria-current={current ? "page" : undefined}
-                  className={`flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center leading-tight ${TAB_FADE} ${production ? `text-ui-10.5 ${current ? "font-semibold" : "font-medium"}` : financeScreen ? `finance-type text-ui-10.5 ${current ? "font-semibold" : "font-medium"}` : outfitScreen ? `${groceryScreen ? "grocery-type" : "tasks-type"} text-meta font-normal` : `text-ui-10.5 ${current ? "font-semibold" : "font-medium"}`} ${tone}`}
+                  className={`ds-focus flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-[20px] px-0.5 text-center font-outfit text-[0.6875rem] leading-[0.875rem] ${TAB_FADE} ${current ? `${ACTIVE_PILL} ${ACTIVE_TEXT} font-semibold` : `${INACTIVE_TEXT} font-medium`}`}
                 >
-                  <span className={`rounded-full px-3 py-1 ${TAB_FADE} ${pill} ${current ? tone : ""}`}>
-                    <Icon name={tab.icon} size={22} strokeWidth={current ? 2.2 : 1.8} />
-                  </span>
-                  <span className="w-full whitespace-normal break-words">{tab.label}</span>
+                  <Icon name={tab.icon} size={22} strokeWidth={current ? 2.2 : 1.8} />
+                  <span className="w-full truncate">{tab.label}</span>
                 </Link>
               </li>
             );
@@ -104,6 +119,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </ul>
       </nav>
       )}
+      {adding ? <AddSheet onClose={() => setAdding(false)} onSaved={setAdded} /> : null}
+      {added ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--primary-nav-height,84px)+12px)] z-30 flex justify-center px-4">
+          <div role="status" data-added={added} className="reveal pointer-events-auto flex min-h-tap w-full max-w-md items-center justify-between gap-3 rounded-card bg-surface pl-4 font-outfit text-ui-16 font-medium shadow-floating">
+            <span className="flex min-w-0 items-center gap-2 truncate">
+              <Icon name="check" size={20} />
+              {(ADD_DONE as Record<AddKind, string>)[added]}
+            </span>
+            {pathname.startsWith((ADD_HREF as Record<AddKind, string>)[added]) ? null : (
+              <Link href={(ADD_HREF as Record<AddKind, string>)[added]} onClick={() => setAdded("")} className="inline-flex min-h-tap shrink-0 items-center px-4 text-accent">
+                Open
+              </Link>
+            )}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

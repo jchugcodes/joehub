@@ -110,6 +110,10 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
 
   useEffect(() => {
     void load();
+    // TD: an entry saved from the Add sheet: read the list again.
+    const onAdded = () => void load();
+    window.addEventListener("joehub-added", onAdded);
+    return () => window.removeEventListener("joehub-added", onAdded);
   }, [load]);
 
   useEffect(() => {

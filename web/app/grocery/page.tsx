@@ -255,11 +255,15 @@ export default function GroceryPage() {
     const onVisible = () => {
       if (document.visibilityState === "visible") void load();
     };
+    // TD: something saved from the Add sheet: read the list again.
+    const onAdded = () => void load();
     window.addEventListener("focus", onFocus);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
+    window.addEventListener("joehub-added", onAdded);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      window.removeEventListener("joehub-added", onAdded);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);

@@ -272,7 +272,7 @@ test("the design preview is gated out of production", async () => {
   const open = { NODE_ENV: "development", JOEHUB_DEV_AUTH: "1", JOEHUB_SESSION_SECRET: "design-gate-secret-value" };
   const decision = await decide(new Request("http://127.0.0.1/more/design"), { ...open, NEXT_PUBLIC_VERCEL_ENV: "production" }, Date.now());
   assert.equal(decision.type, "redirect");
-  assert.equal(decision.location, "/tasks");
+  assert.equal(decision.location, "/");
   const preview = await decide(new Request("http://127.0.0.1/more/design"), open, Date.now());
   assert.equal(preview.type, "next");
   const page = read("app/more/design/page.tsx");
