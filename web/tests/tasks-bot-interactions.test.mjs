@@ -133,9 +133,9 @@ test("bot progress is visible and read-only, and other tabs stay on DM Sans", { 
           nav: nav ? getComputedStyle(nav).fontFamily : "",
         };
       })()`);
-      // TD: the tab bar is on Outfit everywhere, and Today (/) is a design-system screen like Finance.
+      // TD: the tab bar is on Outfit everywhere. Today (/), Finance, and since JJ Jobs and Journal are design-system screens.
       assert.match(face.nav, /Outfit|__Outfit/i, `${path} nav ${JSON.stringify(face)}`);
-      if (path === "/finance" || path === "/") {
+      if (["/", "/finance", "/jobs", "/journal"].includes(path)) {
         assert.match(face.family, /Outfit|__Outfit/i, `${path} ${JSON.stringify(face)}`);
       } else {
         assert.match(face.family, /DM Sans|__DM_Sans/i, `${path} ${JSON.stringify(face)}`);

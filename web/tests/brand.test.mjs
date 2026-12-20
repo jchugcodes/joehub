@@ -182,7 +182,10 @@ test("CSS hides the launch screen on its own, fades it on hand-off, and respects
   assert.match(out, /animation: none;/);
   assert.match(out, /transition: opacity var\(--motion-base\) var\(--ease-fade\);/);
   assert.match(css, /html\[data-launch="skip"\] \.launch-screen \{\s*display: none;/);
-  const reduced = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
+  // Later screens add their own reduced-motion blocks, so find the one that holds the launch screen.
+  const reducedAt = css.indexOf("@media (prefers-reduced-motion: reduce) {\n  .launch-screen[data-launch=\"out\"]");
+  assert.ok(reducedAt >= 0, "a reduced-motion block covers the launch screen");
+  const reduced = css.slice(reducedAt);
   assert.match(reduced, /\.launch-screen\[data-launch="out"\] \{\s*transition-duration: var\(--motion-quick\);/);
   assert.match(reduced, /transform: none;/);
 });
