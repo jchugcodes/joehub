@@ -1,18 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { HeroCard } from "./HeroCard";
 import { Icon } from "./Icon";
 import { OUTCOMES, STAGES, outcomeName, stageName, type Job, type JobsState } from "./JobsData";
 import { JobsSkeleton } from "./Skeleton";
-import { countByStage, filterJobs, pipelineJobs } from "../lib/jobs.mjs";
+import { Ticks } from "./Ticks";
+import { detroitCalendarDate } from "../lib/detroit-date.mjs";
+import { filterJobs, pipelineJobs } from "../lib/jobs.mjs";
+import { funnelBars, inboxWaiting, jobsHero, stageTicks } from "../lib/jobs-view.mjs";
 
-/** JF: your real jobs as a board and as a searchable list. The choice is remembered on this device. */
+/**
+ * JJ: Jobs in the new system. The next interview as the hero, what Scout found as a card that opens the inbox, and
+ * the pipeline as one bar per stage (tap one to filter). Under it, the jobs as a board or a list (the choice is
+ * remembered on this device); a list row's ticks show how far the job got. Found roles stay in the inbox.
+ */
 
 type Mode = "board" | "list";
 const VIEW_KEY = "joehub.jobs.view";
-const DOT: Record<string, string> = { saved: "#9AA29C", applied: "#3A86C8", interviewing: "#8E7CC3", offer: "#2E8B6A" };
-const FIELD = "h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
+const FIELD = "h-11 w-full min-w-0 rounded-ds-md border border-line-strong bg-surface px-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
+const TONE: Record<string, string> = { open: "var(--data-blue)", won: "var(--brand)", closed: "var(--data-slate)" };
+const INK_BUTTON = "ds-focus inline-flex min-h-tap items-center justify-center rounded-pill bg-ink px-5 font-semibold text-on-ink";
 
 function readMode(): Mode {
   try {
@@ -22,25 +32,45 @@ function readMode(): Mode {
   }
 }
 
-export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; forced?: "" | "loading" | "empty" | "error"; onRetry: () => void }) {
+type Phase = "loading" | "empty" | "error" | "list";
+
+/** What the screen shows: the forced views (?view=) win, then the real load. */
+export function jobsPhase(state: JobsState, forced: "" | "loading" | "empty" | "error"): Phase {
+  if (forced === "error" || (forced === "" && state.failed)) return "error";
+  if (forced === "loading") return "loading";
+  if (forced === "empty") return "empty";
+  if (!state.jobs) return "loading";
+  return pipelineJobs(state.jobs).length ? "list" : "empty";
+}
+
+export function JobsViews({ state, forced = "", onRetry, wide = false }: { state: JobsState; forced?: "" | "loading" | "empty" | "error"; onRetry: () => void; wide?: boolean }) {
+  const router = useRouter();
   const [mode, setMode] = useState<Mode>("board");
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState("");
   const [outcome, setOutcome] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     setMode(readMode());
+    setHydrated(true);
+    // A page left open past midnight: the hero and the inbox count catch up when it comes back.
+    const refresh = () => setNow(Date.now());
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    // Once a minute, so an interview that has passed leaves the hero while the page stays open. No request.
+    const tick = window.setInterval(refresh, 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(tick);
+    };
   }, []);
 
   useEffect(() => {
-    // The Board and List tabs ask for a view; a link straight to #list or #board does too.
-    const onAsk = (event: Event) => {
-      const wanted = (event as CustomEvent<string>).detail;
-      if (wanted === "board" || wanted === "list") pick(wanted);
-    };
-    window.addEventListener("jobs-view", onAsk);
     if (window.location.hash === "#list") setMode("list");
-    return () => window.removeEventListener("jobs-view", onAsk);
+    if (window.location.hash === "#board") setMode("board");
   }, []);
 
   function pick(next: Mode) {
@@ -52,12 +82,14 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
     }
   }
 
-  const failed = forced === "error" || (forced === "" && state.failed);
-  // Roles a role-finder posted live in the Inbox, not in the pipeline.
-  const jobs: Job[] | null = forced === "loading" ? null : forced === "empty" ? [] : state.jobs ? (pipelineJobs(state.jobs) as Job[]) : null;
-  const matches = useMemo(() => filterJobs(jobs || [], { query, stage, outcome }) as Job[], [jobs, query, stage, outcome]);
-  const counts = useMemo(() => countByStage(jobs || []) as { stage: string; count: number }[], [jobs]);
-  const phase = failed ? "error" : !jobs ? "loading" : jobs.length ? "list" : "empty";
+  const phase = jobsPhase(state, forced);
+  const all = useMemo(() => (forced === "empty" ? [] : state.jobs || []), [forced, state.jobs]);
+  const jobs = useMemo(() => pipelineJobs(all) as Job[], [all]);
+  const matches = useMemo(() => filterJobs(jobs, { query, stage, outcome }) as Job[], [jobs, query, stage, outcome]);
+  const bars = useMemo(() => funnelBars(jobs) as { stage: string; name: string; count: number; px: number }[], [jobs]);
+  const today = detroitCalendarDate(now) as string;
+  const waiting = inboxWaiting(all, today) as number;
+  const hero = useMemo(() => jobsHero(jobs, now), [jobs, now]);
   const filtering = query.trim() !== "" || stage !== "" || outcome !== "";
 
   function clear() {
@@ -66,89 +98,106 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
     setOutcome("");
   }
 
-  return (
-    <section id="overview" aria-labelledby="your-jobs" className="mt-4 px-4" data-jobs-section={phase}>
-      <div className="flex min-w-0 items-center justify-between gap-2 px-1">
-        <h2 id="your-jobs" className="text-ui-17 font-bold text-ink">
-          Your jobs
-        </h2>
-        {phase === "list" || phase === "empty" ? (
-          <button type="button" data-add-job="" onClick={state.openAdd} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand px-3.5 text-body font-medium text-on-brand">
-            <Icon name="plus" size={16} />
-            Add job
-          </button>
-        ) : null}
-      </div>
+  const scout = <ScoutCard count={waiting} />;
 
+  return (
+    <section id="overview" aria-label="Your jobs" className="mt-2 px-5 font-outfit text-ink" data-jobs-section={phase} data-jobs-ready={hydrated && phase !== "loading" ? "true" : undefined}>
       {phase === "error" ? (
-        <div className="card mt-2 p-4" role="alert">
-          <p className="text-body text-ink">Couldn’t load your jobs. Nothing was changed.</p>
-          <button type="button" onClick={onRetry} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl bg-support-linkBlue px-4 text-ui-14 font-bold text-white">
+        <div className="card p-5" role="alert">
+          <span className="text-warn">
+            <Icon name="alert" size={28} />
+          </span>
+          <p className="mt-3 text-section font-semibold">Couldn’t load your jobs.</p>
+          <p className="mt-1 text-muted">Nothing was changed. Try again in a moment.</p>
+          <button type="button" onClick={onRetry} className={`${INK_BUTTON} mt-4`}>
             Retry
           </button>
         </div>
       ) : null}
 
       {phase === "loading" ? (
-        <>
+        <div className="-mx-5">
           <JobsSkeleton />
-          <p role="status" className="mt-3 px-1 text-ui-12 text-muted">
+          <p role="status" className="sr-only">
             Loading your jobs…
           </p>
-        </>
-      ) : null}
-
-      {phase === "empty" ? (
-        <div className="card mt-2 p-4">
-          <p className="text-body font-medium text-ink">No jobs yet</p>
-          <p className="mt-1 text-ui-14 text-muted">Add a role to keep its stage and notes in one place.</p>
         </div>
       ) : null}
 
-      {phase === "list" && jobs ? (
-        <>
-          <ul className="mt-2 grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-4" aria-label="Jobs by stage">
-            {counts.map((item) => (
-              <li key={item.stage} data-stage-count={item.stage} className="card min-w-0 p-3 [overflow-wrap:anywhere]">
-                <p className="flex items-center gap-1.5 text-ui-12 text-muted">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: DOT[item.stage] }} />
-                  {stageName(item.stage)}
-                </p>
-                <p className="text-ui-28 font-extrabold tabular-nums text-ink">{item.count}</p>
-              </li>
-            ))}
-          </ul>
+      {phase === "empty" ? (
+        <div className="space-y-3">
+          <div className="card p-5">
+            <span className="text-ink">
+              <Icon name="jobs" size={28} />
+            </span>
+            <p className="mt-3 text-section font-semibold">No jobs yet</p>
+            <p className="mt-1 text-muted">Add a role to keep its stage and notes in one place.</p>
+          </div>
+          {scout}
+        </div>
+      ) : null}
 
-          <div role="group" aria-label="View" className="mt-4 inline-flex rounded-xl border border-line p-0.5">
-            {(["board", "list"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                data-view={item}
-                aria-pressed={mode === item}
-                onClick={() => pick(item)}
-                className={`min-h-11 min-w-20 rounded-[10px] px-4 text-body font-medium ${mode === item ? "bg-ink text-page" : "text-muted"}`}
-              >
-                {item === "board" ? "Board" : "List"}
-              </button>
-            ))}
+      {phase === "list" ? (
+        <>
+          <div className={wide ? "grid grid-cols-[minmax(0,1fr)_360px] items-start gap-3" : "space-y-3"}>
+            <NextInterview hero={hero} onOpen={(id) => router.push(`/jobs/${encodeURIComponent(id)}`)} />
+            <div className="space-y-3">
+              {scout}
+              <div className="rounded-card bg-surface px-3 pb-2 pt-3 shadow-raised">
+                <div role="group" aria-label="Filter by stage" className="ds-funnel">
+                  {bars.map((bar) => (
+                    <button
+                      key={bar.stage}
+                      type="button"
+                      data-stage-count={bar.stage}
+                      aria-pressed={stage === bar.stage}
+                      aria-label={`${bar.name}: ${bar.count}`}
+                      onClick={() => setStage((current) => (current === bar.stage ? "" : bar.stage))}
+                      className="ds-focus"
+                    >
+                      <span className="text-[20px] font-semibold leading-[24px] tabular-nums text-ink">{bar.count}</span>
+                      <i style={{ height: bar.px }} aria-hidden="true" />
+                      <span className="truncate">{bar.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 flex min-w-0 items-center justify-between gap-3">
+            <h2 className="min-w-0 truncate text-section font-semibold" data-jobs-heading="">
+              {stage ? stageName(stage) : "All jobs"}
+            </h2>
+            <div className="ds-seg w-[176px] shrink-0 font-outfit" role="radiogroup" aria-label="View">
+              {(["board", "list"] as const).map((item) => (
+                <button key={item} type="button" role="radio" data-view={item} aria-checked={mode === item} onClick={() => pick(item)} className="ds-focus">
+                  {item === "board" ? "Board" : "List"}
+                </button>
+              ))}
+            </div>
           </div>
 
           {mode === "board" ? (
-            <Board jobs={jobs} />
+            <Board jobs={matches} stage={stage} />
           ) : (
             <div id="list" className="mt-3">
               <div className="grid min-w-0 grid-cols-2 gap-2">
-                <input
-                  type="search"
-                  data-job-search=""
-                  aria-label="Search jobs"
-                  placeholder="Search company or title"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  autoComplete="off"
-                  className={`${FIELD} col-span-2`}
-                />
+                <label className="relative col-span-2 block">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-strong" aria-hidden="true">
+                    <Icon name="search" size={18} />
+                  </span>
+                  <input
+                    type="search"
+                    data-job-search=""
+                    aria-label="Search jobs"
+                    placeholder="Search company or title"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    autoComplete="off"
+                    className={`${FIELD} pl-10`}
+                  />
+                </label>
                 <select data-job-filter="stage" aria-label="Stage" value={stage} onChange={(event) => setStage(event.target.value)} className={FIELD}>
                   <option value="">Any stage</option>
                   {STAGES.map((item) => (
@@ -166,41 +215,22 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
                   ))}
                 </select>
               </div>
-              <p role="status" data-job-count="" className="mt-2 px-1 text-ui-12 text-muted">
+              <p role="status" data-job-count="" className="mt-2 px-1 text-meta text-muted-strong">
                 {filtering ? `${matches.length} of ${jobs.length} jobs` : `${jobs.length} ${jobs.length === 1 ? "job" : "jobs"}`}
               </p>
               {matches.length === 0 ? (
-                <div className="card mt-2 p-4" data-job-none="">
-                  <p className="text-body font-medium text-ink">No jobs match</p>
-                  <p className="mt-1 text-ui-14 text-muted">Nothing fits that search and those filters.</p>
-                  <button type="button" data-clear-filters="" onClick={clear} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl bg-support-linkBlue px-4 text-ui-14 font-bold text-white">
+                <div className="mt-2 rounded-card bg-surface p-5 shadow-raised" data-job-none="">
+                  <p className="text-section font-semibold">No jobs match</p>
+                  <p className="mt-1 text-muted">Nothing fits that search and those filters.</p>
+                  <button type="button" data-clear-filters="" onClick={clear} className={`${INK_BUTTON} mt-4`}>
                     Clear filters
                   </button>
                 </div>
               ) : (
-                <ul className="mt-2 space-y-2">
+                <ul className="mt-2 rounded-card bg-surface px-4 py-1 shadow-raised">
                   {matches.map((job) => (
-                    <li key={job.id}>
-                      <Link
-                        href={`/jobs/${job.id}`}
-                        data-job-row={job.id}
-                        className="card flex min-h-14 w-full min-w-0 items-center gap-3 p-3 text-left [overflow-wrap:anywhere]"
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-ui-15 font-bold text-ink">{job.title}</span>
-                          <span className="block truncate text-ui-12 text-muted">{[job.company, job.location].filter(Boolean).join(" · ")}</span>
-                        </span>
-                        <span className="shrink-0 text-right">
-                          <span data-job-stage="" className="block text-ui-12 font-semibold text-ink">
-                            {stageName(job.stage)}
-                          </span>
-                          {job.outcome ? (
-                            <span data-job-outcome="" className="block text-ui-11 text-muted">
-                              {outcomeName(job.outcome)}
-                            </span>
-                          ) : null}
-                        </span>
-                      </Link>
+                    <li key={job.id} className="border-t border-line first:border-t-transparent">
+                      <JobRow job={job} />
                     </li>
                   ))}
                 </ul>
@@ -213,18 +243,118 @@ export function JobsViews({ state, forced = "", onRetry }: { state: JobsState; f
   );
 }
 
-function Board({ jobs }: { jobs: Job[] }) {
+type Hero = ReturnType<typeof jobsHero> & { next: null | { id: string; company: string; title: string; label: string; days: number; pct: number } };
+
+function notchFor(days: number) {
+  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
+}
+
+/** The hero: the next interview, its day in the notch; with none, how many jobs are open. */
+function NextInterview({ hero, onOpen }: { hero: Hero; onOpen: (id: string) => void }) {
+  const next = hero.next;
+  if (!next) {
+    return (
+      <div data-jobs-hero="none">
+        <HeroCard notch={<b>{hero.open} open</b>} label="Next interview">
+          <p className="mb-1 mt-1 text-[36px] font-semibold leading-[40px] tracking-[-0.02em]">None booked</p>
+          <Ticks height={34} count={14} parts={[{ value: 1, color: "var(--hero-low)" }]} label="No interview booked" />
+        </HeroCard>
+      </div>
+    );
+  }
+  const filled = Math.round((next.pct / 100) * 14);
+  return (
+    <div data-jobs-hero={next.id}>
+      <HeroCard notch={<b>{notchFor(next.days)}</b>} label="Interview" action={{ label: `Open ${next.company}`, icon: "expand", onClick: () => onOpen(next.id) }}>
+        <p className="mb-1 mt-1 truncate text-[40px] font-semibold leading-[44px] tracking-[-0.025em]" data-hero-company="">
+          {next.company}
+        </p>
+        <p className="min-h-[22px] truncate text-[15px] leading-[22px] text-hero-muted">
+          <b className="font-medium text-on-hero">{next.label}</b> · {next.title}
+        </p>
+        <Ticks
+          height={34}
+          count={14}
+          parts={[
+            { value: filled, color: "var(--brand)" },
+            { value: 14 - filled, color: "var(--hero-low)" },
+          ]}
+          label={`${notchFor(next.days)}: ${next.days <= 0 ? "the interview is today" : `${next.days} ${next.days === 1 ? "day" : "days"} to go`}`}
+        />
+      </HeroCard>
+    </div>
+  );
+}
+
+/** What Scout found (and blocked jobs): the count waiting in To review, and the way into the inbox. */
+function ScoutCard({ count }: { count: number }) {
+  return (
+    <Link
+      href="/jobs/inbox"
+      data-scout-card={count}
+      className="ds-sortcard ds-focus flex w-full items-center gap-3.5 rounded-card bg-surface py-3 pl-4 pr-3 text-left text-ink shadow-raised hover:text-ink focus:text-ink"
+    >
+      <span className="ds-ico h-11 w-11" style={{ "--c": "var(--data-blue)" } as CSSProperties} aria-hidden="true">
+        <Icon name="bot" size={22} />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-section font-semibold">{count ? `${count} to review` : "Inbox clear"}</span>
+      {count ? (
+        <span className="inline-flex min-h-tap items-center rounded-pill bg-ink px-5 font-semibold text-on-ink">Review</span>
+      ) : (
+        <Icon name="chevron" size={18} className="shrink-0 text-muted" />
+      )}
+    </Link>
+  );
+}
+
+/** One row: title, company and place, ticks for how far it got; the stage and outcome on the right. */
+function JobRow({ job }: { job: Job }) {
+  const ticks = stageTicks(job) as { filled: number; total: number; tone: string; label: string };
+  return (
+    <Link href={`/jobs/${job.id}`} data-job-row={job.id} className="ds-focus flex min-h-row w-full min-w-0 items-center gap-3 py-2.5 text-left text-ink hover:text-ink focus:text-ink">
+      <div className="min-w-0 flex-1">
+        <div data-job-row-title="" className="truncate font-medium">
+          {job.title}
+        </div>
+        <div className="truncate text-meta leading-[18px] text-muted-strong">{[job.company, job.location].filter(Boolean).join(" · ")}</div>
+        <div className="ds-row-ticks w-[92px]">
+          <Ticks
+            count={ticks.total}
+            height={8}
+            label={ticks.label}
+            parts={[
+              { value: ticks.filled, color: TONE[ticks.tone] },
+              { value: ticks.total - ticks.filled, color: "var(--well)" },
+            ]}
+          />
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div data-job-stage="" className="text-meta font-semibold">
+          {stageName(job.stage)}
+        </div>
+        {job.outcome ? (
+          <div data-job-outcome="" className="text-meta text-muted-strong">
+            {outcomeName(job.outcome)}
+          </div>
+        ) : null}
+      </div>
+    </Link>
+  );
+}
+
+function Board({ jobs, stage }: { jobs: Job[]; stage: string }) {
+  const columns = stage ? STAGES.filter((column) => column.id === stage) : STAGES;
   return (
     <>
-      <div className="mt-4 flex min-w-0 items-end justify-between gap-2 px-1">
-        <h2 className="shrink-0 text-ui-17 font-bold text-ink">Board</h2>
-        <span className="text-right text-ui-12 text-muted lg:hidden">swipe →</span>
-      </div>
+      <p className="mt-2 flex justify-end">
+        {stage ? null : <span className="text-meta text-muted-strong lg:hidden">swipe →</span>}
+      </p>
       <div
         id="board"
         tabIndex={0}
         aria-label="Pipeline columns"
-        className="scroll-x -mx-4 mt-2 flex min-w-0 gap-2.5 overflow-x-auto px-4 pb-1"
+        className="scroll-x ds-focus -mx-5 mt-1 flex min-w-0 gap-2.5 overflow-x-auto px-5 pb-1"
         onKeyDown={(event) => {
           if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
           const node = event.currentTarget;
@@ -235,35 +365,40 @@ function Board({ jobs }: { jobs: Job[] }) {
           event.preventDefault();
         }}
       >
-        {STAGES.map((column) => {
+        {columns.map((column) => {
           const cards = jobs.filter((job) => job.stage === column.id);
           return (
-            <section key={column.id} aria-label={column.name} data-column={column.id} className="w-[150px] shrink-0 rounded-2xl border border-line bg-white/60 p-2.5 dark:bg-surface lg:w-auto lg:flex-1">
-              <header className="mb-2 flex items-center justify-between text-ui-12 font-bold">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: DOT[column.id] }} />
-                  {column.name}
-                </span>
-                <span className="font-medium text-muted">{cards.length}</span>
+            <section
+              key={column.id}
+              aria-label={column.name}
+              data-column={column.id}
+              className={`${stage ? "w-full" : "w-[156px]"} shrink-0 rounded-card bg-well p-2.5 dark:bg-surface lg:w-auto lg:flex-1`}
+            >
+              <header className="mb-2 flex items-center justify-between px-1 text-meta font-semibold">
+                <span className="min-w-0 truncate">{column.name}</span>
+                <span className="font-medium tabular-nums text-muted-strong">{cards.length}</span>
               </header>
-              {cards.map((job) => (
-                <Link
-                  key={job.id}
-                  href={`/jobs/${job.id}`}
-                  data-job-card={job.id}
-                  className="card mb-1.5 block min-h-11 w-full min-w-0 p-2.5 text-left [overflow-wrap:anywhere]"
-                  style={{ borderRadius: 12 }}
-                >
-                  <span className="block text-ui-12 font-semibold text-ink">{job.title}</span>
-                  <span className="block text-ui-11 text-muted">{job.company}</span>
-                  {job.outcome ? (
-                    <span data-job-outcome="" className="mt-1 block text-ui-11 font-medium text-muted">
-                      {outcomeName(job.outcome)}
-                    </span>
-                  ) : null}
-                </Link>
-              ))}
-              {cards.length === 0 ? <p className="px-1 py-2 text-ui-11 text-muted">Nothing here</p> : null}
+              {cards.map((job) => {
+                const ticks = stageTicks(job) as { tone: string };
+                return (
+                  <Link
+                    key={job.id}
+                    href={`/jobs/${job.id}`}
+                    data-job-card={job.id}
+                    className="ds-focus mb-1.5 block min-h-11 w-full min-w-0 rounded-ds-md bg-surface p-2.5 text-left text-ink shadow-raised [overflow-wrap:anywhere] hover:text-ink focus:text-ink dark:bg-page"
+                    style={{ boxShadow: `inset 3px 0 0 ${TONE[ticks.tone]}, var(--shadow-raised)` }}
+                  >
+                    <span className="block text-meta font-semibold">{job.title}</span>
+                    <span className="block text-ui-12 text-muted-strong">{job.company}</span>
+                    {job.outcome ? (
+                      <span data-job-outcome="" className="mt-1 block text-ui-12 font-medium text-muted-strong">
+                        {outcomeName(job.outcome)}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+              {cards.length === 0 ? <p className="px-1 py-2 text-ui-12 text-muted-strong">Nothing here</p> : null}
             </section>
           );
         })}

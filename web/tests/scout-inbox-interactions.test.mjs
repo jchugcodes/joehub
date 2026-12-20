@@ -190,58 +190,107 @@ test("scout inbox: found roles and blocked jobs, decide, snooze, undo and the de
 
     const inboxReady = "document.querySelector('[data-inbox-phase=\"ready\"] [data-bucket]') ? 'yes' : ''";
     const rowFor = (title) => `[...document.querySelectorAll("[data-inbox-row]")].find((el) => el.innerText.includes(${JSON.stringify(title)}))`;
+    const top = "document.querySelector('[data-deck-card]') ? document.querySelector('[data-deck-card]').getAttribute('data-deck-card') : ''";
+    const deckLeft = "document.querySelector('[data-deck-left]') ? document.querySelector('[data-deck-left]').getAttribute('data-deck-left') : ''";
+    const ids = await fetch(`${base()}/api/jobs`, { headers: authed }).then((r) => r.json()).then((b) => Object.fromEntries(b.jobs.map((j) => [j.title, j.id])));
+    // What waits in To review on the server: found or blocked, no decision, no snooze.
+    const deckTitles = async () => {
+      return JSON.parse(await evalPage(send, "fetch('/api/jobs', { cache: 'no-store' }).then((r) => r.json()).then((b) => JSON.stringify(b.jobs.filter((j) => (j.source || (j.blockers || []).length) && (!j.review || j.review === 'new') && !j.snoozeUntil).map((j) => j.title).sort()))"));
+    };
 
-    // 390: the inbox lists the two found roles and the blocked job; the plain job is not here.
+    // 390: To review is a deck of the two found roles and the blocked job; the plain job is not here.
     await openPage(send, 390, "/jobs/inbox", inboxReady, "inbox at 390");
-    assert.deepEqual(JSON.parse(await evalPage(send, rowTitles)), ["Buyer", "Operations Analyst", "Route Planner"]);
+    await waitFor(send, top, "deck card");
+    assert.equal(await evalPage(send, deckLeft), "3");
+    assert.deepEqual(await deckTitles(), ["Buyer", "Operations Analyst", "Route Planner"]);
     assert.equal(JSON.parse(await evalPage(send, counts)).new, "3");
-    assert.match(await evalPage(send, "document.querySelector('[data-source]').innerText"), /Found by Scout/);
-    assert.match(await evalPage(send, `(${rowFor("Buyer")}).innerText`), /Blocked: Needs a work visa/);
     assert.equal(await evalPage(send, fits), "fit");
     // Every control is at least 44px tall.
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-inbox-row] button')].every((b) => b.getBoundingClientRect().height >= 43.5) ? 'ok' : 'small'"), "ok");
+    assert.equal(await evalPage(send, "[...document.querySelectorAll('[data-inbox-phase] button, [data-inbox-phase] a')].every((b) => b.getBoundingClientRect().height >= 43.5) ? 'ok' : 'small'"), "ok");
+    // The newest is on top: the blocked Buyer was added last. It says why it is here.
+    assert.equal(await evalPage(send, top), ids.Buyer);
+    assert.match(await evalPage(send, "document.querySelector('[data-deck-card]').innerText"), /Blocked: Needs a work visa/);
 
-    // Interested on the analyst: it leaves To review, shows under Interested, and nothing else changed.
-    const ids = JSON.parse(await evalPage(send, "fetch('/api/jobs', { cache: 'no-store' }).then((r) => r.json()).then((b) => JSON.stringify(Object.fromEntries(b.jobs.map((j) => [j.title, j.id]))))"));
-    await tap(send, `[data-inbox-row="${ids["Operations Analyst"]}"] [data-review="interested"]`, "interested");
-    await waitFor(send, `JSON.parse(${counts}).new === "2" && JSON.parse(${counts}).interested === "1" ? "yes" : ""`, "interested counted");
-    // Pass on the planner, then undo it by tapping Pass again.
-    await tap(send, `[data-inbox-row="${ids["Route Planner"]}"] [data-review="pass"]`, "pass");
-    await waitFor(send, `JSON.parse(${counts}).pass === "1" && JSON.parse(${counts}).new === "1" ? "yes" : ""`, "pass counted");
-    await tap(send, "[data-bucket='pass']", "Passed filter");
-    await waitFor(send, `${rowTitles} === JSON.stringify(["Route Planner"]) ? "yes" : ""`, "passed list");
-    await tap(send, `[data-inbox-row="${ids["Route Planner"]}"] [data-review="pass"][aria-pressed="true"]`, "undo pass");
-    await waitFor(send, `JSON.parse(${counts}).new === "2" && JSON.parse(${counts}).pass === "0" ? "yes" : ""`, "pass undone");
-    await waitFor(send, "document.querySelector('[data-state=\"empty\"]') ? 'yes' : ''", "empty passed list");
-    assert.match(await evalPage(send, "document.querySelector('[data-state=\"empty\"]').innerText"), /Nothing passed/);
-
-    // Snooze the blocked job three days: it leaves To review and shows under Snoozed, with its wake day.
-    await tap(send, "[data-bucket='new']", "To review filter");
-    await waitFor(send, `${rowTitles} === JSON.stringify(["Buyer","Route Planner"]) ? "yes" : ""`, "to review list");
-    await tap(send, `[data-inbox-row="${ids.Buyer}"] [data-snooze-toggle]`, "snooze toggle");
-    await waitFor(send, `document.querySelector('[data-inbox-row="${ids.Buyer}"] [data-snooze-date]') ? "yes" : ""`, "date field");
+    // Snooze the blocked job three days: it leaves the deck and shows under Snoozed, with its wake day.
+    await tap(send, "[data-deck-action='snooze']", "snooze toggle");
+    await waitFor(send, "document.querySelector('[data-snooze-date]') ? 'yes' : ''", "date field");
     const until = inThreeDays();
     await evalPage(send, `(() => {
-      const el = document.querySelector('[data-inbox-row="${ids.Buyer}"] [data-snooze-date]');
+      const el = document.querySelector('[data-snooze-date]');
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
       set.call(el, ${JSON.stringify(until)});
       el.dispatchEvent(new Event("input", { bubbles: true }));
       return "yes";
     })()`);
-    await tap(send, `[data-inbox-row="${ids.Buyer}"] [data-snooze-save]`, "snooze save");
-    await waitFor(send, `JSON.parse(${counts}).snoozed === "1" && JSON.parse(${counts}).new === "1" ? "yes" : ""`, "snoozed counted");
+    await tap(send, "[data-snooze-save]", "snooze save");
+    await waitFor(send, `JSON.parse(${counts}).snoozed === "1" && JSON.parse(${counts}).new === "2" ? "yes" : ""`, "snoozed counted");
+    assert.notEqual(await evalPage(send, top), ids.Buyer);
+
+    // The next card was found by Scout. Interested on the analyst (bring it to the top first by passing over the planner and undoing).
+    const first = await evalPage(send, top);
+    assert.ok([ids["Operations Analyst"], ids["Route Planner"]].includes(first));
+    assert.match(await evalPage(send, "document.querySelector('[data-deck-card] [data-source]').innerText"), /Found by Scout/);
+    if (first === ids["Route Planner"]) {
+      // Left passes; Undo puts it back on top as new.
+      await tap(send, "[data-deck-action='pass']", "pass");
+      await waitFor(send, `JSON.parse(${counts}).pass === "1" && JSON.parse(${counts}).new === "1" ? "yes" : ""`, "pass counted");
+      await tap(send, "[data-deck-action='undo']", "undo pass");
+      await waitFor(send, `JSON.parse(${counts}).pass === "0" && JSON.parse(${counts}).new === "2" && ${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "pass undone");
+      // Swipe the planner left this time and undo with the keyboard.
+      await evalPage(send, "document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' })); 'yes'");
+      await waitFor(send, `JSON.parse(${counts}).pass === "1" ? "yes" : ""`, "arrow passes");
+      await evalPage(send, "document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'u' })); 'yes'");
+      await waitFor(send, `JSON.parse(${counts}).pass === "0" && ${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "U undoes");
+      await tap(send, "[data-deck-action='pass']", "pass again");
+      await waitFor(send, `${top} === ${JSON.stringify(ids["Operations Analyst"])} ? "yes" : ""`, "analyst on top");
+      await tap(send, "[data-deck-action='interested']", "interested");
+      await waitFor(send, `JSON.parse(${counts}).interested === "1" && JSON.parse(${counts}).new === "0" ? "yes" : ""`, "interested counted");
+    } else {
+      await tap(send, "[data-deck-action='interested']", "interested");
+      await waitFor(send, `JSON.parse(${counts}).interested === "1" && ${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "interested counted");
+      await tap(send, "[data-deck-action='pass']", "pass");
+      await waitFor(send, `JSON.parse(${counts}).pass === "1" && JSON.parse(${counts}).new === "0" ? "yes" : ""`, "pass counted");
+      await tap(send, "[data-deck-action='undo']", "undo pass");
+      await waitFor(send, `JSON.parse(${counts}).pass === "0" && ${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "pass undone");
+      await tap(send, "[data-deck-action='pass']", "pass again");
+    }
+    // The deck is done: the finish says what happened, and that nothing was applied or sent.
+    await waitFor(send, "document.querySelector('[data-deck=\"done\"]') ? 'yes' : ''", "deck finished");
+    assert.match(await evalPage(send, "document.querySelector('[data-deck=\"done\"]').innerText"), /1 saved\.[\s\S]*1 interested, 1 passed, 1 snoozed\. Nothing was applied or sent\./);
+    assert.equal(await evalPage(send, fits), "fit");
+
+    // Passed lists the planner with the same decisions as rows; tapping Pass again sends it back to review.
+    await tap(send, "[data-bucket='pass']", "Passed filter");
+    await waitFor(send, `${rowTitles} === JSON.stringify(["Route Planner"]) ? "yes" : ""`, "passed list");
+    await tap(send, `[data-inbox-row="${ids["Route Planner"]}"] [data-review="pass"][aria-pressed="true"]`, "undo pass from the list");
+    await waitFor(send, `JSON.parse(${counts}).new === "1" && JSON.parse(${counts}).pass === "0" ? "yes" : ""`, "pass undone from the list");
+    await waitFor(send, "document.querySelector('[data-state=\"empty\"]') ? 'yes' : ''", "empty passed list");
+    assert.match(await evalPage(send, "document.querySelector('[data-state=\"empty\"]').innerText"), /Nothing passed/);
     await tap(send, "[data-bucket='snoozed']", "Snoozed filter");
     await waitFor(send, `document.querySelector('[data-snoozed-until]') ? "yes" : ""`, "snoozed line");
     assert.match(await evalPage(send, "document.querySelector('[data-snoozed-until]').innerText"), /Snoozed until [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+    assert.match(await evalPage(send, `(${rowFor("Buyer")}).innerText`), /Blocked: Needs a work visa/);
+    // Back on To review, the planner is the card again.
+    await tap(send, "[data-bucket='new']", "To review filter");
+    await waitFor(send, `${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "planner back in the deck");
+    // Right saves (here with →): it waits under Saved, stored as JB's save. Undo takes it back.
+    await evalPage(send, "document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); 'yes'");
+    await waitFor(send, `JSON.parse(${counts}).save === "1" && JSON.parse(${counts}).new === "0" ? "yes" : ""`, "right saves");
+    assert.equal(JSON.parse(await evalPage(send, stored))["Route Planner"][0], "save");
+    await tap(send, "[data-deck-action='undo']", "undo save");
+    await waitFor(send, `JSON.parse(${counts}).save === "0" && ${top} === ${JSON.stringify(ids["Route Planner"])} ? "yes" : ""`, "save undone");
 
     // The write is on the server: decisions are notes only, the pipeline fields did not move.
     const saved = JSON.parse(await evalPage(send, stored));
     assert.deepEqual(saved["Operations Analyst"], ["interested", "", "saved", null]);
     assert.deepEqual(saved["Route Planner"], ["new", "", "saved", null]);
     assert.deepEqual(saved.Buyer, ["", until, "applied", null]);
+    // Nothing else was created: a decision never applies or sends.
+    assert.equal(Object.keys(saved).length, 4);
 
     // 1280: the same inbox after a reload, no horizontal scroll; the plain job and found roles stay out of the pipeline.
     await openPage(send, 1280, "/jobs/inbox", inboxReady, "inbox at 1280");
+    await waitFor(send, top, "deck at 1280");
     assert.equal(await evalPage(send, fits), "fit");
     assert.equal(JSON.parse(await evalPage(send, counts)).interested, "1");
     assert.equal(JSON.parse(await evalPage(send, counts)).snoozed, "1");

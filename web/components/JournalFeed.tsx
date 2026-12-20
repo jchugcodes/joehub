@@ -6,9 +6,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DeleteRow } from "./FieldGroup";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { ConfirmDialog, OverlayPanel } from "./OverlayPanel";
+import { Icon } from "./Icon";
 import { JournalStreak } from "./JournalStreak";
 import { JournalSkeleton, LoadError, RefreshBar } from "./Skeleton";
 import { useSkeletonPhase } from "./SkeletonHold";
+import { detroitCalendarDate } from "../lib/detroit-date.mjs";
 import { dayLabel } from "../lib/journal-streaks.mjs";
 import { focusReturnSelector, readOverlayHold } from "../lib/overlay-motion.mjs";
 import { readSkeletonHold } from "../lib/skeleton-gate.mjs";
@@ -23,8 +25,8 @@ type Entry = { id: string; text: string; createdAt: number; day: string; author:
 type Mode = "view" | "edit" | "delete";
 
 const MAX_CHARS = 5000;
-const AREA = "w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
-const BTN = "inline-flex min-h-11 items-center justify-center rounded-xl border px-4 text-body font-medium";
+const AREA = "w-full rounded-ds-md border border-line-strong bg-surface px-4 py-3 text-base text-ink outline-none focus:border-2 focus:border-ink";
+const BTN = "ds-focus inline-flex min-h-[52px] items-center justify-center rounded-pill px-4 font-semibold disabled:opacity-40";
 const TEXT_ACTION = "inline-flex min-h-11 shrink-0 items-center px-1 text-body font-medium text-accent";
 
 function entryPath(id: string) {
@@ -161,6 +163,7 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
   }, [writing]);
 
   const empty = text.trim().length === 0;
+  const todayKey = detroitCalendarDate(Date.now()) as string;
   const selected = selectedId && entries ? entries.find((entry) => entry.id === selectedId) || null : null;
 
   async function save() {
@@ -249,54 +252,62 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
     }
   }
 
-  const writeAction = (
-    <button type="button" data-write-entry="" onClick={() => setWriting(true)} className={TEXT_ACTION}>
-      Write
-    </button>
-  );
+  const writtenToday = Boolean(entries && entries.some((entry) => entry.day === todayKey));
 
+  // JJ: write first. The prompt sits at the top and opens into the composer in place.
   const composer = writing ? (
     <form
       data-composer=""
-      className="card mx-4 mt-4 p-4"
+      className="rounded-card bg-surface p-4 shadow-raised"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <label htmlFor="journal-text" className="text-ui-13 text-muted">
-        What is on your mind?
+      <label htmlFor="journal-text" className="text-[22px] font-semibold leading-[28px] tracking-[-0.01em]">
+        {writtenToday ? "Anything else today?" : "What happened today?"}
       </label>
-      <textarea id="journal-text" ref={area} value={text} onChange={(event) => setText(event.target.value)} maxLength={MAX_CHARS} rows={7} className={`${AREA} mt-2`} />
+      <textarea id="journal-text" ref={area} value={text} onChange={(event) => setText(event.target.value)} maxLength={MAX_CHARS} rows={6} className={`${AREA} mt-3`} />
       {error ? (
-        <p role="alert" data-composer-error="" className="mt-2 text-ui-14 text-warn">
+        <p role="alert" data-composer-error="" className="mt-2 font-medium text-warn">
           {error}
         </p>
       ) : null}
       <div className="mt-3 flex gap-2">
-        <button type="submit" data-save-entry="" disabled={empty || saving} aria-busy={saving} className={`${BTN} flex-1 border-transparent bg-brand text-on-brand disabled:opacity-40`}>
-          {saving ? "Saving…" : error ? "Retry" : "Save"}
-        </button>
-        <button type="button" data-cancel-entry="" onClick={cancel} disabled={saving} className={`${BTN} flex-1 border-line text-ink`}>
+        <button type="button" data-cancel-entry="" onClick={cancel} disabled={saving} className={`${BTN} flex-none basis-[34%] bg-well text-ink`}>
           Cancel
+        </button>
+        <button type="submit" data-save-entry="" disabled={empty || saving} aria-busy={saving} className={`${BTN} flex-1 bg-brand text-on-brand`}>
+          {saving ? "Saving…" : error ? "Retry" : "Save"}
         </button>
       </div>
     </form>
-  ) : null;
+  ) : (
+    <button
+      type="button"
+      data-write-entry=""
+      onClick={() => setWriting(true)}
+      className="ds-focus flex min-h-[128px] w-full flex-col items-start justify-between gap-4 rounded-card bg-surface p-4 text-left text-ink shadow-raised transition-transform duration-quick active:scale-[0.98] motion-reduce:active:scale-100"
+    >
+      <span className="text-[24px] font-semibold leading-[30px] tracking-[-0.02em]">{writtenToday ? "Anything else today?" : "What happened today?"}</span>
+      <span className="inline-flex min-h-tap items-center gap-1.5 rounded-pill bg-ink px-5 font-semibold text-on-ink">
+        <Icon name="pencil" size={18} />
+        Write
+      </span>
+    </button>
+  );
 
   const ready = entries !== null && !blocked;
+  // Desktop with no entry open: the look back sits in its own column beside the writing.
+  const twoCol = wide && !(overlayOn && selectedId);
   const list = (
-    <div className="min-w-0" data-ready={loading || bones ? undefined : "true"}>
-      <header className="relative flex items-start justify-between gap-3 px-5">
+    <div className={`min-w-0 font-outfit text-ink ${twoCol ? "max-w-[1040px]" : "lg:max-w-[640px]"}`} data-ready={loading || bones ? undefined : "true"}>
+      <header className="relative flex min-h-tap items-center justify-between gap-3 px-5">
         {refreshing ? <RefreshBar /> : null}
-        <div>
-          <p className="text-ui-13 text-muted">Journal</p>
-          <h1 className="text-ui-22 font-bold text-ink">Entries</h1>
-        </div>
-        {ready && entries.length > 0 && !writing ? writeAction : null}
+        <h1 className="text-[22px] font-semibold leading-[28px] tracking-[-0.01em]">Journal</h1>
       </header>
       {overlayOn && panelOffline ? (
-        <p role="status" data-state="offline" className="mx-4 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
+        <p role="status" data-state="offline" className="mx-5 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
           You are offline.
         </p>
       ) : null}
@@ -318,40 +329,54 @@ export function JournalFeed({ selectedSlug = "" }: { selectedSlug?: string }) {
           </p>
         ) : null}
 
-        {ready ? composer : null}
-
-        {ready && entries.length === 0 && !writing ? (
-          <div className="reveal mx-4 mt-4 card p-4 text-left" data-state="empty">
-            <p className="text-section font-medium text-ink">No entries yet</p>
-            <p className="mt-1 text-body text-muted">Write whatever you want to remember. Your streak starts with your first entry.</p>
-            <button type="button" data-write-entry="" onClick={() => setWriting(true)} className={`${BTN} mt-4 w-full border-transparent bg-brand text-on-brand`}>
-              Write an entry
-            </button>
-          </div>
-        ) : null}
-
-        {ready && entries.length > 0 ? (
-          <div className="reveal mx-4 mt-2">
-            <JournalStreak entries={entries} />
-            <ul className="mt-2.5 space-y-2.5">
-              {entries.map((entry) => (
-                <li key={entry.id}>
-                  <Link
-                    id={entry.id}
-                    href={entryPath(entry.id)}
-                    scroll={false}
-                    data-entry-note={entry.id}
-                    className={`card block min-h-11 p-4 text-left text-ink hover:text-ink focus:text-ink${entry.id === selectedId ? " row-selected" : ""}`}
-                  >
-                    <span className="block text-ui-12 font-semibold text-muted">
-                      {dayLabel(entry.day)}
-                      {byBot(entry) ? ` · ${entry.author}` : ""}
-                    </span>
-                    <span className="mt-1 line-clamp-6 block whitespace-pre-wrap text-ui-15 text-ink [overflow-wrap:anywhere]">{entry.text}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+        {ready ? (
+          <div className={twoCol ? "mt-2 grid grid-cols-[minmax(0,1fr)_360px] items-start gap-3 px-5" : "mt-2 px-5"}>
+            <div className="min-w-0">
+              {composer}
+              {entries.length === 0 ? (
+                <div className="reveal mt-3 rounded-card bg-surface p-5 text-left shadow-raised" data-state="empty">
+                  <span className="text-ink">
+                    <Icon name="journal" size={28} />
+                  </span>
+                  <p className="mt-3 text-section font-semibold">No entries yet</p>
+                  <p className="mt-1 text-muted">Your streak starts with your first entry.</p>
+                </div>
+              ) : null}
+              {entries.length > 0 && !twoCol ? (
+                <div className="reveal mt-3">
+                  <JournalStreak entries={entries} />
+                </div>
+              ) : null}
+              {entries.length > 0 ? (
+                <div className="reveal">
+                  <h2 className="mt-5 text-section font-semibold">Entries</h2>
+                  <ul className="mt-2 space-y-2">
+                    {entries.map((entry) => (
+                      <li key={entry.id}>
+                        <Link
+                          id={entry.id}
+                          href={entryPath(entry.id)}
+                          scroll={false}
+                          data-entry-note={entry.id}
+                          className={`ds-focus block min-h-11 rounded-card bg-surface p-4 text-left text-ink shadow-raised hover:text-ink focus:text-ink${entry.id === selectedId ? " row-selected" : ""}`}
+                        >
+                          <span className="block text-meta font-medium text-muted-strong">
+                            {dayLabel(entry.day)}
+                            {byBot(entry) ? ` · ${entry.author}` : ""}
+                          </span>
+                          <span className="mt-1 line-clamp-6 block whitespace-pre-wrap text-ui-16 leading-[24px] text-ink [overflow-wrap:anywhere]">{entry.text}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+            {entries.length > 0 && twoCol ? (
+              <aside className="reveal" aria-label="Look back">
+                <JournalStreak entries={entries} />
+              </aside>
+            ) : null}
           </div>
         ) : null}
       </section>

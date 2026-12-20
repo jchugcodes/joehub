@@ -1,18 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { FillTile } from "./FillTile";
 import { dayLabel, entriesInRange, streakSummary } from "../lib/journal-streaks.mjs";
+import { levelMix, writingGrid } from "../lib/journal-view.mjs";
+import { STREAK_FLOOR_DAYS } from "../lib/today.mjs";
 
 /**
- * LC: Joe's streak and the last four weeks, from his saved entries only. A day counts when it has at least one
- * entry; a day without one stays empty. Tap the current streak, the longest, or a written day to see the entries
- * it is based on. Bot check-ins count too; a deleted entry drops out because this is computed from the list.
+ * LC and JJ: the look back, from Joe's saved entries only. The streak and the longest run are FillTiles that fill
+ * toward the longest run (a week until there is one). The grid is the last 28 Detroit days, today last; darker means
+ * more written that day. Tap a tile or a written day to see the entries it is based on. Bot check-ins count too; a
+ * deleted entry drops out because this is computed from the list.
  */
 type Entry = { id: string; text: string; createdAt: number; day: string; author: string };
 type Pick = { id: string; title: string; start: string; end: string };
+type Cell = { day: string; count: number; chars: number; level: number; today: boolean };
 
-const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
-const CARD_BTN = "min-h-11 rounded-xl px-2 py-1 text-left";
+const PINK = "var(--data-pink)";
 
 function short(day: string) {
   const parsed = new Date(`${day}T12:00:00Z`);
@@ -20,8 +24,8 @@ function short(day: string) {
 }
 
 function range(start: string, end: string) {
-  if (start === end) return `${short(start)}, ${start.slice(0, 4)}`;
-  return `${short(start)} – ${short(end)}, ${end.slice(0, 4)}`;
+  if (start === end) return short(start);
+  return `${short(start)} – ${short(end)}`;
 }
 
 function days(n: number) {
@@ -42,8 +46,9 @@ export function JournalStreak({ entries }: { entries: Entry[] }) {
     };
   }, []);
   const summary = useMemo(() => streakSummary(entries, now), [entries, now]);
-  const { current, longest, recent, todayPending } = summary;
-  const written = recent.filter((cell) => cell.count > 0).length;
+  const grid = useMemo(() => writingGrid(entries, now) as { cells: Cell[]; written: number }, [entries, now]);
+  const { current, longest, todayPending } = summary;
+  const goal = Math.max(STREAK_FLOOR_DAYS, longest ? longest.length : 0);
   const based = pick ? entriesInRange(entries, pick.start, pick.end) : [];
 
   function choose(next: Pick) {
@@ -51,85 +56,88 @@ export function JournalStreak({ entries }: { entries: Entry[] }) {
   }
 
   return (
-    <div className="card mt-2 p-4 text-left" data-streak-card="">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        {current ? (
-          <button type="button" data-streak-current="" aria-pressed={pick?.id === "current"} onClick={() => choose({ id: "current", title: "Current streak", start: current.start, end: current.end })} className={`${CARD_BTN} ${pick?.id === "current" ? "bg-page" : ""}`}>
-            <span className="block text-ui-13 text-muted">Current streak</span>
-            <span className="block text-ui-26 font-bold leading-tight text-ink">{days(current.length)}</span>
-            <span className="block text-ui-13 text-muted">{todayPending ? "Today not written yet" : "Written today"}</span>
-          </button>
-        ) : (
-          <div className="px-2 py-1" data-streak-none="">
-            <span className="block text-ui-13 text-muted">Current streak</span>
-            <span className="block text-ui-26 font-bold leading-tight text-ink">0 days</span>
-            <span className="block text-ui-13 text-muted">{todayPending ? "Today not written yet" : "Written today"}</span>
-          </div>
-        )}
-        {longest ? (
-          <button type="button" data-streak-longest="" aria-pressed={pick?.id === "longest"} onClick={() => choose({ id: "longest", title: "Longest streak", start: longest.start, end: longest.end })} className={`${CARD_BTN} ${pick?.id === "longest" ? "bg-page" : ""}`}>
-            <span className="block text-ui-13 text-muted">Longest</span>
-            <span className="block text-ui-26 font-bold leading-tight text-ink">{days(longest.length)}</span>
-            <span className="block text-ui-13 text-muted">{range(longest.start, longest.end)}</span>
-          </button>
-        ) : null}
+    <div className="font-outfit text-ink" data-streak-card="" data-today={todayPending ? "open" : "written"}>
+      <div className="grid grid-cols-2 gap-2">
+        <FillTile
+          icon="journal"
+          name="Streak"
+          color={PINK}
+          pct={current ? Math.round((current.length / goal) * 100) : 0}
+          value={current ? current.length : 0}
+          sub={`${current && current.length === 1 ? "day" : "days"} in a row`}
+          label={`Current streak: ${days(current ? current.length : 0)}${todayPending ? ", today not written yet" : ", written today"}`}
+          pressed={current ? pick?.id === "current" : undefined}
+          onClick={current ? () => choose({ id: "current", title: "Current streak", start: current.start, end: current.end }) : undefined}
+          data={current ? { "data-streak-current": "" } : { "data-streak-none": "" }}
+        />
+        <FillTile
+          icon="flag"
+          name="Longest"
+          color="var(--data-violet)"
+          pct={longest ? 100 : 0}
+          value={longest ? longest.length : 0}
+          sub={longest ? range(longest.start, longest.end) : "no streak yet"}
+          label={longest ? `Longest streak: ${days(longest.length)}, ${range(longest.start, longest.end)}` : "No streak yet"}
+          pressed={longest ? pick?.id === "longest" : undefined}
+          onClick={longest ? () => choose({ id: "longest", title: "Longest streak", start: longest.start, end: longest.end }) : undefined}
+          data={{ "data-streak-longest": "" }}
+        />
       </div>
 
-      <div className="-mx-4 mt-3 grid grid-cols-7 text-center" role="group" aria-label="Last four weeks">
-        {WEEKDAYS.map((label, index) => (
-          <span key={index} className="text-ui-12 text-muted" aria-hidden="true">
-            {label}
+      <div className="mt-2 rounded-card bg-surface p-4 shadow-raised">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-section font-semibold">Last 28 days</h2>
+          <span className="text-meta tabular-nums text-muted-strong" data-streak-count="">
+            {grid.written} of 28
           </span>
-        ))}
-        {recent.map((cell) => {
-          if (cell.future) return <span key={cell.day} aria-hidden="true" className="h-11" />;
-          const date = Number(cell.day.slice(8));
-          const today = cell.day === summary.today;
-          const name = `${dayLabel(cell.day)}${today ? ", today" : ""}`;
-          if (cell.count === 0) {
+        </div>
+        <div className="ds-heat mt-3" role="group" aria-label={`Writing over the last 28 days: ${days(grid.written)} with an entry`}>
+          {grid.cells.map((cell) => {
+            const name = `${dayLabel(cell.day)}${cell.today ? ", today" : ""}`;
+            const style = { "--c": PINK, "--v": levelMix(cell.level) } as CSSProperties;
+            if (cell.count === 0) {
+              return (
+                <span key={cell.day} data-day={cell.day} data-written="no" data-today={cell.today ? "true" : undefined} role="img" aria-label={`${name}, no entry`}>
+                  <i style={style} />
+                </span>
+              );
+            }
             return (
-              <span key={cell.day} data-day={cell.day} data-written="no" role="img" aria-label={`${name}, no entry`} className="grid h-11 place-items-center">
-                <span className={`grid h-8 w-8 place-items-center rounded-full border text-ui-12 text-muted ${today ? "border-ink" : "border-line"}`}>{date}</span>
-              </span>
+              <button
+                key={cell.day}
+                type="button"
+                data-day={cell.day}
+                data-written="yes"
+                data-level={cell.level}
+                data-today={cell.today ? "true" : undefined}
+                aria-pressed={pick?.id === cell.day}
+                aria-label={`${name}, ${cell.count} ${cell.count === 1 ? "entry" : "entries"}`}
+                onClick={() => choose({ id: cell.day, title: dayLabel(cell.day), start: cell.day, end: cell.day })}
+                className="ds-focus"
+              >
+                <i style={style} />
+              </button>
             );
-          }
-          const open = pick?.id === cell.day;
-          return (
-            <button
-              key={cell.day}
-              type="button"
-              data-day={cell.day}
-              data-written="yes"
-              aria-pressed={open}
-              aria-label={`${name}, ${cell.count} ${cell.count === 1 ? "entry" : "entries"}`}
-              onClick={() => choose({ id: cell.day, title: dayLabel(cell.day), start: cell.day, end: cell.day })}
-              className="grid h-11 place-items-center"
-            >
-              <span className={`grid h-8 w-8 place-items-center rounded-full border border-ink bg-ink text-ui-12 text-page ${open ? "outline outline-2 outline-offset-2 outline-ink" : ""}`}>{date}</span>
-            </button>
-          );
-        })}
+          })}
+        </div>
       </div>
-      <p className="mt-2 text-ui-13 text-muted" data-streak-count="">
-        Written on {days(written)} of the last 4 weeks. Empty days have no entry.
-      </p>
 
       {pick ? (
-        <div className="mt-3 border-t border-line pt-3" data-streak-based="" role="region" aria-label={`Entries for ${pick.title}`}>
-          <div className="flex min-h-11 items-center justify-between gap-3">
-            <p className="text-ui-14 font-semibold text-ink">
+        <div className="mt-2 rounded-card bg-surface p-4 shadow-raised" data-streak-based="" role="region" aria-label={`Entries for ${pick.title}`}>
+          <div className="flex min-h-tap items-center justify-between gap-3">
+            <p className="font-semibold">
               {pick.title}: {based.length} {based.length === 1 ? "entry" : "entries"}
             </p>
-            <button type="button" onClick={() => setPick(null)} className="action-link min-h-11">
+            <button type="button" onClick={() => setPick(null)} className="ds-focus inline-flex min-h-tap items-center font-medium text-accent">
               Close
             </button>
           </div>
-          {pick.start !== pick.end ? <p className="text-ui-13 text-muted">{range(pick.start, pick.end)}</p> : null}
+          {pick.start !== pick.end ? <p className="text-meta text-muted-strong">{range(pick.start, pick.end)}</p> : null}
           <ul className="mt-2 space-y-2">
             {based.map((entry) => (
-              <li key={entry.id} data-streak-entry={entry.id} className="rounded-2xl bg-page p-3">
-                <p className="text-ui-12 font-semibold text-muted">{dayLabel(entry.day)}</p>
-                <p className="mt-1 whitespace-pre-wrap text-ui-15 text-ink [overflow-wrap:anywhere]">{entry.text}</p>
+              <li key={entry.id} data-streak-entry={entry.id} className="rounded-ds-md bg-well p-3">
+                <p className="text-meta font-semibold text-muted-strong">{dayLabel(entry.day)}</p>
+                <p className="mt-1 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{entry.text}</p>
               </li>
             ))}
           </ul>

@@ -157,6 +157,8 @@ async function journeyAt(cookie, width, height, label, text) {
     await open();
     const before = await evalPage(send, stored);
 
+    // JJ: write first. The prompt is the first thing under the title.
+    assert.equal(await evalPage(send, "document.querySelector('[data-journal-notes] button, [data-journal-notes] form').hasAttribute('data-write-entry') ? 'first' : 'not first'"), "first");
     // Cancel changes nothing: the text is thrown away and nothing is saved.
     await press(send, "[data-write-entry]");
     await waitFor(send, "document.activeElement && document.activeElement.id === 'journal-text' ? 'yes' : ''", `${label}: composer focused`);
@@ -188,7 +190,13 @@ async function journeyAt(cookie, width, height, label, text) {
     assert.equal(JSON.parse(await evalPage(send, stored))[0], text, "newest first");
 
     // LC: the saved entry makes a streak from today, and tapping it shows the entry it is based on.
-    assert.match(await evalPage(send, "document.querySelector('[data-streak-current]').innerText"), /1 day[\s\S]*Written today/);
+    // JJ: the streak is a FillTile (1, "day in a row"); the look back knows today is written.
+    assert.match(await evalPage(send, "document.querySelector('[data-streak-current]').innerText"), /Streak[\s\S]*1[\s\S]*day in a row/);
+    assert.match(await evalPage(send, "document.querySelector('[data-streak-current]').getAttribute('aria-label')"), /1 day, written today/);
+    assert.equal(await evalPage(send, "document.querySelector('[data-streak-card]').getAttribute('data-today')"), "written");
+    // The grid is the last 28 days with today last.
+    assert.equal(await evalPage(send, "document.querySelectorAll('.ds-heat > [data-day]').length"), 28);
+    assert.equal(await evalPage(send, "document.querySelector('.ds-heat > [data-day]:last-child').getAttribute('data-today')"), "true");
     assert.equal(await evalPage(send, "document.querySelectorAll('[data-day][data-written=yes]').length"), 1);
     assert.ok((await evalPage(send, "document.querySelectorAll('[data-day][data-written=no]').length")) >= 1, "days without an entry stay empty");
     assert.equal(await evalPage(send, "document.querySelector('[data-streak-based]') ? 'open' : 'closed'"), "closed");

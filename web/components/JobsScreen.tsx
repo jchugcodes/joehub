@@ -3,8 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { JobEditor, useJobs } from "./JobsData";
-import { JobsViews } from "./JobsViews";
-import { JobsTabs } from "./JobsTabs";
+import { Icon } from "./Icon";
+import { JobsViews, jobsPhase } from "./JobsViews";
 import { useOverlayHolds, useOverlays, useSkeletonHolds, useSkeletons } from "./LivePages";
 import { JobsSkeleton, LoadError, RefreshBar } from "./Skeleton";
 import { useSkeletonPhase } from "./SkeletonHold";
@@ -78,16 +78,27 @@ export function JobsScreen() {
     void jobs.load();
   }
 
+  const forced = view === "list" ? "" : view;
+  const listPhase = jobsPhase(jobs, forced);
+  const canAdd = !blocked && (listPhase === "list" || listPhase === "empty");
+
   const list = (
-    <div className="min-w-0">
-      <header className="relative flex items-start justify-between px-5">
+    <div className="min-w-0 font-outfit text-ink">
+      <header className="relative flex min-h-tap items-center justify-between gap-3 px-5">
         {refreshing ? <RefreshBar /> : null}
-        <div>
-          <p className="text-ui-13 text-muted">Jobs</p>
-          <h1 className="text-ui-22 font-bold text-ink">Pipeline</h1>
-        </div>
+        <h1 className="text-[22px] font-semibold leading-[28px] tracking-[-0.01em]">Jobs</h1>
+        {canAdd ? (
+          <button
+            type="button"
+            data-add-job=""
+            onClick={jobs.openAdd}
+            className="ds-focus -mr-1 inline-flex min-h-tap items-center gap-1.5 rounded-pill bg-well px-4 font-semibold text-ink"
+          >
+            <Icon name="plus" size={18} />
+            Add job
+          </button>
+        ) : null}
       </header>
-      {view === "list" && !showError && !showEmptyHold ? <JobsTabs current="Overview" /> : null}
       {overlayOn && panelOffline ? (
         <p role="status" data-state="offline" className="mx-5 mt-3 rounded-2xl bg-table-header px-4 py-3 text-left text-body text-ink dark:bg-white/10">
           You are offline.
@@ -96,9 +107,7 @@ export function JobsScreen() {
       {bones ? <JobsSkeleton /> : null}
       {showError ? <LoadError onRetry={retry} /> : null}
       {showEmptyHold ? <p className="px-5 py-16 text-center text-body" data-state="empty">No jobs.</p> : null}
-      {!blocked ? (
-        <JobsViews state={jobs} forced={view === "list" ? "" : view} onRetry={retry} />
-      ) : null}
+      {!blocked ? <JobsViews state={jobs} forced={forced} onRetry={retry} wide={wide} /> : null}
     </div>
   );
 

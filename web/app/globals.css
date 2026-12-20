@@ -1556,3 +1556,88 @@ html[data-launch="skip"] .launch-screen {
   transform: rotate(10deg) translateX(5px);
   box-shadow: 0 0 0 2px var(--surface);
 }
+
+/* JJ: the Jobs pipeline. One bar per stage, its height the stage's count against the busiest stage; the whole
+   column is the filter button and the picked one goes full data-blue. */
+.ds-funnel {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+}
+
+.ds-funnel > button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 4px 2px;
+  border-radius: var(--radius-sm);
+  text-align: center;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted-strong);
+}
+
+.ds-funnel > button > i {
+  display: block;
+  margin: 4px 6px 6px;
+  border-radius: 6px 6px 0 0;
+  background: color-mix(in srgb, var(--data-blue) 26%, var(--surface));
+  transition: height var(--motion-base) var(--ease-standard), background-color var(--motion-quick);
+}
+
+.ds-funnel > button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.ds-funnel > button[aria-pressed="true"] > i {
+  background: var(--data-blue);
+}
+
+/* A row's ticks sit under its name, small and flush. */
+.ds-row-ticks .ds-ticks {
+  margin: 6px 2px 0;
+}
+
+/* JJ: the Journal's last 28 days, seven to a row. Each day is a slanted square; darker means more written. */
+.ds-heat {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ds-heat > * {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+}
+
+.ds-heat > * > i {
+  display: block;
+  width: 100%;
+  max-width: 40px;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) calc(var(--v) * 1%), var(--well));
+  transform: skewX(-8deg);
+}
+
+.ds-heat > [data-today="true"] > i {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.ds-heat > [aria-pressed="true"] > i {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-funnel > button > i {
+    transition-duration: 0ms;
+  }
+}

@@ -170,9 +170,10 @@ test("accounts read the overlay flag from context and never the public env name"
   assert.doesNotMatch(jobsUi, /Demo only/);
   const jobsViews = readFileSync(new URL("components/JobsViews.tsx", root), "utf8");
   assert.match(jobsViews, /lg:hidden">swipe →/);
-  const jobsTabs = readFileSync(new URL("components/JobsTabs.tsx", root), "utf8");
-  assert.match(jobsTabs, /text-ui-11 text-muted lg:hidden/);
-  assert.match(jobsViews, /bg-white\/60 p-2\.5 dark:bg-surface/);
+  // JJ: the Jobs section tabs are gone; the Scout card opens the inbox and Board/List is a switch.
+  assert.match(jobsViews, /href="\/jobs\/inbox"/);
+  assert.match(jobsViews, /role="radiogroup" aria-label="View"/);
+  assert.match(jobsViews, /bg-well p-2\.5 dark:bg-surface/);
   assert.doesNotMatch(jobsUi, /drag cards/);
   assert.doesNotMatch(jobsUi, /name="grip"/);
   assert.doesNotMatch(jobsUi, /See all 24/);

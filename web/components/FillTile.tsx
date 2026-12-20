@@ -15,6 +15,9 @@ export function FillTile({
   color,
   over = false,
   onClick,
+  pressed,
+  label,
+  data,
 }: {
   icon: string;
   name: string;
@@ -24,6 +27,12 @@ export function FillTile({
   color: string;
   over?: boolean;
   onClick?: () => void;
+  /** For a tile that toggles something open (aria-pressed). */
+  pressed?: boolean;
+  /** The tile's accessible name when its text alone is not enough. */
+  label?: string;
+  /** data-* attributes for the tile (tests and styling hooks). */
+  data?: Record<`data-${string}`, string>;
 }) {
   const state = fillTileState({ pct, color, icon, over });
   const style = { "--c": state.color, "--p": state.pct } as CSSProperties;
@@ -40,9 +49,9 @@ export function FillTile({
       </span>
     </>
   );
-  const shared = { className: "fill-tile ds-focus font-outfit tabular-nums", "data-over": state.over ? "true" : "false", style };
+  const shared = { className: "fill-tile ds-focus font-outfit tabular-nums", "data-over": state.over ? "true" : "false", style, "aria-label": label, ...data };
   return onClick ? (
-    <button type="button" {...shared} onClick={onClick}>
+    <button type="button" {...shared} aria-pressed={pressed} onClick={onClick}>
       {body}
     </button>
   ) : (
