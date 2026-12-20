@@ -1318,7 +1318,7 @@ export async function handleToday(headers, env, store, limiter, now, ip, url = "
       status: 200,
       body: {
         today: detroitYmd(at),
-        tasks: openTasksInOrder(tasks.value),
+        tasks: openTasksInOrder(tasks.value, at),
         doneToday: doneTodayCount(tasks.value, at),
         money: part(money),
         grocery: part(grocery),

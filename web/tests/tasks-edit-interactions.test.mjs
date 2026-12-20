@@ -443,7 +443,7 @@ test("editing a task works at phone and desktop widths", { timeout: 300000, skip
       send,
       `(() => {
         const edit = document.querySelector("button[aria-label='Edit Pack the sample crate']");
-        const add = [...document.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Add a task");
+        const add = [...document.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Add a task" || el.getAttribute("aria-label") === "Add a task");
         return {
           editDisabled: Boolean(edit && edit.disabled),
           addDisabled: Boolean(add && add.disabled),

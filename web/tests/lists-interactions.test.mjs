@@ -267,7 +267,7 @@ test("list create, rename, color, and delete keep the tasks", { timeout: 180000,
     await dismissOverlay(send);
     await waitFor(send, "document.querySelector(\"[role='dialog']\") ? '' : 'closed'", "closed after delete");
     await waitFor(send, "document.querySelector(\"[aria-label='No list']\")?.innerText.includes('Carry the sample bag') ? 'yes' : ''", "moved");
-    // No list tint left: the row carries only the shared raised shadow that every card has.
+    // No list tint left. TG2: rows sit in one raised card, so a row itself carries no shadow at all.
     const plain = await evalPage(
       send,
       `(() => {
@@ -282,7 +282,7 @@ test("list create, rename, color, and delete keep the tasks", { timeout: 180000,
     );
     const shadows = JSON.parse(plain);
     assert.notEqual(shadows.raised, "none");
-    assert.equal(shadows.row, shadows.raised);
+    assert.equal(shadows.row, "none");
     const tasks = await fetch(`${base()}/api/tasks`, { headers: { cookie: auth.cookie } }).then((response) => response.json());
     const kept = tasks.filter((task) => task.title === "Carry the sample bag" || task.title === "Hold the sample tag");
     assert.equal(kept.length, 2);

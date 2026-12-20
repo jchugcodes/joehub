@@ -1,7 +1,8 @@
 /**
  * TD Today: the pure logic behind the Today screen (components/TodayScreen.tsx) and its one read, /api/today.
  *
- * - The hero shows one open task at a time, in the Tasks page's default order: newest first, ties by id.
+ * - The hero shows one open task at a time, in the Tasks page's default order (lib/tasks-view.mjs): late first,
+ *   then due today, coming up and no date; newest first inside each, ties by id.
  * - Grocery counts the items not yet checked off.
  * - The journal streak is the run of Detroit days with an entry that reaches today, or yesterday while today is
  *   still unwritten (lib/journal-streaks.mjs).
@@ -12,6 +13,7 @@
  */
 import { detroitCalendarDate } from "./detroit-date.mjs";
 import { streakSummary } from "./journal-streaks.mjs";
+import { defaultOrder } from "./tasks-view.mjs";
 
 const INTERVIEW = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?$/;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -25,12 +27,9 @@ function list(value) {
   return Array.isArray(value) ? value.filter(Boolean) : [];
 }
 
-/** Open tasks in the order the Tasks page lists them by default: newest first, then by id. */
-export function openTasksInOrder(tasks) {
-  return list(tasks)
-    .filter((task) => task.status !== "Done")
-    .slice()
-    .sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+/** Open tasks in the order the Tasks page lists them by default: late first, then today, coming up and no date. */
+export function openTasksInOrder(tasks, now = Date.now()) {
+  return defaultOrder(list(tasks), detroitCalendarDate(now));
 }
 
 /** How many tasks were finished today (a Detroit day), from the recently completed ones the task list carries. */

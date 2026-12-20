@@ -45,6 +45,8 @@ test("dark tokens keep the v10 roles and checkbox marks on the passing pairs", (
   assert.equal(dark.includes("#2e8b6a"), false);
   assert.match(tailwind, /darkMode:\s*"class"/);
   // A checked item is an ink mark on the page color in both themes; green is only for gains.
-  assert.match(readFileSync(new URL("../app/grocery/page.tsx", import.meta.url), "utf8"), /rounded-full bg-ink text-page" aria-hidden="true"/);
-  assert.match(readFileSync(new URL("../app/tasks/page.tsx", import.meta.url), "utf8"), /borderColor: "var\(--ink\)", background: "var\(--ink\)", color: "var\(--page\)"/);
+  // TG2: both lists use the design system's check (.ds-check): ink with the mark in on-ink when on.
+  assert.match(readFileSync(new URL("../app/grocery/page.tsx", import.meta.url), "utf8"), /className="ds-check" data-on=\{item\.checked \? "true" : "false"\}/);
+  assert.match(readFileSync(new URL("../app/tasks/page.tsx", import.meta.url), "utf8"), /className="ds-check" data-on=\{done \? "true" : "false"\}/);
+  assert.match(css, /\.ds-check\[data-on="true"\] \{\s*background: var\(--ink\);\s*border-color: var\(--ink\);\s*color: var\(--on-ink\);/);
 });

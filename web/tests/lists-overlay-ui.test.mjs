@@ -348,9 +348,9 @@ test("manage lists overlay, colorless ring, and primary delete", { timeout: 1800
         inline: row ? row.getAttribute("style") || "" : "missing",
       });
     })()`));
-    // No list tint: only the raised shadow every card shares.
+    // No list tint. TG2: rows sit in one raised card, so a row itself carries no shadow at all.
     assert.notEqual(plain.raised, "none");
-    assert.equal(plain.shadow, plain.raised);
+    assert.equal(plain.shadow, "none");
     assert.equal(plain.inline.includes("inset 4px"), false);
     assert.equal(plain.inline.includes("color-mix"), false);
 

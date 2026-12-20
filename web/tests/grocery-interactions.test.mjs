@@ -225,7 +225,8 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
         send,
         "document.querySelector(\"button[aria-label='Add an item']\") ? 'round' : ([...document.querySelectorAll('button')].some((el) => (el.innerText || '').trim() === 'Add an item') ? 'wide' : 'missing')",
       ),
-      "wide",
+      // TG2: Add is the round plus in the header at every width, empty list included.
+      "round",
     );
     const nav = await evalPage(
       send,
@@ -308,12 +309,13 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
     const wrapped = await evalPage(
       send,
       `(() => {
-        const row = [...document.querySelectorAll("p")].find((el) => el.textContent.includes("Organic gluten-free"));
+        const row = [...document.querySelectorAll("[data-item-name]")].find((el) => el.textContent.includes("Organic gluten-free"));
         return row && row.scrollWidth <= row.clientWidth + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 ? "yes" : "no";
       })()`,
     );
     assert.equal(wrapped, "yes");
-    assert.match(await evalPage(send, "document.body.innerText"), /6 · Produce/);
+    // TG2: the section is the heading, so a row shows its quantity on the right.
+    assert.match(await evalPage(send, "document.querySelector(\"section[aria-label='Produce']\")?.innerText || ''"), /Bananas\s+6/);
     assert.match(await evalPage(send, "document.body.innerText"), /Barista style if they have it/);
     assert.equal(await evalPage(send, "document.body.innerText.includes('2') && !document.body.innerText.includes('2 ·') ? 'yes' : 'no'"), "yes");
     const checks = await evalPage(
@@ -324,7 +326,7 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
           const rect = box.getBoundingClientRect();
           return rect.width >= 44 && rect.height >= 44;
         });
-        return boxes.length === 5 && size && boxes.every((box) => box.getAttribute("aria-checked") === "false") && !document.body.innerText.includes("Remove checked") ? "yes" : "no";
+        return boxes.length === 5 && size && boxes.every((box) => box.getAttribute("aria-checked") === "false") && !document.body.innerText.includes("Remove checked") && !document.querySelector("[data-clear-checked]") ? "yes" : "no";
       })()`,
     );
     assert.equal(checks, "yes");
@@ -335,7 +337,8 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
         const round = document.querySelector("button[aria-label='Add an item']");
         const pill = [...document.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Add an item");
         const box = round ? round.getBoundingClientRect() : null;
-        return round && !pill && getComputedStyle(round).position === "fixed" && box.width >= 44 && Math.abs(box.width - box.height) < 2 ? "yes" : "no";
+        // TG2: the round plus sits in the header, not floating over the list.
+        return round && !pill && getComputedStyle(round).position !== "fixed" && round.closest("header") && box.width >= 44 && Math.abs(box.width - box.height) < 2 ? "yes" : "no";
       })()`,
     );
     assert.equal(phoneAdd, "yes");
@@ -344,12 +347,13 @@ test("grocery add, validation, cancel, reload, and offline reconnect", { timeout
     const desktopAdd = await evalPage(
       send,
       `(() => {
+        // TG2: the same round plus in the header, at the top of the list column (not the side panel).
         const round = document.querySelector("button[aria-label='Add an item']");
         const pill = [...document.querySelectorAll("button")].find((el) => (el.innerText || "").trim() === "Add an item");
-        if (!pill || round) return "no";
-        const box = pill.getBoundingClientRect();
-        const style = getComputedStyle(pill);
-        const inColumn = style.position !== "fixed" && box.height >= 44 && box.width < 280 && box.left < window.innerWidth / 2;
+        if (!round || pill) return "no";
+        const box = round.getBoundingClientRect();
+        const style = getComputedStyle(round);
+        const inColumn = style.position !== "fixed" && box.height >= 44 && box.width < 280 && box.left < window.innerWidth * 0.6 && Boolean(round.closest("header"));
         return inColumn ? "yes" : JSON.stringify({ left: box.left, width: box.width, height: box.height, position: style.position });
       })()`,
     );
@@ -558,7 +562,7 @@ test("grocery edit, cancel, delete, and a failed save leave the item", { timeout
     assert.equal(await press(send, "Cancel"), "yes");
     await waitFor(send, "!document.getElementById('grocery-name') ? 'yes' : ''", "cancelled");
     await send("Page.reload", { ignoreCache: true });
-    await waitFor(send, "document.body.innerText.includes('1 carton · Dairy') && document.body.innerText.includes('Barista style if they have it') ? 'yes' : ''", "cancel restored");
+    await waitFor(send, "/1 carton/.test(document.querySelector(\"section[aria-label='Dairy']\")?.innerText || '') && document.body.innerText.includes('Barista style if they have it') ? 'yes' : ''", "cancel restored");
     assert.equal(await evalPage(send, "document.body.innerText.includes('Whole milk') ? 'yes' : 'no'"), "no");
 
     assert.equal(await press(send, "Edit Oat milk"), "yes");
@@ -724,23 +728,25 @@ test("grocery check and uncheck hold, and an offline attempt queues nothing", { 
     assert.equal(await press(send, "Check Sparkling water"), "yes");
     await waitFor(send, "document.querySelector(\"[aria-label='Uncheck Sparkling water']\") ? 'yes' : ''", "water checked");
     const grouped = await evalPage(send, "[...document.querySelectorAll('section h2 span:first-child')].map((el) => el.textContent).join('|')");
-    assert.equal(grouped, "Produce|Dairy|No section|Checked");
+    // TG2: a checked item stays in its own section, struck through, so nothing jumps under the thumb.
+    assert.equal(grouped, "Produce|Dairy|Bakery|No section");
+    assert.equal(await evalPage(send, "document.querySelector(\"section[aria-label='Bakery'] [aria-label='Uncheck Sourdough']\") ? 'yes' : 'no'"), "yes");
     const struck = await evalPage(
       send,
       `(() => {
-        const name = [...document.querySelectorAll("p")].find((el) => el.textContent === "Sourdough");
+        const name = [...document.querySelectorAll("[data-item-name]")].find((el) => el.textContent === "Sourdough");
         return name && getComputedStyle(name).textDecorationLine.includes("line-through") ? "yes" : "no";
       })()`,
     );
     assert.equal(struck, "yes");
-    assert.equal(await evalPage(send, "document.body.innerText.includes('2 checked') && document.body.innerText.includes('Remove checked') ? 'yes' : 'no'"), "yes");
+    assert.equal(await evalPage(send, "/2\\s+in the cart/.test(document.body.innerText) && document.body.innerText.includes('Clear 2') ? 'yes' : 'no'"), "yes");
     await size(send, 390, 1180);
-    await evalPage(send, "document.querySelector(\"section[aria-label='Checked']\")?.scrollIntoView({ block: 'end' }); 'yes'");
+    await evalPage(send, "document.querySelector(\"section[aria-label='Bakery']\")?.scrollIntoView({ block: 'end' }); 'yes'");
     await shot(send, "grocery_g05_390.png");
     await size(send, 390, 844);
     await send("Page.reload", { ignoreCache: true });
     await waitFor(send, "document.querySelector(\"[aria-label='Uncheck Sourdough']\")?.getAttribute('aria-checked') === 'true' ? 'yes' : ''", "check held");
-    assert.equal(await evalPage(send, "[...document.querySelectorAll('section h2 span:first-child')].map((el) => el.textContent).join('|')"), "Produce|Dairy|No section|Checked");
+    assert.equal(await evalPage(send, "[...document.querySelectorAll('section h2 span:first-child')].map((el) => el.textContent).join('|')"), "Produce|Dairy|Bakery|No section");
     assert.equal(await press(send, "Uncheck Sourdough"), "yes");
     await waitFor(send, "document.querySelector(\"[aria-label='Check Sourdough']\")?.getAttribute('aria-checked') === 'false' ? 'yes' : ''", "sourdough back");
     await send("Page.reload", { ignoreCache: true });
@@ -748,8 +754,8 @@ test("grocery check and uncheck hold, and an offline attempt queues nothing", { 
     assert.equal(await press(send, "Check Sourdough"), "yes");
     await waitFor(send, "document.querySelector(\"[aria-label='Uncheck Sourdough']\") ? 'yes' : ''", "rechecked");
     await gotoGrocery(send, 1280);
-    await waitFor(send, "document.body.innerText.includes('Checked') && document.body.innerText.includes('Sourdough') ? 'yes' : ''", "desktop checked");
-    assert.equal(await evalPage(send, "document.body.innerText.includes('2 checked') && document.body.innerText.includes('Remove checked') ? 'yes' : 'no'"), "yes");
+    await waitFor(send, "document.querySelector(\"[aria-label='Uncheck Sourdough']\") && document.body.innerText.includes('Sourdough') ? 'yes' : ''", "desktop checked");
+    assert.equal(await evalPage(send, "/2\\s+in the cart/.test(document.body.innerText) && document.body.innerText.includes('Clear 2') ? 'yes' : 'no'"), "yes");
     await size(send, 1280, 1100);
     await shot(send, "grocery_g05_1280.png");
     await size(send, 1280, 844);
@@ -821,19 +827,19 @@ test("grocery clear removes only checked items after confirmation", { timeout: 2
     assert.equal((await fetch(`${base()}/api/grocery/${ids.Sourdough}/check`, { method: "POST", headers: auth })).status, 200);
     assert.equal((await fetch(`${base()}/api/grocery/${ids["Sparkling water"]}/check`, { method: "POST", headers: auth })).status, 200);
     await gotoGrocery(send, 390, 1180);
-    await waitFor(send, "document.body.innerText.includes('2 checked') && document.body.innerText.includes('Sparkling water') ? 'yes' : ''", "bar");
+    await waitFor(send, "/2\\s+in the cart/.test(document.body.innerText) && document.body.innerText.includes('Sparkling water') ? 'yes' : ''", "bar");
     await shot(send, "grocery_g05_390.png");
-    assert.equal(await press(send, "Remove checked"), "yes");
+    assert.equal(await press(send, "Clear 2"), "yes");
     await waitFor(send, "document.getElementById('grocery-clear-dialog')?.innerText.includes('Remove 2 checked items?') && document.getElementById('grocery-clear-dialog')?.innerText.includes('Sourdough and Sparkling water') && document.getElementById('grocery-clear-dialog')?.innerText.includes(\"This can't be undone.\") ? 'yes' : ''", "confirm");
     await shot(send, "grocery_g06_390.png");
     await evalPage(send, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 'yes'");
     await waitFor(send, "!document.getElementById('grocery-clear-dialog') && document.body.innerText.includes('Sourdough') ? 'yes' : ''", "escape");
-    assert.equal(await press(send, "Remove checked"), "yes");
+    assert.equal(await press(send, "Clear 2"), "yes");
     await waitFor(send, "document.getElementById('grocery-clear-dialog') ? 'yes' : ''", "confirm again");
     assert.equal(await press(send, "Cancel", "document.getElementById('grocery-clear-dialog')"), "yes");
     await waitFor(send, "!document.getElementById('grocery-clear-dialog') ? 'yes' : ''", "cancel clear");
     assert.equal((await (await fetch(`${base()}/api/grocery`, { headers: { cookie: auth.cookie } })).json()).length, 7);
-    assert.equal(await press(send, "Remove checked"), "yes");
+    assert.equal(await press(send, "Clear 2"), "yes");
     await waitFor(send, "document.getElementById('grocery-clear-dialog') ? 'yes' : ''", "confirm fail");
     await evalPage(
       send,
@@ -866,8 +872,8 @@ test("grocery clear removes only checked items after confirmation", { timeout: 2
       assert.equal((await fetch(`${base()}/api/grocery/${item.id}/check`, { method: "POST", headers: auth })).status, 200);
     }
     await gotoGrocery(send, 390);
-    await waitFor(send, "document.body.innerText.includes('5 checked') ? 'yes' : ''", "all checked");
-    assert.equal(await press(send, "Remove checked"), "yes");
+    await waitFor(send, "/5\\s+in the cart/.test(document.body.innerText) ? 'yes' : ''", "all checked");
+    assert.equal(await press(send, "Clear 5"), "yes");
     await waitFor(send, "document.getElementById('grocery-clear-dialog')?.innerText.includes('Remove 5 checked items?') && document.getElementById('grocery-clear-dialog')?.innerText.includes('Bananas') && document.getElementById('grocery-clear-dialog')?.innerText.includes(\"This can't be undone.\") ? 'yes' : ''", "clear all");
     assert.equal(await press(send, "Remove checked", "document.getElementById('grocery-clear-dialog')"), "yes");
     await waitFor(send, "document.body.innerText.includes('No items') ? 'yes' : ''", "empty after clear", 20000);
@@ -884,15 +890,15 @@ test("grocery clear removes only checked items after confirmation", { timeout: 2
       }
     }
     await gotoGrocery(send, 1280, 900);
-    await waitFor(send, "document.body.innerText.includes('2 checked') ? 'yes' : ''", "desktop bar");
+    await waitFor(send, "/2\\s+in the cart/.test(document.body.innerText) ? 'yes' : ''", "desktop bar");
     await shot(send, "grocery_g05_1280.png");
-    assert.equal(await press(send, "Remove checked"), "yes");
+    assert.equal(await press(send, "Clear 2"), "yes");
     await waitFor(send, "document.getElementById('grocery-clear-dialog')?.innerText.includes('Sourdough and Sparkling water. This can\\'t be undone.') ? 'yes' : ''", "desktop confirm");
     await shot(send, "grocery_g06_1280.png");
     assert.equal(await press(send, "Cancel", "document.getElementById('grocery-clear-dialog')"), "yes");
 
     await gotoGrocery(send, 390);
-    await waitFor(send, "document.body.innerText.includes('2 checked') ? 'yes' : ''", "offline bar");
+    await waitFor(send, "/2\\s+in the cart/.test(document.body.innerText) ? 'yes' : ''", "offline bar");
     await evalPage(
       send,
       `(() => {
@@ -910,7 +916,7 @@ test("grocery clear removes only checked items after confirmation", { timeout: 2
     await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     await evalPage(send, "window.dispatchEvent(new Event('focus')); 'yes'");
     await waitFor(send, "document.querySelector(\"[data-link='offline']\") ? 'yes' : ''", "offline clear");
-    assert.equal(await press(send, "Remove checked"), "yes");
+    assert.equal(await press(send, "Clear 2"), "yes");
     await waitFor(send, "document.querySelector(\"[data-check-notice='true']\")?.textContent.trim() === \"Can't check off offline\" ? 'yes' : ''", "clear notice");
     assert.equal(await evalPage(send, "document.getElementById('grocery-clear-dialog') ? 'yes' : 'no'"), "no");
     assert.equal(await evalPage(send, "window.__clearPosts"), 0);

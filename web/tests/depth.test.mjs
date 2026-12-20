@@ -125,9 +125,11 @@ test("the shared components carry the levels, so screens get depth without their
   // Transactions' hand-rolled Reset confirm moved into the transaction's panel, on the shared ConfirmDialog (FO).
   assert.match(read("components/FinanceTransactions.tsx"), /<ConfirmDialog\s+title="Reset to Ledger\?"/);
   assert.doesNotMatch(read("components/Sheet.tsx"), /bg-black\/\d+/);
-  // The add buttons float.
-  assert.match(read("app/tasks/page.tsx"), /aria-label="Add a task" className="reveal fixed [^"]*shadow-floating"/);
-  assert.match(read("app/grocery/page.tsx"), /className="reveal fixed bottom-\[100px\][^"]*shadow-floating/);
+  // TG2: Tasks and Grocery add from the round plus in their header (AreaHead), and their lists sit in raised cards.
+  assert.match(read("app/tasks/page.tsx"), /<HeadButton icon="plus" label="Add a task"/);
+  assert.match(read("app/grocery/page.tsx"), /<HeadButton icon="plus" label="Add an item"/);
+  assert.match(read("app/tasks/page.tsx"), /const listCard = "overflow-hidden rounded-card bg-surface shadow-raised"/);
+  assert.match(read("app/grocery/page.tsx"), /const listCard = "overflow-hidden rounded-card bg-surface shadow-raised"/);
 });
 
 test("glass falls back to the solid surface without backdrop-filter or when less transparency is asked for", () => {
@@ -181,8 +183,8 @@ test("loading: skeletons fade in, content arrives in one reveal, and every live 
   assert.match(css, /@keyframes reveal-in \{\s*from \{\s*opacity: 0;\s*transform: translate3d\(0, var\(--reveal-rise\), 0\);/);
   assert.equal(LIGHT["reveal-rise"], "6px");
   const screens = {
-    "app/tasks/page.tsx": /className="reveal mt-4 space-y-4" data-reveal="tasks"/,
-    "app/grocery/page.tsx": /className="reveal" data-reveal="grocery"/,
+    "app/tasks/page.tsx": /className="reveal mt-3 space-y-3 px-5" data-reveal="tasks"/,
+    "app/grocery/page.tsx": /className="reveal mt-2 space-y-3 px-5" data-reveal="grocery"/,
     "components/FinanceNow.tsx": /className="reveal min-w-0 flex-1 space-y-3 px-5 pb-10 lg:max-w-\[600px\] lg:pr-0" data-reveal="now"/,
     "components/FinanceSpending.tsx": /className="reveal px-5" data-reveal="spending"/,
     "components/FinanceGoals.tsx": /className="reveal px-5" data-reveal="goals"/,

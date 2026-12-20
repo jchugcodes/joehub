@@ -90,7 +90,8 @@ test("bot progress is visible and read-only, and other tabs stay on DM Sans", { 
     })()`);
     assert.match(type.family, /Outfit|__Outfit/i, JSON.stringify(type));
     assert.equal(type.size, "24px");
-    assert.equal(type.weight, "500");
+    // TG2: titles are weight 600 in the design system.
+    assert.equal(type.weight, "600");
     assert.equal(type.optical, "none");
     await shoot(1280, "tasks_bot_1280.png");
     await pointerClick(send, (_send, expression) => evalPage(expression), controlFinder("Edit Hold for the sample reply"));
