@@ -1,7 +1,7 @@
 name: release
 
 # Every merge to main deploys to production on Vercel. This tags that commit
-# v0.<pull request number> and publishes a GitHub release with the commit's
+# v<major>.<pull request number> (v0 before the v1 release, v1 after) and publishes a GitHub release with the commit's
 # plain-words message as the notes. The app reads the same number from the same
 # commit at build time (web/lib/version.mjs), so Settings and the release agree.
 # A direct push with no pull request number is skipped, and so is a commit
@@ -49,7 +49,7 @@ jobs:
             echo "No pull request number in this commit. Skipping the release."
             exit 0
           fi
-          PR="${TAG#v0.}"
+          PR="${TAG#v*.}"
           PULLS="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].number')"
           if ! printf '%s\n' "$PULLS" | grep -qxF -- "$PR"; then
             echo "GitHub doesn't list pull request #$PR for this commit. Skipping the release."

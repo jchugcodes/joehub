@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { buildVersion, isRelease, parseCommit, releaseFor, releaseUrl, versionFor } from "../lib/version.mjs";
+import { V1_FROM_PR, buildVersion, isRelease, parseCommit, releaseFor, releaseUrl, versionFor } from "../lib/version.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/release-info.mjs", import.meta.url));
 
@@ -150,4 +150,17 @@ test("Settings shows the stamped version and links only a real release", () => {
   assert.match(page, /process\.env\.NEXT_PUBLIC_JOEHUB_VERSION/);
   assert.match(page, /process\.env\.NEXT_PUBLIC_JOEHUB_WHATS_NEW/);
   assert.match(page, /releaseUrl\(VERSION\)/);
+});
+
+test("the v1 release pull request and every later one are v1.N", () => {
+  assert.equal(versionFor(V1_FROM_PR - 1, ""), `v0.${V1_FROM_PR - 1}`);
+  assert.equal(versionFor(V1_FROM_PR, ""), `v1.${V1_FROM_PR}`);
+  assert.equal(versionFor(V1_FROM_PR + 5, ""), `v1.${V1_FROM_PR + 5}`);
+  assert.equal(isRelease(`v1.${V1_FROM_PR}`), true);
+  assert.equal(isRelease("v1.0-abc1234"), false);
+  assert.equal(isRelease("v2.1"), false);
+  const release = releaseFor(`JoeHub v1 (#${V1_FROM_PR})\n\nFirst release.`);
+  assert.equal(release.tag, `v1.${V1_FROM_PR}`);
+  assert.equal(release.title, `v1.${V1_FROM_PR} · JoeHub v1`);
+  assert.equal(releaseUrl(`v1.${V1_FROM_PR}`), `https://github.com/jchugcodes/joehub/releases/tag/v1.${V1_FROM_PR}`);
 });
