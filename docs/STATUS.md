@@ -1,6 +1,6 @@
 # joehub status
 
-Last updated: Dec 20, 2026
+Last updated: Dec 21, 2026
 
 ## Where things stand
 
@@ -11,16 +11,20 @@ Last updated: Dec 20, 2026
 
 ## Up next
 
-Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots (done), 3) release v1, 4) feature batches.
+Joe's roadmap (Dec 11): 1) finish the Turso migration (done), 2) brief the bots (done), 3) release v1 (done Dec 21), 4) feature batches.
 
-1. v1 release: skipped for now (Joe, Dec 16); versions stay v0.N.
-2. Proposed, needs Joe's OK because it removes code: S14, retire Upstash for area data. Make `sqlite` the only area store, drop the area paths in `store-upstash.mjs` and the per-area flags, and keep Upstash only for sessions and rate limits (or move those too). Until then an unset flag silently reads the stale Upstash copy.
-3. Feature batches: leftovers from shipped stories (Dec 16-17: caps for new buckets #152, tab memory #154, Journal edit/delete #155 and go-live). Home (navigation hub vs today's tasks and open loops) still has no spec; Joe may want to write it.
-4. joehub redesign (Dec 18, Joe OK'd): build Joe's Claude Design system, epic FU in the backlog. Order: DS foundation (tokens, components, new mark), FV Finance Now, SD2 sort deck, FW Plan, FX Activity, FY Wealth and Forecast, TD Today and the tab bar, TG2 Tasks and Grocery, JJ Jobs and Journal. A copy of the design files is in the project files under design-system-ref. PR #159 closed. DS merged (#160), FV merged (#161), SD2 sort deck merged (#162), FW Plan merged (#163), FX Activity merged (#164), FY Wealth and Forecast merged (#165). TD Today and the tab bar merged. **TG2 Tasks and Grocery merged (#167). JJ Jobs and Journal is in review**: Jobs leads with the next interview as the hero, a Scout card that opens the inbox, and the pipeline as one bar per stage (tap to filter), then the board or list (rows carry stage ticks); the Scout inbox's To review is a swipe deck (right saves, left passes, Undo); Journal puts the composer first, then the streak as a FillTile and a 28-day grid, then the entries. With TG2 and JJ merged, the redesign epic (FU) is complete.
+1. **JoeHub v1 shipped Dec 21.** The release pull request is the first v1.N; every merge after it is v1.<PR> (earlier ones keep v0.N). The redesign epic (FU) is complete: DS #160 through JJ #168.
+2. Post-v1 leftovers, in Joe's likely order (none blocks anything):
+   - Grocery Clear: offer Undo instead of asking to confirm.
+   - Desktop side rail (the wide layout still uses the phone tab bar).
+   - Habits (not built; Journal has the streak only).
+   - Jobs loading skeleton still has the pre-redesign look.
+   - S14, retire Upstash for area data (removes code, so it needs Joe's OK). See "Upstash" below.
+3. Home still has no spec; Joe may want to write it.
 
-Dec 16 (Joe): FP Overview overhaul (taller dated chart colored by direction, pills only for periods that differ, spent and income this month vs last, rows grouped This month and Ahead) merged in #153.
+## Upstash after v1
 
-Open PRs #133 (swipe to delete with Undo on Tasks and Grocery) and #134 are being handled in a separate thread.
+Production reads and writes every area on Turso because all five `JOEHUB_BACKEND_*` flags are `sqlite` on Vercel. The Upstash area code in `web/lib/store-upstash.mjs` is still there and is only the rollback path: unset an area's flag and redeploy (edits made on Turso since the flip would need copying back). Its area keys are stale pre-cutover copies and nothing writes them. Upstash itself stays for sessions, devices and rate limits. The catch: an area whose flag is unset (for example in a Vercel Preview environment) quietly reads the stale Upstash copy. S14 removes that by making `sqlite` the only area store and dropping the per-area flags.
 
 ## Open issues and feedback
 
@@ -35,10 +39,10 @@ Open PRs #133 (swipe to delete with Undo on Tasks and Grocery) and #134 are bein
 
 ## Waiting on Joe
 
-- v1 scope (card in the project thread).
+- Confirm the five `JOEHUB_BACKEND_*` flags read `sqlite` in Vercel Production (a one-time check for v1).
 - OK to retire Upstash area code (S14 above).
 - Re-add the iPhone home-screen shortcut to get the new icon. It stays a browser shortcut, not standalone, because standalone iOS has its own cookies.
 
 ## History
 
-Shipped work is in the GitHub releases (one per deploy, since v0.87) and in `git log`. Batches 2–10, the FO calm-down, Brand, the connector and the Turso cutovers all shipped between Nov 30 and Dec 15.
+Shipped work is in the GitHub releases (one per deploy, v0.87 to v0.168, then v1.N from the v1 release) and in `git log`. Batches 2–10, the FO calm-down, Brand, the connector and the Turso cutovers all shipped between Nov 30 and Dec 15.

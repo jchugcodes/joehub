@@ -2,12 +2,17 @@
  * Versions come from the commit that produced the deploy.
  * A merge to main makes a commit that names its pull request, either as a
  * squash title "Title (#86)" or as "Merge pull request #86 from owner/branch".
- * That number is the version: v0.86. The Next build (next.config.ts) and the
+ * That number is the version: v0.86 before JoeHub 1.0, v1.169 from the v1
+ * release on. The Next build (next.config.ts) and the
  * release workflow (.github/workflows/release.yml via scripts/release-info.mjs)
  * both read the commit message through this module, so they always agree.
  */
 
 export const REPO_URL = "https://github.com/jchugcodes/joehub";
+
+// The pull request that released JoeHub 1.0. It and every later one are v1.N;
+// earlier ones keep their v0.N tags.
+export const V1_FROM_PR = 169;
 
 const SQUASH = /^(.*?)\s*\(#(\d+)\)\s*$/;
 const MERGE = /^Merge pull request #(\d+) from \S+/;
@@ -45,16 +50,16 @@ export function parseCommit(message) {
   return { pr: null, title: subject, body: cleanBody(rest) };
 }
 
-/** "v0.86" for pull request 86, "v0.0-<short sha>" for a direct push, "dev" with neither. */
+/** "v0.86" for pull request 86, "v1.169" from the v1 release on, "v0.0-<short sha>" for a direct push, "dev" with neither. */
 export function versionFor(pr, sha) {
-  if (pr != null && pr > 0) return `v0.${pr}`;
+  if (pr != null && pr > 0) return `v${pr >= V1_FROM_PR ? 1 : 0}.${pr}`;
   const short = String(sha ?? "").trim().slice(0, 7);
   return short ? `v0.0-${short}` : "dev";
 }
 
 /** A version the release workflow tags. The fallbacks have no release. */
 export function isRelease(version) {
-  return /^v0\.[1-9]\d*$/.test(String(version ?? ""));
+  return /^v[01]\.[1-9]\d*$/.test(String(version ?? ""));
 }
 
 export function releaseUrl(version) {

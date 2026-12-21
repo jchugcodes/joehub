@@ -8,11 +8,12 @@ joehub is Joe's personal hub: tasks, grocery lists, and finance today, with jobs
 - `docs/CHARTER.md`: the bot roles, data rules, and how bots should read and write the hub. The table and function names there are proposals. Map them onto the tables that already exist and add only what's missing.
 - `docs/SCHEMA.md`, `docs/WEB_ARCHITECTURE.md`, `docs/DESIGN_GAPS.md`: how the current code works. Parts of these are out of date. Production is live on Vercel, so where these docs disagree with `docs/BACKLOG.md`, trust the backlog and say so.
 
-## Where things stand (Dec 16, 2026)
+## Where things stand (Dec 21, 2026)
 
-- **Live in production with real data:** Tasks, Grocery, Finance (Overview, Accounts with debts, Bills, Goals, Spending), Jobs, and Journal (live Dec 17).
+- **Released:** JoeHub v1 on Dec 21. Versions are v1.<PR> from the release pull request on (`web/lib/version.mjs`).
+- **Live in production with real data:** Tasks, Grocery, Finance (Now, Plan, Activity, Wealth), Jobs, and Journal, all in the design-system look.
 - **Built but hidden:** Investments. The Debts page is retired; debts live on Accounts.
-- **Storage:** every area runs on Turso in production (`JOEHUB_BACKEND_*` = `sqlite`). Upstash still holds sessions, rate limits, and stale pre-cutover copies of the areas.
+- **Storage:** every area runs on Turso in production (`JOEHUB_BACKEND_*` = `sqlite`). Upstash still holds sessions, rate limits, and stale pre-cutover copies of the areas; its area code is only the rollback path (see "Upstash after v1" in `docs/STATUS.md`).
 - **Bots:** the Grok bots read and write through the JoeHub connector at `/api/mcp` (see `docs/BOTS.md`). Notion is a frozen archive.
 - **Resume point:** see "Up next" in `docs/STATUS.md`.
 
